@@ -23,6 +23,11 @@ use echo_server::{EchoServer, ServerOptions, ServerPaths, ServerSettings};
 use quinn::{Endpoint, TokioRuntime};
 use tempfile::TempDir;
 
+/// Leerlauf, nach dem der Testserver eine Verbindung trennt. Laenger als jeder
+/// Test still sein kann: waehrend eines grossen Uploads unter paralleler
+/// Testlast schweigt die Steuerverbindung mehrere Sekunden.
+const TEST_IDLE_TIMEOUT: Duration = Duration::from_secs(30);
+
 pub const TIMEOUT: Duration = Duration::from_secs(10);
 
 pub struct TestServer {
@@ -41,7 +46,7 @@ impl TestServer {
         let paths = ServerPaths::new(Some(data.to_owned())).unwrap();
         let options = ServerOptions {
             bind: Some(SocketAddr::from((Ipv4Addr::LOCALHOST, 0))),
-            idle_timeout: Duration::from_secs(5),
+            idle_timeout: TEST_IDLE_TIMEOUT,
         };
         EchoServer::start(&paths, settings, &options, Arc::new(|_| {})).unwrap()
     }
