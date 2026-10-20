@@ -20,6 +20,7 @@ echo-server = { path = "crates/echo-server" }
 echo-core = { path = "crates/echo-core" }
 echo-media = { path = "crates/echo-media" }
 echo-ui = { path = "crates/echo-ui" }
+echo-devices = { path = "crates/echo-devices" }
 
 base64 = "0.22"
 bytes = "1"
@@ -95,6 +96,17 @@ harfrust = "0.13"
 skrifa = "0.47"
 # PNG fuer --shot und Bilder im Chat; miniz_oxide statt zlib.
 png = "0.18"
+
+# Geraete unter Windows (echo-246), alle in reinem Rust ueber das
+# `windows`-Crate: WASAPI fuer Aufnahme, Wiedergabe und Process Loopback.
+wasapi = "0.26"
+# Was wasapi nicht abdeckt: MMCSS, Tastenzustand, Prozessnamen.
+windows = { version = "0.62", features = [
+  "Win32_Foundation",
+  "Win32_Storage_FileSystem",
+  "Win32_System_Threading",
+  "Win32_UI_Input_KeyboardAndMouse",
+] }
 
 [workspace.lints.rust]
 # Ausnahmen nur in Plattform-Crates (WASAPI, DXGI, Fenster); die setzen

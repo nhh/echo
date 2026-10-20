@@ -1,0 +1,45 @@
+[package]
+name = "echo-devices"
+description = "Geraete fuer echo unter Windows: WASAPI, Process Loopback, Push-to-Talk"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[dependencies]
+echo-media.workspace = true
+thiserror.workspace = true
+
+# Unter Linux baut das Crate ohne Geraete und meldet `Unsupported`.
+[target.'cfg(windows)'.dependencies]
+wasapi.workspace = true
+windows.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+
+# Die Lints des Workspace, bis auf `unsafe_code`: dies ist das Plattform-Crate
+# (CLAUDE.md 3). `[lints] workspace = true` laesst sich nicht teilweise
+# ueberschreiben, daher die Abschrift. `unsafe` steht nur in den
+# Windows-Modulen, je Funktion ein `#[allow(unsafe_code)]` und je Block ein
+# `// SAFETY:`, was `undocumented_unsafe_blocks` prueft.
+[lints.rust]
+unsafe_code = "deny"
+missing_debug_implementations = "warn"
+unreachable_pub = "warn"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+unwrap_used = "warn"
+expect_used = "warn"
+panic = "warn"
+dbg_macro = "warn"
+todo = "warn"
+print_stdout = "warn"
+doc_markdown = "allow"
+missing_errors_doc = "allow"
+undocumented_unsafe_blocks = "warn"
