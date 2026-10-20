@@ -2,3 +2,8 @@
 //! Jitter-Puffer, Mischer, Sprachaktivierung), Decoder fuer Filmton, Filmdateien
 //! und Video im Netz. Geraete (WASAPI, Bildschirmaufnahme) liegen nicht hier;
 //! dieses Crate rechnet nur mit Samples und Bildern, die man ihm gibt.
+
+pub mod dsp;
+mod speaker;
+
+pub use speaker::Speaker;

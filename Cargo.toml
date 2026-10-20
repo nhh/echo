@@ -65,6 +65,9 @@ turso_core = { version = "0.8.3", default-features = false, features = [
   "pure-rust-crypto",
 ] }
 
+# RNNoise in Rust; ohne Default-Features kein Kommandozeilenprogramm.
+nnnoiseless = { version = "0.5", default-features = false }
+
 [workspace.lints.rust]
 # Ausnahmen nur in Plattform-Crates (WASAPI, DXGI, Fenster); die setzen
 # eigene [lints] mit `unsafe_code = "deny"` und `// SAFETY:` je Block.
