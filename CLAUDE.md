@@ -95,7 +95,7 @@ idiomatischem Rust neu gebaut.
   `cc`, `cmake` oder `bindgen` braucht, kein `ring`, kein `aws-lc-rs`, kein
   `-sys`-Crate mit mitgebrachten Quellen. Codecs sind immer Rust; das
   `windows`-Crate nur fuer Geraete (WASAPI, Bildschirmaufnahme, Fenster), nie
-  fuer Media Foundation. CI prueft das mit `scripts/check-pure-rust.sh`;
+  fuer Media Foundation. CI prueft das mit `cargo deny check` (`[bans]` in `deny.toml`);
   einzige Ausnahme ist `cc` unter `aegis`, das mit `pure-rust` nichts baut. Keine DLL
   wird mitgeliefert oder nachgeladen: die Exe bleibt eine Datei.
 - Code und Bezeichner Englisch, Kommentare und UI-Texte Deutsch
