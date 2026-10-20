@@ -10,7 +10,12 @@ authors.workspace = true
 publish.workspace = true
 
 [dependencies]
+echo-protocol.workspace = true
 nnnoiseless.workspace = true
+parking_lot.workspace = true
+rtrb.workspace = true
+rusty-opus.workspace = true
+thiserror.workspace = true
 
 [dev-dependencies]
 proptest.workspace = true

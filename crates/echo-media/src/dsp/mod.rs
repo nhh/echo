@@ -17,3 +17,6 @@ pub use pcm::{
     to_mono,
 };
 pub use shaping::{HighPass, Leveler, SOFT_CLIP_KNEE, SpeechWeight, soft_clip};
+
+#[cfg(test)]
+pub(crate) use shaping::tests::sine;

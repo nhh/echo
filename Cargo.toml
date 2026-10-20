@@ -65,8 +65,13 @@ turso_core = { version = "0.8.3", default-features = false, features = [
   "pure-rust-crypto",
 ] }
 
+# Opus in reinem Rust (echo-239): Encoder und Decoder mit FEC und PLC, ohne
+# Abhaengigkeiten; der Decoder allokiert nach dem Anlaufen nicht mehr.
+rusty-opus = "1.0.2"
 # RNNoise in Rust; ohne Default-Features kein Kommandozeilenprogramm.
 nnnoiseless = { version = "0.5", default-features = false }
+# Lockfreier SPSC-Ringpuffer zwischen Netz und Audio-Thread.
+rtrb = "0.4"
 
 [workspace.lints.rust]
 # Ausnahmen nur in Plattform-Crates (WASAPI, DXGI, Fenster); die setzen

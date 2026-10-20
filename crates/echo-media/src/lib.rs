@@ -5,5 +5,6 @@
 
 pub mod dsp;
 mod speaker;
+pub mod voice;
 
 pub use speaker::Speaker;
