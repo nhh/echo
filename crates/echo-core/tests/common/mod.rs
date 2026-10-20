@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use echo_core::{ConnectOptions, EventKind, Session, SessionConfig};
+use echo_core::{ChatImageCache, ConnectOptions, EventKind, Session, SessionConfig};
 use echo_protocol::Identity;
 use echo_server::{EchoServer, ServerOptions, ServerPaths, ServerSettings};
 use echo_storage::ClientDatabase;
@@ -76,6 +76,7 @@ impl TestClient {
             identity: Arc::clone(identity),
             client_db: Arc::new(db),
             mirror_root: Some(dir.path().join("chats")),
+            image_cache: Some(ChatImageCache::new(dir.path().join("images"))),
         })
     }
 

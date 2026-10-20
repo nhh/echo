@@ -1,7 +1,8 @@
 //! Der Kern des echo-Clients ohne Oberflaeche: die Session zum eigenen
-//! Server, der Serverbaum als Schnappschuss, Chat und Verlauf, die Tafel und
-//! die Texte der Oberflaeche. Kennt weder Fenster noch Grafik; die
-//! Oberflaeche liest Schnappschuss und Ereignisse je Frame.
+//! Server, der Serverbaum als Schnappschuss, Chat und Verlauf, Dateien und
+//! Chatbilder ueber die Datenverbindung, die Tafel und die Texte der
+//! Oberflaeche. Kennt weder Fenster noch Grafik; die Oberflaeche liest
+//! Schnappschuss und Ereignisse je Frame.
 
 mod address;
 mod avatar;
@@ -9,6 +10,7 @@ pub mod board;
 mod channel_tree;
 mod chat;
 mod events;
+mod images;
 mod mirror;
 mod round_trip;
 mod session;
@@ -23,7 +25,11 @@ pub use chat::{
     ChatArchive, ChatImage, ChatLine, ChatScope, MAX_GROUP_GAP, SystemKind, group, starts_group,
 };
 pub use events::{ConnectionState, EventKind, SessionEvent};
+pub use images::{CacheError, ChatImageCache, ChatImageLoader, ChatImageState, RETRY_AFTER};
 pub use round_trip::{RoundTripMeter, SMOOTHING};
-pub use session::{ConnectOptions, FileListing, ReceivedVoice, Session, SessionConfig};
+pub use session::{
+    ConnectOptions, FileListing, ReceivedVoice, RemoteFile, RemoteRead, Session, SessionConfig,
+    TransferError, TransferProgress,
+};
 pub use snapshot::{ChannelInfo, ClientInfo, ServerSnapshot, StreamInfo};
 pub use transfer_rate::{RATE_WINDOW, TransferRate};

@@ -1,0 +1,565 @@
+//! Die zweite Leitung zum Server (echo-20): eine eigene QUIC-Verbindung nur
+//! fuer eine Datei. Sie meldet sich mit der Eintrittskarte an, die der
+//! Steuerkanal vorher besorgt hat, schiebt die Bytes und legt wieder auf.
+//! Dadurch bremst eine grosse Datei weder Sprache noch Chat.
+
+use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, Instant};
+
+use echo_protocol::{Envelope, Message, Wire, read_message, write_message};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio_util::sync::CancellationToken;
+
+use crate::images::PARTIAL_EXTENSION;
+
+/// So lange darf der Aufbau der Datenverbindung dauern.
+const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(15);
+
+/// So lange darf ein einzelner Leseschritt stocken.
+const IDLE_TIMEOUT: Duration = Duration::from_secs(45);
+
+/// Haelt die Verbindung am Leben, auch wenn sie gerade nichts traegt (wer
+/// direkt liest, liest erst, wenn er etwas braucht). Weniger als ein Drittel
+/// des Timeouts, damit auch ein verlorenes Ping nicht reicht (echo-169).
+const KEEP_ALIVE: Duration = Duration::from_secs(10);
+
+/// So lange wird nach dem Auflegen gewartet, bis der Server alles gelesen
+/// hat; sein Verbindungsabbau verwuerfe sonst die letzte Nachricht (echo-41).
+const CLOSE_GRACE: Duration = Duration::from_secs(5);
+
+/// Ein Block, wenn nicht gebremst wird (wie `BulkCopy` im C#-Vorgaenger).
+const BLOCK_BYTES: usize = 1024 * 1024;
+
+/// Mit Ratenbegrenzung in kleinen Bloecken, damit das Tempo gleichmaessig
+/// bleibt und der Fortschritt nicht in Megabyte-Spruengen kommt (echo-132).
+const PACED_BLOCK_BYTES: usize = 64 * 1024;
+
+/// Ein Stream traegt hoechstens ein Fenster je Laufzeit: mit 16 MB gut
+/// 100 MB/s bei 150 ms (echo-176). Belegt wird nur, was noch nicht gelesen
+/// ist, und gelesen wird sofort.
+const STREAM_WINDOW_BYTES: u32 = 16 * 1024 * 1024;
+const CONNECTION_WINDOW_BYTES: u32 = 32 * 1024 * 1024;
+
+/// Was bei einer Uebertragung schiefgehen kann; der Text steht so im Toast.
+#[derive(Debug, thiserror::Error)]
+pub enum TransferError {
+    #[error("Nicht verbunden.")]
+    NotConnected,
+    /// Der Server lehnt ab, mit seinem Grund.
+    #[error("{0}")]
+    Refused(String),
+    #[error("Abgebrochen.")]
+    Cancelled,
+    #[error("Die Übertragung stockte zu lange.")]
+    Stalled,
+    #[error("Die Übertragung brach ab.")]
+    Truncated,
+    /// Die Datenleitung muss denselben Host-Schluessel zeigen wie der
+    /// Steuerkanal, sonst redet da jemand anderes.
+    #[error("Die Datenverbindung zeigt einen anderen Host-Schlüssel.")]
+    WrongHost,
+    #[error("Die Datei gibt es nicht mehr.")]
+    MissingFile,
+    #[error("Das Bild gibt es nicht mehr.")]
+    MissingImage,
+    #[error("Das ist kein Bild (erlaubt sind PNG, JPEG, GIF, WebP und BMP).")]
+    NotAnImage,
+    #[error("{0}")]
+    Io(#[from] std::io::Error),
+    #[error("QUIC: {0}")]
+    Quic(String),
+}
+
+impl From<tokio::time::error::Elapsed> for TransferError {
+    fn from(_: tokio::time::error::Elapsed) -> Self {
+        Self::Stalled
+    }
+}
+
+impl From<echo_protocol::ProtocolError> for TransferError {
+    fn from(error: echo_protocol::ProtocolError) -> Self {
+        Self::Quic(error.to_string())
+    }
+}
+
+fn quic(error: impl std::fmt::Display) -> TransferError {
+    TransferError::Quic(error.to_string())
+}
+
+/// Wie weit eine Uebertragung ist, und der Knopf zum Abbrechen. Die
+/// Oberflaeche liest je Frame; geschrieben wird vom Netzwerk.
+#[derive(Debug, Default)]
+pub struct TransferProgress {
+    done: AtomicU64,
+    total: AtomicU64,
+    cancel: CancellationToken,
+}
+
+impl TransferProgress {
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    #[must_use]
+    pub fn done(&self) -> u64 {
+        self.done.load(Ordering::Relaxed)
+    }
+
+    /// 0, solange die Groesse noch nicht feststeht.
+    #[must_use]
+    pub fn total(&self) -> u64 {
+        self.total.load(Ordering::Relaxed)
+    }
+
+    /// Bricht ab; die Uebertragung endet mit [`TransferError::Cancelled`].
+    pub fn cancel(&self) {
+        self.cancel.cancel();
+    }
+
+    #[must_use]
+    pub fn is_cancelled(&self) -> bool {
+        self.cancel.is_cancelled()
+    }
+
+    fn start(&self, total: u64) {
+        self.total.store(total, Ordering::Relaxed);
+        self.done.store(0, Ordering::Relaxed);
+    }
+
+    fn advance(&self, done: u64) {
+        self.done.store(done, Ordering::Relaxed);
+    }
+}
+
+/// Wohin die Datenleitung geht und welchen Host-Schluessel sie erwartet.
+#[derive(Debug, Clone)]
+pub(super) struct DataTarget {
+    pub(super) address: SocketAddr,
+    pub(super) host: String,
+    pub(super) fingerprint: String,
+}
+
+/// Eine angemeldete Datenverbindung.
+struct DataLink {
+    // Haelt den Endpunkt am Leben, solange die Verbindung laeuft.
+    _endpoint: quinn::Endpoint,
+    connection: quinn::Connection,
+    send: quinn::SendStream,
+    recv: quinn::RecvStream,
+}
+
+impl DataLink {
+    /// Verbindung aufbauen und die Eintrittskarte einloesen.
+    async fn open(target: &DataTarget, token: &str) -> Result<Self, TransferError> {
+        let endpoint = data_endpoint(target.address)?;
+        let connecting = endpoint
+            .connect(target.address, &target.host)
+            .map_err(quic)?;
+        let connection = tokio::time::timeout(HANDSHAKE_TIMEOUT, connecting)
+            .await?
+            .map_err(quic)?;
+        if echo_quic::server_fingerprint(&connection).as_deref() != Some(&target.fingerprint) {
+            connection.close(0u32.into(), b"");
+            return Err(TransferError::WrongHost);
+        }
+        let (mut send, recv) = connection.open_bi().await.map_err(quic)?;
+        let hello = Envelope {
+            request_id: 1,
+            message: Message::TransferHello {
+                token: token.to_owned(),
+            },
+        };
+        write_message(&mut send, &hello).await?;
+        let mut link = Self {
+            _endpoint: endpoint,
+            connection,
+            send,
+            recv,
+        };
+        link.expect_ok("Der Server nahm die Übertragung nicht an.")
+            .await?;
+        Ok(link)
+    }
+
+    /// Die Quittung des Servers; eine Ablehnung wird zum Fehler mit seinem Grund.
+    async fn expect_ok(&mut self, fallback: &str) -> Result<(), TransferError> {
+        let answer = tokio::time::timeout(HANDSHAKE_TIMEOUT, read_message(&mut self.recv))
+            .await??
+            .ok_or(TransferError::Truncated)?;
+        match answer.message {
+            Message::Reply { ok: true, .. } => Ok(()),
+            Message::Reply { ok: false, error } => Err(TransferError::Refused(
+                error.unwrap_or_else(|| "Fehler.".into()),
+            )),
+            _ => Err(TransferError::Refused(fallback.to_owned())),
+        }
+    }
+
+    /// Erst wenn alles da ist, wird die eigene Seite geschlossen: daran
+    /// erkennt der Server, dass er auflegen darf.
+    async fn hang_up(mut self) {
+        let _ = self.send.finish();
+        let _ = tokio::time::timeout(CLOSE_GRACE, self.send.stopped()).await;
+        self.connection.close(0u32.into(), b"");
+    }
+}
+
+/// Ein eigener Endpunkt je Datenverbindung mit den grossen Fenstern fuer
+/// Dateien; so wartet das Trennen des Steuerkanals nicht auf eine laufende
+/// Datei.
+fn data_endpoint(target: SocketAddr) -> Result<quinn::Endpoint, TransferError> {
+    let bind: SocketAddr = if target.is_ipv4() {
+        (Ipv4Addr::UNSPECIFIED, 0).into()
+    } else {
+        (Ipv6Addr::UNSPECIFIED, 0).into()
+    };
+    let socket = std::net::UdpSocket::bind(bind)?;
+    let endpoint_config = echo_quic::endpoint_config().map_err(quic)?;
+    let mut endpoint =
+        quinn::Endpoint::new(endpoint_config, None, socket, Arc::new(quinn::TokioRuntime))?;
+    let mut config = echo_quic::client_config(Wire::ALPN).map_err(quic)?;
+    let mut transport = quinn::TransportConfig::default();
+    transport
+        .max_idle_timeout(quinn::IdleTimeout::try_from(IDLE_TIMEOUT).ok())
+        .keep_alive_interval(Some(KEEP_ALIVE))
+        .stream_receive_window(STREAM_WINDOW_BYTES.into())
+        .receive_window(CONNECTION_WINDOW_BYTES.into())
+        .max_concurrent_bidi_streams(0u32.into())
+        .max_concurrent_uni_streams(0u32.into());
+    config.transport_config(Arc::new(transport));
+    endpoint.set_default_client_config(config);
+    Ok(endpoint)
+}
+
+/// Laedt `path` hoch. `bytes_per_second` begrenzt die Geschwindigkeit
+/// (echo-132); gefragt wird je Block, so wirkt eine neue Einstellung auch
+/// mitten im Hochladen. 0 ist unbegrenzt.
+pub(super) async fn upload(
+    target: &DataTarget,
+    token: &str,
+    path: &Path,
+    progress: &TransferProgress,
+    bytes_per_second: &AtomicU64,
+) -> Result<(), TransferError> {
+    let mut file = tokio::fs::File::open(path).await?;
+    let size = file.metadata().await?.len();
+    progress.start(size);
+    let mut link = DataLink::open(target, token).await?;
+    let mut pace = Pace::new(Instant::now());
+    let mut buffer = vec![0u8; BLOCK_BYTES];
+    let mut done: u64 = 0;
+    while done < size {
+        let rate = bytes_per_second.load(Ordering::Relaxed);
+        let block = if rate > 0 {
+            PACED_BLOCK_BYTES
+        } else {
+            BLOCK_BYTES
+        };
+        let wanted = usize::try_from(size - done).unwrap_or(block).min(block);
+        let read = file.read(&mut buffer[..wanted]).await?;
+        if read == 0 {
+            return Err(TransferError::Truncated);
+        }
+        cancellable(progress, link.send.write_all(&buffer[..read]))
+            .await?
+            .map_err(quic)?;
+        done += read as u64;
+        progress.advance(done);
+        if let Some(wait) = pace.wait(read as u64, rate, Instant::now()) {
+            cancellable(progress, tokio::time::sleep(wait)).await?;
+        }
+    }
+    let finished = cancellable(progress, link.expect_ok("Unerwartete Antwort.")).await?;
+    link.hang_up().await;
+    finished
+}
+
+/// Laedt in eine Datei neben dem Ziel und benennt erst am Ende um, damit
+/// ein Abbruch keine halbe Datei hinterlaesst, die fertig aussieht.
+pub(super) async fn download(
+    target: &DataTarget,
+    token: &str,
+    path: &Path,
+    size: u64,
+    progress: &TransferProgress,
+) -> Result<(), TransferError> {
+    progress.start(size);
+    let mut link = DataLink::open(target, token).await?;
+    let partial = partial_path(path);
+    let received = receive_into(&mut link, &partial, size, progress).await;
+    if let Err(error) = received {
+        let _ = tokio::fs::remove_file(&partial).await;
+        return Err(error);
+    }
+    tokio::fs::rename(&partial, path).await?;
+    link.hang_up().await;
+    Ok(())
+}
+
+async fn receive_into(
+    link: &mut DataLink,
+    partial: &Path,
+    size: u64,
+    progress: &TransferProgress,
+) -> Result<(), TransferError> {
+    let mut file = tokio::fs::File::create(partial).await?;
+    let mut done: u64 = 0;
+    while done < size {
+        let left = usize::try_from(size - done)
+            .unwrap_or(BLOCK_BYTES)
+            .min(BLOCK_BYTES);
+        let chunk = cancellable(
+            progress,
+            tokio::time::timeout(IDLE_TIMEOUT, link.recv.read_chunk(left, true)),
+        )
+        .await??
+        .map_err(quic)?
+        .ok_or(TransferError::Truncated)?;
+        file.write_all(&chunk.bytes).await?;
+        done += chunk.bytes.len() as u64;
+        progress.advance(done);
+    }
+    file.flush().await?;
+    Ok(())
+}
+
+fn partial_path(path: &Path) -> PathBuf {
+    let mut name = path.file_name().unwrap_or_default().to_owned();
+    name.push(".");
+    name.push(PARTIAL_EXTENSION);
+    path.with_file_name(name)
+}
+
+/// Bricht ab, sobald der Nutzer abbricht.
+async fn cancellable<T>(
+    progress: &TransferProgress,
+    work: impl Future<Output = T>,
+) -> Result<T, TransferError> {
+    tokio::select! {
+        () = progress.cancel.cancelled() => Err(TransferError::Cancelled),
+        result = work => Ok(result),
+    }
+}
+
+/// Oeffnet die Datenverbindung zum Lesen (echo-178): die Bytes kommen, so
+/// wie der Aufrufer sie liest, statt in eine Datei.
+pub(super) async fn open_read(
+    target: &DataTarget,
+    token: &str,
+    length: u64,
+) -> Result<RemoteRead, TransferError> {
+    let link = DataLink::open(target, token).await?;
+    Ok(RemoteRead {
+        link: Some(link),
+        length,
+        read: 0,
+    })
+}
+
+/// Die Bytes einer Datei auf dem Server ab einer Stelle, nur vorwaerts.
+/// Wer alles gelesen hat, legt sauber auf; wer vorher fallen laesst, bricht
+/// den Stream ab — beim Springen im Film ist das kein Fehler.
+#[derive(Debug)]
+pub struct RemoteRead {
+    link: Option<DataLink>,
+    length: u64,
+    read: u64,
+}
+
+impl std::fmt::Debug for DataLink {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("DataLink")
+            .field("remote", &self.connection.remote_address())
+            .finish_non_exhaustive()
+    }
+}
+
+impl RemoteRead {
+    /// So viele Bytes kommen insgesamt, ab der Stelle, an der gelesen wurde.
+    #[must_use]
+    pub fn len(&self) -> u64 {
+        self.length
+    }
+
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.length == 0
+    }
+
+    /// So viele davon sind gelesen.
+    #[must_use]
+    pub fn position(&self) -> u64 {
+        self.read
+    }
+
+    /// Liest hoechstens `buffer.len()` Bytes; 0 heisst Ende.
+    pub async fn read(&mut self, buffer: &mut [u8]) -> Result<usize, TransferError> {
+        // Nie ueber das Ende hinaus: das letzte Lesen wartete sonst auf das
+        // Ende des Streams, das der Server erst nach dem Auflegen schickt.
+        let remaining = usize::try_from(self.length - self.read).unwrap_or(usize::MAX);
+        let wanted = buffer.len().min(remaining);
+        let Some(link) = self.link.as_mut() else {
+            return Ok(0);
+        };
+        if wanted == 0 {
+            return Ok(0);
+        }
+        let read = tokio::time::timeout(IDLE_TIMEOUT, link.recv.read(&mut buffer[..wanted]))
+            .await?
+            .map_err(quic)?;
+        match read {
+            Some(read) => {
+                self.read += read as u64;
+                Ok(read)
+            }
+            None => Err(TransferError::Truncated),
+        }
+    }
+
+    /// Legt auf; ohne Aufruf tut das das Fallenlassen, nur ohne zu warten.
+    pub async fn close(mut self) {
+        if let Some(link) = self.link.take() {
+            if self.read >= self.length {
+                link.hang_up().await;
+            } else {
+                abort(link);
+            }
+        }
+    }
+}
+
+impl Drop for RemoteRead {
+    fn drop(&mut self) {
+        if let Some(mut link) = self.link.take() {
+            if self.read >= self.length {
+                let _ = link.send.finish();
+            }
+            abort(link);
+        }
+    }
+}
+
+fn abort(mut link: DataLink) {
+    let _ = link.recv.stop(0u32.into());
+    link.connection.close(0u32.into(), b"");
+}
+
+/// Haelt eine Rate ein (echo-132): nach jedem Block wird so lange gewartet,
+/// bis die Bytes seit dem Anfang zur Rate passen. Aendert sich die Rate,
+/// zaehlt es von da an neu, sonst gaebe es einen Schwall oder eine lange
+/// Pause.
+#[derive(Debug)]
+pub(super) struct Pace {
+    since: Instant,
+    rate: u64,
+    bytes: u64,
+}
+
+impl Pace {
+    pub(super) fn new(now: Instant) -> Self {
+        Self {
+            since: now,
+            rate: 0,
+            bytes: 0,
+        }
+    }
+
+    /// Wie lange nach `bytes` weiteren Bytes zu warten ist; `None` heisst
+    /// gar nicht.
+    #[allow(clippy::cast_precision_loss)]
+    pub(super) fn wait(
+        &mut self,
+        bytes: u64,
+        bytes_per_second: u64,
+        now: Instant,
+    ) -> Option<Duration> {
+        if bytes_per_second != self.rate {
+            self.rate = bytes_per_second;
+            self.bytes = 0;
+            self.since = now;
+        }
+        if self.rate == 0 {
+            return None;
+        }
+        self.bytes += bytes;
+        let due = Duration::from_secs_f64(self.bytes as f64 / self.rate as f64);
+        due.checked_sub(now.saturating_duration_since(self.since))
+            .filter(|ahead| !ahead.is_zero())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const MEGABYTE_PER_SECOND: u64 = 1_000_000;
+
+    #[test]
+    fn without_a_limit_nothing_waits() {
+        let mut pace = Pace::new(Instant::now());
+        assert_eq!(pace.wait(10 * MEGABYTE_PER_SECOND, 0, Instant::now()), None);
+    }
+
+    #[test]
+    fn the_bytes_wait_for_their_time() {
+        let start = Instant::now();
+        let mut pace = Pace::new(start);
+        let wait = pace.wait(MEGABYTE_PER_SECOND / 2, MEGABYTE_PER_SECOND, start);
+        assert_eq!(wait, Some(Duration::from_millis(500)));
+        // Was schon vergangen ist, zaehlt mit.
+        let later = pace.wait(
+            MEGABYTE_PER_SECOND / 2,
+            MEGABYTE_PER_SECOND,
+            start + Duration::from_millis(900),
+        );
+        assert_eq!(later, Some(Duration::from_millis(100)));
+        assert_eq!(
+            pace.wait(0, MEGABYTE_PER_SECOND, start + Duration::from_secs(5)),
+            None
+        );
+    }
+
+    #[test]
+    fn a_new_limit_starts_counting_again() {
+        let start = Instant::now();
+        let mut pace = Pace::new(start);
+        let _ = pace.wait(10 * MEGABYTE_PER_SECOND, MEGABYTE_PER_SECOND, start);
+        let wait = pace
+            .wait(MEGABYTE_PER_SECOND / 10, 10 * MEGABYTE_PER_SECOND, start)
+            .unwrap();
+        assert!(wait.abs_diff(Duration::from_millis(10)) < Duration::from_micros(1));
+    }
+
+    #[test]
+    fn progress_counts_and_cancels() {
+        let progress = TransferProgress::new();
+        progress.start(10);
+        progress.advance(4);
+        assert_eq!((progress.done(), progress.total()), (4, 10));
+        assert!(!progress.is_cancelled());
+        progress.cancel();
+        assert!(progress.is_cancelled());
+    }
+
+    #[test]
+    fn partial_downloads_sit_next_to_their_target() {
+        assert_eq!(
+            partial_path(Path::new("a/film.mkv")),
+            Path::new("a/film.mkv.part")
+        );
+    }
+
+    #[test]
+    fn errors_read_like_the_server_meant_them() {
+        assert_eq!(TransferError::Refused("Voll.".into()).to_string(), "Voll.");
+        assert_eq!(
+            TransferError::from(std::io::Error::other("Platte voll")).to_string(),
+            "Platte voll"
+        );
+        assert!(TransferError::NotAnImage.to_string().contains("PNG"));
+    }
+}

@@ -1,0 +1,263 @@
+//! Dateien und Chatbilder ueber die Datenverbindung, gegen einen echten
+//! Server im Prozess.
+
+#![allow(clippy::unwrap_used, clippy::panic, clippy::too_many_lines)]
+
+mod common;
+
+use std::io::{Read, Seek, SeekFrom};
+use std::time::Duration;
+
+use common::{TestClient, TestServer, event, settings, until};
+use echo_core::{
+    ChatArchive, ChatImageCache, ChatImageLoader, ChatImageState, EventKind, TransferError,
+    TransferProgress,
+};
+use echo_protocol::ChatScope;
+
+/// Der Kopf stimmt, der Rest ist egal: der Server dekodiert nie.
+fn fake_gif(size: usize) -> Vec<u8> {
+    let mut bytes: Vec<u8> = (0..size).map(|i| u8::try_from(i % 251).unwrap()).collect();
+    bytes[..6].copy_from_slice(b"GIF89a");
+    bytes
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn files_go_up_and_come_back_whole_or_from_any_offset() {
+    let server = TestServer::start(settings());
+    let alice = TestClient::connect(&server, "Alice").await;
+    let bob = TestClient::connect(&server, "Bob").await;
+    let channel = alice.session.snapshot().own_channel().unwrap().id;
+
+    let content: Vec<u8> = (0..300_000u32).map(|i| (i % 253) as u8).collect();
+    let source = alice.dir.path().join("daten.bin");
+    std::fs::write(&source, &content).unwrap();
+    let progress = TransferProgress::new();
+    alice
+        .session
+        .upload(channel, "", &source, &progress)
+        .await
+        .unwrap();
+    assert_eq!((progress.done(), progress.total()), (300_000, 300_000));
+    event(&bob.session, |k| match k {
+        EventKind::FilesChanged { channel: c } if *c == channel => Some(()),
+        _ => None,
+    })
+    .await;
+
+    let listing = bob.session.list_files(channel, "").await.unwrap();
+    let entry = listing
+        .entries
+        .iter()
+        .find(|e| e.name == "daten.bin")
+        .unwrap()
+        .clone();
+    assert_eq!(entry.size, 300_000);
+
+    let target = bob.dir.path().join("geladen.bin");
+    let progress = TransferProgress::new();
+    bob.session
+        .download(&entry.id, &target, &progress)
+        .await
+        .unwrap();
+    assert_eq!(std::fs::read(&target).unwrap(), content);
+    assert_eq!(progress.done(), 300_000);
+    assert!(!bob.dir.path().join("geladen.bin.part").exists());
+
+    // Direkt lesen ab einer Stelle, und vorher auflegen ist kein Fehler.
+    let mut tail = bob.session.open_file(&entry.id, 299_990).await.unwrap();
+    assert_eq!(tail.len(), 10);
+    let mut buffer = [0u8; 64];
+    let mut read = Vec::new();
+    loop {
+        let n = tail.read(&mut buffer).await.unwrap();
+        if n == 0 {
+            break;
+        }
+        read.extend_from_slice(&buffer[..n]);
+    }
+    assert_eq!(read, &content[299_990..]);
+    assert_eq!(tail.position(), 10);
+    tail.close().await;
+    let mut early = bob.session.open_file(&entry.id, 0).await.unwrap();
+    assert!(early.read(&mut buffer).await.unwrap() > 0);
+    drop(early);
+    let error = bob.session.open_file(&entry.id, 300_001).await.unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        "Diese Stelle gibt es in der Datei nicht."
+    );
+
+    // Blockierend mit Springen, wie ein Demuxer liest.
+    let mut file = bob.session.remote_file(&entry.id, entry.size).unwrap();
+    let expected = content.clone();
+    tokio::task::spawn_blocking(move || {
+        assert_eq!(file.len(), 300_000);
+        let mut head = [0u8; 100];
+        file.read_exact(&mut head).unwrap();
+        assert_eq!(head, expected[..100]);
+        // Kurz nach vorn: gelesen und verworfen.
+        assert_eq!(file.seek(SeekFrom::Current(1000)).unwrap(), 1100);
+        let mut chunk = [0u8; 10];
+        file.read_exact(&mut chunk).unwrap();
+        assert_eq!(chunk, expected[1100..1110]);
+        // Weit weg und zurueck: neue Verbindung.
+        assert_eq!(file.seek(SeekFrom::End(-5)).unwrap(), 299_995);
+        let mut rest = Vec::new();
+        file.read_to_end(&mut rest).unwrap();
+        assert_eq!(rest, expected[299_995..]);
+        assert_eq!(file.seek(SeekFrom::Start(7)).unwrap(), 7);
+        file.read_exact(&mut chunk).unwrap();
+        assert_eq!(chunk, expected[7..17]);
+        assert!(file.seek(SeekFrom::Current(-100)).is_err());
+        assert_eq!(file.seek(SeekFrom::Start(1_000_000)).unwrap(), 300_000);
+        assert_eq!(file.read(&mut chunk).unwrap(), 0);
+    })
+    .await
+    .unwrap();
+
+    alice.session.disconnect().await;
+    bob.session.disconnect().await;
+    server.server.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn transfers_fail_with_reasons() {
+    let server = TestServer::start(settings());
+    let alice = TestClient::connect(&server, "Alice").await;
+    let channel = alice.session.snapshot().own_channel().unwrap().id;
+    let progress = TransferProgress::new();
+
+    let missing = alice.dir.path().join("fehlt.bin");
+    assert!(matches!(
+        alice.session.upload(channel, "", &missing, &progress).await,
+        Err(TransferError::MissingFile)
+    ));
+    let error = alice
+        .session
+        .download("kein-eintrag", &alice.dir.path().join("x"), &progress)
+        .await
+        .unwrap_err();
+    assert_eq!(error.to_string(), "Der Eintrag existiert nicht mehr.");
+
+    // Abbrechen mitten im Hochladen: nichts kommt an.
+    let source = alice.dir.path().join("gross.bin");
+    std::fs::write(&source, vec![7u8; 4 * 1024 * 1024]).unwrap();
+    alice.session.set_upload_limit(256 * 1024);
+    assert_eq!(alice.session.upload_limit(), 256 * 1024);
+    let cancelled = TransferProgress::new();
+    let (result, ()) = tokio::join!(
+        alice.session.upload(channel, "", &source, &cancelled),
+        async {
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            assert!(cancelled.done() < cancelled.total());
+            cancelled.cancel();
+        }
+    );
+    assert!(
+        matches!(result, Err(TransferError::Cancelled)),
+        "{result:?}"
+    );
+    alice.session.set_upload_limit(0);
+
+    alice.session.disconnect().await;
+    assert!(matches!(
+        alice.session.upload(channel, "", &source, &progress).await,
+        Err(TransferError::Refused(reason)) if reason == "Nicht verbunden."
+    ));
+    assert!(matches!(
+        alice.session.remote_file("x", 1),
+        Err(TransferError::NotConnected)
+    ));
+    server.server.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn chat_images_reach_the_others_and_load_on_demand() {
+    let server = TestServer::start(settings());
+    let alice = TestClient::connect(&server, "Alice").await;
+    let bob = TestClient::connect(&server, "Bob").await;
+    until(&alice.session, |s| s.clients.len() == 2).await;
+
+    let gif = fake_gif(5000);
+    let source = alice.dir.path().join("bild.gif");
+    std::fs::write(&source, &gif).unwrap();
+    alice
+        .session
+        .send_image(
+            ChatScope::Channel,
+            0,
+            &source,
+            (32, 24),
+            &TransferProgress::new(),
+        )
+        .await
+        .unwrap();
+
+    let line = event(&bob.session, |k| match k {
+        EventKind::Chat(line) if line.image.is_some() => Some(line.clone()),
+        _ => None,
+    })
+    .await;
+    let image = line.image.clone().unwrap();
+    assert_eq!((image.width, image.height, image.size), (32, 24, 5000));
+    // Der Absender hat seine Kopie schon.
+    assert!(ChatImageCache::new(alice.dir.path().join("images")).has(&image.id));
+
+    let cache = ChatImageCache::new(bob.dir.path().join("images"));
+    let loader = ChatImageLoader::for_session(
+        &bob.session,
+        cache.clone(),
+        tokio::runtime::Handle::current(),
+    );
+    let (tx, mut changed) = tokio::sync::mpsc::unbounded_channel();
+    loader.on_change(move || {
+        let _ = tx.send(());
+    });
+    assert_eq!(
+        loader.request(&line.archive, &image),
+        ChatImageState::Loading
+    );
+    changed.recv().await.unwrap();
+    let path = cache.path_of(&image.id).unwrap();
+    assert_eq!(
+        loader.request(&line.archive, &image),
+        ChatImageState::Ready(path.clone())
+    );
+    assert_eq!(std::fs::read(path).unwrap(), gif);
+
+    // Was kein Bild ist, geht gar nicht erst los.
+    let text = alice.dir.path().join("brief.txt");
+    std::fs::write(&text, "Hallo").unwrap();
+    let progress = TransferProgress::new();
+    assert!(matches!(
+        alice
+            .session
+            .send_image(ChatScope::Channel, 0, &text, (1, 1), &progress)
+            .await,
+        Err(TransferError::NotAnImage)
+    ));
+    assert!(matches!(
+        alice
+            .session
+            .send_image(
+                ChatScope::Channel,
+                0,
+                &alice.dir.path().join("weg.gif"),
+                (1, 1),
+                &progress
+            )
+            .await,
+        Err(TransferError::MissingImage)
+    ));
+    let error = bob
+        .session
+        .download_image(&ChatArchive::server(), "abcd", &bob.dir.path().join("y"))
+        .await
+        .unwrap_err();
+    assert!(!error.to_string().is_empty());
+
+    alice.session.disconnect().await;
+    bob.session.disconnect().await;
+    server.server.stop().await;
+}

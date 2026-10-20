@@ -445,7 +445,7 @@ fn state(
 }
 
 /// Der Grund einer Ablehnung, oder dass die Antwort nicht passt.
-fn refusal(answer: Message) -> String {
+pub(super) fn refusal(answer: Message) -> String {
     match answer {
         Message::Reply { ok: false, error } => error.unwrap_or_else(|| "Fehler.".into()),
         _ => UNEXPECTED.into(),

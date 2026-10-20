@@ -8,9 +8,14 @@
 //! Aufnahme-Thread.
 
 mod commands;
+mod data_connection;
+mod handler;
+mod remote_file;
+mod transfers;
 
 pub use commands::FileListing;
-mod handler;
+pub use data_connection::{RemoteRead, TransferError, TransferProgress};
+pub use remote_file::RemoteFile;
 
 use std::collections::{HashMap, VecDeque};
 use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr};
@@ -32,6 +37,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::address::parse_address;
 use crate::events::{ConnectionState, EventKind, SessionEvent};
+use crate::images::ChatImageCache;
 use crate::mirror::ChatMirror;
 use crate::round_trip::RoundTripMeter;
 use crate::snapshot::ServerSnapshot;
@@ -74,6 +80,9 @@ pub struct SessionConfig {
     /// Wohin die Spiegel der Verlaeufe kommen (je Server ein Ordner); ohne
     /// Spiegel laeuft der Chat nur mit dem, was der Server schickt.
     pub mirror_root: Option<PathBuf>,
+    /// Wohin eigene Chatbilder vor dem Hochladen kopiert werden, damit sie
+    /// nicht vom Server zurueckgeholt werden muessen (echo-166).
+    pub image_cache: Option<ChatImageCache>,
 }
 
 /// Ein empfangener Sprachframe. Kommt vom Netzwerk, nicht unbedingt in
@@ -115,6 +124,9 @@ struct Live {
     kicked: Mutex<Option<String>>,
     started: Instant,
     voice_in_flight: Arc<AtomicU32>,
+    /// Der Name des Servers, wie verbunden; die Datenverbindung nennt ihn
+    /// wieder.
+    host: String,
 }
 
 struct Shared {
@@ -133,6 +145,7 @@ struct Shared {
     peer_names: Mutex<HashMap<String, String>>,
     host_fingerprint: Mutex<String>,
     address: Mutex<String>,
+    upload_limit: AtomicU64,
 }
 
 /// Die Session; billig zu klonen, alle Klone teilen eine Verbindung.
@@ -169,6 +182,7 @@ impl Session {
                 peer_names: Mutex::new(HashMap::new()),
                 host_fingerprint: Mutex::new(String::new()),
                 address: Mutex::new(String::new()),
+                upload_limit: AtomicU64::new(0),
             }),
         }
     }
@@ -313,7 +327,7 @@ impl Session {
         let welcome = self
             .handshake(&mut send, &mut recv, options, &fingerprint)
             .await?;
-        self.start(connection, endpoint, send, recv, welcome);
+        self.start(connection, endpoint, (send, recv), welcome, host);
         Ok(())
     }
 
@@ -432,9 +446,9 @@ impl Session {
         &self,
         connection: quinn::Connection,
         endpoint: quinn::Endpoint,
-        send: quinn::SendStream,
-        recv: quinn::RecvStream,
+        (send, recv): (quinn::SendStream, quinn::RecvStream),
         welcome: Message,
+        host: &str,
     ) {
         let server_name = self.apply_welcome(welcome);
         self.open_mirror();
@@ -450,6 +464,7 @@ impl Session {
             kicked: Mutex::new(None),
             started: Instant::now(),
             voice_in_flight: Arc::new(AtomicU32::new(0)),
+            host: host.to_owned(),
         });
         *self.shared.live.lock() = Some(Arc::clone(&live));
         self.set_state(ConnectionState::Connected);

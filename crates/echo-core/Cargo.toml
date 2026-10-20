@@ -1,6 +1,6 @@
 [package]
 name = "echo-core"
-description = "Der Kern des echo-Clients ohne Oberflaeche: Session zum Server, Serverbaum, Chat"
+description = "Der Kern des echo-Clients ohne Oberflaeche: Session zum Server, Serverbaum, Chat, Dateien, Tafel, Texte"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -22,7 +22,7 @@ serde_json.workspace = true
 sha2.workspace = true
 thiserror.workspace = true
 time.workspace = true
-tokio = { workspace = true, features = ["rt-multi-thread", "macros", "net", "time", "sync"] }
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "net", "time", "sync", "fs", "io-util"] }
 tokio-util.workspace = true
 
 [dev-dependencies]
