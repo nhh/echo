@@ -1,10 +1,11 @@
 //! Der Kern des echo-Clients ohne Oberflaeche: die Session zum eigenen
-//! Server, der Serverbaum als Schnappschuss, Chat und Verlauf und die Texte
-//! der Oberflaeche. Kennt weder Fenster noch Grafik; die Oberflaeche liest
-//! Schnappschuss und Ereignisse je Frame.
+//! Server, der Serverbaum als Schnappschuss, Chat und Verlauf, die Tafel und
+//! die Texte der Oberflaeche. Kennt weder Fenster noch Grafik; die
+//! Oberflaeche liest Schnappschuss und Ereignisse je Frame.
 
 mod address;
 mod avatar;
+pub mod board;
 mod channel_tree;
 mod chat;
 mod events;

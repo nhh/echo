@@ -1,0 +1,5 @@
+---
+source: crates/echo-core/src/board/shape.rs
+expression: arrow().to_json()
+---
+{"id":"a1","kind":"Arrow","index":0,"x":0,"y":0,"w":0,"h":0,"points":[],"text":"","color":"Blue","size":"XL","fill":"None","dash":"Dashed","start":{"x":1,"y":2,"bound":"r1","anchorX":0.25,"anchorY":0.75},"end":{"x":30,"y":40,"anchorX":0.5,"anchorY":0.5}}

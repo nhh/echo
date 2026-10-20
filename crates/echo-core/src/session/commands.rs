@@ -4,10 +4,11 @@
 
 use std::sync::atomic::Ordering;
 
-use echo_protocol::{BoardDto, ChatScope, Envelope, FileEntryDto, Message, Role, ShapeDto};
+use echo_protocol::{ChatScope, Envelope, FileEntryDto, Message, Role, ShapeDto};
 use tokio::sync::oneshot;
 
 use super::{REQUEST_TIMEOUT, Session, frame};
+use crate::board::BoardInfo;
 use crate::events::EventKind;
 
 /// Der Inhalt eines Ordners im Dateibereich (echo-20); `used` und `limit`
@@ -339,9 +340,11 @@ impl Session {
 
     // --- Tafeln (echo-183) ----------------------------------------------------
 
-    pub async fn list_boards(&self, channel: u64) -> Result<Vec<BoardDto>, String> {
+    pub async fn list_boards(&self, channel: u64) -> Result<Vec<BoardInfo>, String> {
         match self.ask(Message::ListBoards { channel }).await? {
-            Message::BoardList { boards, .. } => Ok(boards),
+            Message::BoardList { boards, .. } => {
+                Ok(boards.into_iter().map(BoardInfo::from).collect())
+            }
             answer => Err(refusal(answer)),
         }
     }
