@@ -100,11 +100,19 @@ png = "0.18"
 # Geraete unter Windows (echo-246), alle in reinem Rust ueber das
 # `windows`-Crate: WASAPI fuer Aufnahme, Wiedergabe und Process Loopback.
 wasapi = "0.26"
-# Was wasapi nicht abdeckt: MMCSS, Tastenzustand, Prozessnamen.
+# Windows Graphics Capture: Bildschirm, einzelnes Fenster, Mauszeiger. Das
+# Crate bringt auch einen Kodierer ueber Media Foundation mit; echo ruft ihn
+# nie (CLAUDE.md 5).
+windows-capture = "2.0.1"
+# Was wasapi und windows-capture nicht abdecken: MMCSS, Tastenzustand,
+# Monitore mit Arbeitsbereich und DPI, Prozessnamen.
 windows = { version = "0.62", features = [
   "Win32_Foundation",
+  "Win32_Graphics_Gdi",
   "Win32_Storage_FileSystem",
+  "Win32_System_Com",
   "Win32_System_Threading",
+  "Win32_UI_HiDpi",
   "Win32_UI_Input_KeyboardAndMouse",
 ] }
 

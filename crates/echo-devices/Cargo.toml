@@ -1,6 +1,6 @@
 [package]
 name = "echo-devices"
-description = "Geraete fuer echo unter Windows: WASAPI, Process Loopback, Push-to-Talk"
+description = "Geraete fuer echo unter Windows: WASAPI, Process Loopback, Push-to-Talk, Bildschirmaufnahme"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -17,6 +17,7 @@ thiserror.workspace = true
 [target.'cfg(windows)'.dependencies]
 wasapi.workspace = true
 windows.workspace = true
+windows-capture.workspace = true
 
 [dev-dependencies]
 proptest.workspace = true
