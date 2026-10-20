@@ -52,7 +52,7 @@ Was der Rust-Port von echo benutzt und warum (echo-224).
 | Opus | `rusty-opus` 1.0 | geprueft (echo-239): reines Rust ohne Abhaengigkeiten, BSD-3, `cargo deny` gruen; in-band FEC, PLC, bit-genau auf den RFC-Vektoren. Der Decoder allokiert nach dem Anlaufen nicht mehr (angelaufen wird beim Anlegen); Grenze (echo-248): FEC (`decode_fec`) und die Schaetzung im Hybrid-Modus legen je Luecke kleine `Vec`s an, mit der API nicht zu vermeiden; `crates/echo-media/tests/realtime.rs` haelt fest, dass alles andere auf den Audio-Threads ohne Allokation laeuft |
 | Rauschunterdrueckung | `nnnoiseless` ohne Default-Features | RNNoise in Rust, Modell des ersten RNNoise: Grundrauschen (-35 dBFS) senkt es um ueber 10 dB, lautes weisses Rauschen (-15 dBFS) nur um etwa 5 dB, und die ersten 200 ms davon haelt es fuer Sprache |
 | Audio zwischen Threads | `rtrb` | lockfreier SPSC-Ringpuffer: Netz -> Render-Thread fuer Pakete, neue und fertige Quellen hin und zurueck, damit der Render-Thread nie allokiert oder freigibt |
-| Audio-Ein-/Ausgabe | `wasapi`, sonst `windows` | inkl. Process Loopback (echo-218) |
+| Audio-Ein-/Ausgabe | `wasapi` 0.26, dazu `windows` | in `echo-devices` (echo-246): Shared Mode, ereignisgesteuert, je Strom ein Thread mit MMCSS ("Pro Audio"); Mixformat, sonst Float 48 kHz stereo mit AUTOCONVERTPCM. Process Loopback fuer ein Programm mit Kindprozessen oder den ganzen Systemton ohne echo (echo-218, echo-221), Programmliste aus den Audio-Sitzungen. `wasapi` ist reines Rust ueber `windows`, `cargo deny` gruen; MMCSS, Prozessnamen und Tastenzustand ruft `echo-devices` selbst |
 | Resampling | `rubato` | |
 | Musik dekodieren | `symphonia` | mp3, aac, flac, ogg, wav, mp4, mkv |
 | AC-3, E-AC-3, DTS | eigener Port | aus `WowTs3.Core/Audio/Dolby` und `Dts` |
@@ -60,7 +60,7 @@ Was der Rust-Port von echo benutzt und warum (echo-224).
 | H.264 aus Dateien | `rusty_h264` (nur Decoder, `default-features = false`) | bit-genau zu ffmpeg, bis 180 fps bei 1080p. Ohne `global-alloc`, das bremst rav1e um 30–45 %. Film geht als 720p24 ins Netz; 1080p schafft rav1e nicht in Echtzeit |
 | Videodateien | `mp4`, `matroska-demuxer` | Bildrate aus Timescale und Sample-Dauern rechnen, `frame_rate()` rundet falsch; Ton ueber symphonia und die eigenen Decoder |
 | YUV, Skalieren | `yuvutils-rs` | reines Rust, BGRA → I420 bei 1080p in 1 ms |
-| Bildschirmaufnahme | `windows-capture` | Windows Graphics Capture in reinem Rust: Bildschirm, einzelne Fenster, Mauszeiger. Linux/macOS offen (echo-230) |
+| Bildschirmaufnahme | `windows-capture` 2.0 | Windows Graphics Capture in reinem Rust: Bildschirm, einzelne Fenster, Mauszeiger, BGRA an einen `FrameSink` (echo-246). Das Crate enthaelt auch einen Kodierer ueber Media Foundation; echo ruft ihn nie. Jedes Bild geht ueber eine Staging-Textur in den Speicher. Falle: windows-core legt WinRT-Fabriken prozessweit in einen Cache; endet das MTA mit dem letzten Aufnahme-Thread, stuerzt der naechste Aufruf ab. `echo-devices` haelt das MTA darum mit `CoIncrementMTAUsage` am Leben. Linux/macOS offen (echo-230) |
 | SQLite, sqlar | `turso_core` ohne Default-Features (`fs`, `json`, `time`, `uuid`, `pure-rust-crypto`), `flate2` mit `miniz_oxide` | SQLite neu in Rust, gleiches Dateiformat, siehe unten |
 | JSON | `serde_json` | Einstellungen des Servers und Formen der Tafeln liegen als JSON in den Archiven |
 | Fenster | `winit` 0.30 | Hauptfenster, Toast, Randleiste, Vollbild; Host wie in picasso.net |
@@ -69,7 +69,7 @@ Was der Rust-Port von echo benutzt und warum (echo-224).
 | Text | `harfrust`, `skrifa` | Formung wie HarfBuzz; Selawik (OFL 1.1) eingebettet, Systemschriften nur als Rueckfall |
 | Widgets | Fluent 2 wie `picasso-ui` | dort ist skiasilk schon nach Rust portiert |
 | Bilder | `image` | PNG, JPEG, GIF/WebP animiert, BMP |
-| Tray, Dialog, Zwischenablage | `tray-icon`, `rfd`, `arboard` | Push-to-Talk ueber `GetAsyncKeyState` |
+| Tray, Dialog, Zwischenablage | `tray-icon`, `rfd`, `arboard` | Push-to-Talk ueber `GetAsyncKeyState` in `echo-devices` |
 | Serverzustand | `parking_lot`, `arc-swap` | |
 | CLI, Logs, Fehler | `clap`, `tracing`, `thiserror`, `anyhow` | |
 | Tests | `cargo-llvm-cov`, `proptest`, `insta`, `tempfile`, `assert_no_alloc` | Zeilenabdeckung mindestens 60 % |
