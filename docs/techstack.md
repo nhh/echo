@@ -66,7 +66,7 @@ Was der Rust-Port von echo benutzt und warum (echo-224).
 | Fenster | `winit` 0.30 | Hauptfenster, Toast, Randleiste, Vollbild; Host wie in picasso.net |
 | GPU | `wgpu` ueber `vello` 0.10 | D3D12 unter Windows |
 | 2D-Zeichnen | `vello`, `vello_cpu`, `kurbo`, `peniko` | Zeichenliste mit zwei Backends wie `picasso-gfx`; `--shot` ueber `vello_cpu` |
-| Text | `harfrust`, `skrifa` | Formung wie HarfBuzz; Schriften eingebettet |
+| Text | `harfrust`, `skrifa` | Formung wie HarfBuzz; Selawik (OFL 1.1) eingebettet, Systemschriften nur als Rueckfall |
 | Widgets | Fluent 2 wie `picasso-ui` | dort ist skiasilk schon nach Rust portiert |
 | Bilder | `image` | PNG, JPEG, GIF/WebP animiert, BMP |
 | Tray, Dialog, Zwischenablage | `tray-icon`, `rfd`, `arboard` | Push-to-Talk ueber `GetAsyncKeyState` |

@@ -64,7 +64,7 @@ cargo deny check
 | `echo-protocol` | Nachrichten, Framing, Sprachframe, Identitaet, Rechte. Keine IO | steht |
 | `echo-core` | Session zum Server, Serverbaum als Schnappschuss, Chat mit Spiegel und Verlauf; spaeter Jitter-Puffer, Mixer, Sprachaktivierung, Tafel | Session und Chat stehen; Audio folgt |
 | `echo-media` | Ton und Bild ohne Geraet: Opus, Jitter-Puffer, Mixer fuer Sprache und Musik, Sprachaktivierung, RNNoise, Pipelines fuer Aufnahme und Wiedergabe; spaeter Filmton und Video | Sprache steht; Filmton und Video folgen |
-| `echo-ui` | Immediate-Mode-Widgets in Fluent 2 auf vello | geplant |
+| `echo-ui` | Zeichenliste mit vello (GPU) und vello_cpu (PNG), Text mit harfrust und skrifa, Fluent-2-Tokens hell und dunkel, Symbole als Pfade, Immediate-Mode-Widgets, Galerie (`cargo run -p echo-ui --example gallery`) | steht; Mehrzeilenfeld und IME folgen |
 | `echo-client` | Die Exe: Fenster, Screens, `--shot`, `--selftest` | geplant |
 | `echo-server` | QUIC, Serverzustand, Chat mit Bildern, Dateibereich, Tafeln, Moderation, Sprache als Datagramm (SFU), Streams für Radio, Kino und Bildschirm, Archive des .NET-Servers | steht |
 
