@@ -14,6 +14,7 @@
 
 mod capture;
 mod codec;
+mod cues;
 mod inbox;
 mod jitter;
 mod mixer;
@@ -28,6 +29,7 @@ pub use codec::{
     CodecError, FRAME_MS, FRAME_SAMPLES, FrameDecoder, FrameEncoder, MAX_PACKET_BYTES,
     MUSIC_BITRATE, MUSIC_CHANNELS, MUSIC_FRAME_VALUES, Opus, StreamKind, VOICE_BITRATE, VoiceCodec,
 };
+pub use cues::{Cue, CuePlayer, CueTrigger, cue_player};
 pub use jitter::{JitterBuffer, Step};
 pub use mixer::{MAX_SPEAKERS, VoiceInput, VoiceMixer, voice_mixer};
 pub use music::{

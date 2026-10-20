@@ -1,7 +1,7 @@
 //! Der Weg vom Mix zum Lautsprecher, ohne Geraet:
 //!
 //! ```text
-//! VoiceMixer + MusicMixer (48 kHz stereo) -> Resampler -> Lautstaerke
+//! VoiceMixer + MusicMixer + CuePlayer (48 kHz stereo) -> Resampler -> Lautstaerke
 //!   -> Pegel -> Kanaele des Geraets -> Geraetebytes
 //! ```
 //!
@@ -10,6 +10,7 @@
 
 use std::sync::Arc;
 
+use super::cues::CuePlayer;
 use super::mixer::VoiceMixer;
 use super::music::MusicMixer;
 use super::sources::AtomicF32;
@@ -56,6 +57,7 @@ impl PlaybackControls {
 pub struct PlaybackPipeline {
     voice: VoiceMixer,
     music: MusicMixer,
+    cues: CuePlayer,
     format: DeviceFormat,
     controls: Arc<PlaybackControls>,
     resampler: LinearResampler,
@@ -67,12 +69,18 @@ pub struct PlaybackPipeline {
 impl PlaybackPipeline {
     /// `format` ist das Format des Wiedergabegeraets.
     #[must_use]
-    pub fn new(voice: VoiceMixer, music: MusicMixer, format: DeviceFormat) -> Self {
+    pub fn new(
+        voice: VoiceMixer,
+        music: MusicMixer,
+        cues: CuePlayer,
+        format: DeviceFormat,
+    ) -> Self {
         let resampler = LinearResampler::new(SAMPLE_RATE, format.sample_rate, MIX_CHANNELS);
         let source_frames = resampler.input_frames(CHUNK_FRAMES);
         Self {
             voice,
             music,
+            cues,
             format,
             controls: Arc::new(PlaybackControls {
                 volume: AtomicF32::new(1.0),
@@ -110,6 +118,7 @@ impl PlaybackPipeline {
         let stereo = &mut self.stereo[..source_frames * MIX_CHANNELS];
         self.voice.read(stereo);
         self.music.add(stereo);
+        self.cues.add(stereo);
 
         let resampled = &mut self.resampled[..frames * MIX_CHANNELS];
         let produced = self.resampler.process(stereo, resampled);
@@ -134,12 +143,44 @@ mod tests {
     use super::*;
     use crate::dsp::SampleFormat;
     use crate::voice::codec::{FRAME_SAMPLES, Opus, StreamKind, tests::encoded_tone};
-    use crate::voice::{music_mixer, voice_mixer};
+    use crate::voice::{Cue, CueTrigger, cue_player, music_mixer, voice_mixer};
 
-    fn pipeline(format: DeviceFormat) -> (crate::voice::VoiceInput, PlaybackPipeline) {
+    fn pipeline_with_cues(
+        format: DeviceFormat,
+    ) -> (crate::voice::VoiceInput, CueTrigger, PlaybackPipeline) {
         let (input, voice) = voice_mixer(Arc::new(Opus));
         let (_music_input, music) = music_mixer(Arc::new(Opus), None);
-        (input, PlaybackPipeline::new(voice, music, format))
+        let (trigger, cues) = cue_player();
+        (
+            input,
+            trigger,
+            PlaybackPipeline::new(voice, music, cues, format),
+        )
+    }
+
+    fn pipeline(format: DeviceFormat) -> (crate::voice::VoiceInput, PlaybackPipeline) {
+        let (input, _trigger, playback) = pipeline_with_cues(format);
+        (input, playback)
+    }
+
+    #[test]
+    fn plays_an_action_sound_next_to_the_voices() {
+        let format = DeviceFormat {
+            sample_rate: 48_000,
+            channels: 2,
+            sample: SampleFormat::F32,
+        };
+        let (_input, mut trigger, mut playback) = pipeline_with_cues(format);
+        let controls = playback.controls();
+        let mut bytes = vec![0u8; FRAME_SAMPLES * format.block_align()];
+
+        playback.render(&mut bytes);
+        assert!(controls.output_level().abs() < f32::EPSILON, "Stille");
+
+        assert!(trigger.play(Cue::Join, std::time::Instant::now()));
+        playback.render(&mut bytes);
+        playback.render(&mut bytes);
+        assert!(controls.output_level() > 0.2, "der Gong klingt");
     }
 
     fn feed_tone(input: &mut crate::voice::VoiceInput, frames: usize) {
