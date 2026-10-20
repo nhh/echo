@@ -19,6 +19,7 @@ echo-protocol = { path = "crates/echo-protocol" }
 echo-server = { path = "crates/echo-server" }
 echo-core = { path = "crates/echo-core" }
 echo-media = { path = "crates/echo-media" }
+echo-ui = { path = "crates/echo-ui" }
 
 base64 = "0.22"
 bytes = "1"
@@ -79,6 +80,19 @@ assert_no_alloc = { version = "1.1", default-features = false, features = [
   "warn_debug",
   "warn_release",
 ] }
+
+# Zeichnen und Text (echo-244) wie in picasso.net: eine Zeichenliste, abgespielt
+# auf vello (GPU ueber wgpu) oder vello_cpu (ohne GPU, fuer --shot und Tests).
+vello = "0.10"
+vello_cpu = { version = "0.2", features = ["multithreading"] }
+vello_common = "0.2"
+peniko = "0.6"
+kurbo = "0.13"
+# Formung wie HarfBuzz, Umrisse und Metriken, beides reines Rust.
+harfrust = "0.13"
+skrifa = "0.47"
+# PNG fuer --shot und Bilder im Chat; miniz_oxide statt zlib.
+png = "0.18"
 
 [workspace.lints.rust]
 # Ausnahmen nur in Plattform-Crates (WASAPI, DXGI, Fenster); die setzen
