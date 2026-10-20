@@ -18,6 +18,7 @@ echo-quic = { path = "crates/echo-quic" }
 echo-protocol = { path = "crates/echo-protocol" }
 echo-server = { path = "crates/echo-server" }
 echo-core = { path = "crates/echo-core" }
+echo-media = { path = "crates/echo-media" }
 
 base64 = "0.22"
 bytes = "1"

@@ -683,6 +683,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "echo-media"
+version = "0.1.0"
+
+[[package]]
 name = "echo-protocol"
 version = "0.1.0"
 dependencies = [
