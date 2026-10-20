@@ -63,7 +63,7 @@ cargo deny check
 | `echo-quic` | QUIC mit Datagrammen ueber quinn, TLS-Provider in reinem Rust, Zertifikat des Servers | steht |
 | `echo-protocol` | Nachrichten, Framing, Sprachframe, Identitaet, Rechte. Keine IO | steht |
 | `echo-core` | Session zum Server, Serverbaum als Schnappschuss, Chat mit Spiegel und Verlauf; spaeter Jitter-Puffer, Mixer, Sprachaktivierung, Tafel | Session und Chat stehen; Audio folgt |
-| `echo-media` | Codecs und Demuxer in Rust, Audio-Geraete, Bildschirmaufnahme | geplant |
+| `echo-media` | Ton und Bild ohne Geraet: Opus, Jitter-Puffer, Mixer fuer Sprache und Musik, Sprachaktivierung, RNNoise, Pipelines fuer Aufnahme und Wiedergabe; spaeter Filmton und Video | Sprache steht; Filmton und Video folgen |
 | `echo-ui` | Immediate-Mode-Widgets in Fluent 2 auf vello | geplant |
 | `echo-client` | Die Exe: Fenster, Screens, `--shot`, `--selftest` | geplant |
 | `echo-server` | QUIC, Serverzustand, Chat mit Bildern, Dateibereich, Tafeln, Moderation, Sprache als Datagramm (SFU), Streams für Radio, Kino und Bildschirm, Archive des .NET-Servers | steht |
