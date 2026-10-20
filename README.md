@@ -62,7 +62,7 @@ cargo deny check
 | `echo-storage` | SQLite ueber turso: sqlar-Archive und Kanalarchiv kompatibel zum .NET-Server, `client.sqlite` | steht |
 | `echo-quic` | QUIC mit Datagrammen ueber quinn, TLS-Provider in reinem Rust, Zertifikat des Servers | steht |
 | `echo-protocol` | Nachrichten, Framing, Sprachframe, Identitaet, Rechte. Keine IO | steht |
-| `echo-core` | Session zum Server, Serverbaum als Schnappschuss, Chat mit Spiegel und Verlauf; spaeter Jitter-Puffer, Mixer, Sprachaktivierung, Tafel | Session und Chat stehen; Audio folgt |
+| `echo-core` | Session zum Server, Serverbaum als Schnappschuss, Chat mit Spiegel und Verlauf, Dateien und Chatbilder ueber die Datenverbindung, Streams anmelden und zuschauen, Tafel (Dokument, Geometrie, Rueckgaengig), Texte der Oberflaeche | Session, Chat, Dateien, Chatbilder, Tafel, Streams und Texte stehen; die Medienverbindung folgt |
 | `echo-media` | Ton und Bild ohne Geraet: Opus, Jitter-Puffer, Mixer fuer Sprache und Musik, Sprachaktivierung, RNNoise, Pipelines fuer Aufnahme und Wiedergabe; spaeter Filmton und Video | Sprache steht; Filmton und Video folgen |
 | `echo-ui` | Zeichenliste mit vello (GPU) und vello_cpu (PNG), Text mit harfrust und skrifa, Fluent-2-Tokens hell und dunkel, Symbole als Pfade, Immediate-Mode-Widgets, Galerie (`cargo run -p echo-ui --example gallery`) | steht; Mehrzeilenfeld und IME folgen |
 | `echo-client` | Die Exe: Fenster, Screens, `--shot`, `--selftest` | geplant |
