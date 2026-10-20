@@ -13,6 +13,7 @@ mod identity;
 mod image_formats;
 mod messages;
 mod rights;
+mod video_frame;
 mod voice_frame;
 mod wire;
 
@@ -26,5 +27,6 @@ pub use messages::{
     StreamDto, StreamKind,
 };
 pub use rights::Rights;
+pub use video_frame::VideoFrame;
 pub use voice_frame::{FrameKind, VoiceFrame};
 pub use wire::Wire;

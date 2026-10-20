@@ -19,6 +19,9 @@ pub enum ProtocolError {
     #[error("Sprachframe zu kurz: {0} Byte")]
     ShortVoiceFrame(usize),
 
+    #[error("Videobild zu kurz: {0} Byte")]
+    ShortVideoFrame(usize),
+
     #[error("unbekannte Art von Sprachframe: {0}")]
     UnknownFrameKind(u8),
 
