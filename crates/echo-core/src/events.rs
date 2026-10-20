@@ -4,7 +4,7 @@
 
 use std::time::SystemTime;
 
-use echo_protocol::ShapeDto;
+use echo_protocol::{ShapeDto, StreamKind};
 
 use crate::chat::{ChatArchive, ChatLine};
 use crate::session::ConnectOptions;
@@ -111,6 +111,13 @@ pub enum EventKind {
         x: f32,
         y: f32,
         laser: bool,
+    },
+    /// Ein Zuschauer braucht ein ganzes Bild von einem eigenen Stream
+    /// (echo-83); der Encoder dieses Streams schickt als Naechstes ein
+    /// Keyframe.
+    KeyframeRequested {
+        stream_id: u16,
+        kind: StreamKind,
     },
     Error(String),
     Info(String),

@@ -22,7 +22,7 @@ pub struct FileListing {
     pub limit: u64,
 }
 
-const NOT_CONNECTED: &str = "Nicht verbunden.";
+pub(super) const NOT_CONNECTED: &str = "Nicht verbunden.";
 const UNEXPECTED: &str = "Unerwartete Antwort.";
 
 impl Session {
@@ -54,7 +54,7 @@ impl Session {
     }
 
     /// Eine Anfrage, deren Antwort nur `Reply` ist.
-    async fn request(&self, message: Message) -> Result<(), String> {
+    pub(super) async fn request(&self, message: Message) -> Result<(), String> {
         match self.ask(message).await? {
             Message::Reply { ok: true, .. } => Ok(()),
             answer => Err(refusal(answer)),
@@ -69,7 +69,7 @@ impl Session {
     }
 
     /// Eine Nachricht ohne Antwort.
-    fn tell(&self, message: Message) {
+    pub(super) fn tell(&self, message: Message) {
         if let Some(live) = self.live()
             && let Some(bytes) = frame(&Envelope::event(message))
         {

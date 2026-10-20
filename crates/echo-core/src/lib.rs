@@ -29,7 +29,7 @@ pub use images::{CacheError, ChatImageCache, ChatImageLoader, ChatImageState, RE
 pub use round_trip::{RoundTripMeter, SMOOTHING};
 pub use session::{
     ConnectOptions, FileListing, ReceivedVoice, RemoteFile, RemoteRead, Session, SessionConfig,
-    TransferError, TransferProgress,
+    StreamTicket, TransferError, TransferProgress,
 };
 pub use snapshot::{ChannelInfo, ClientInfo, ServerSnapshot, StreamInfo};
 pub use transfer_rate::{RATE_WINDOW, TransferRate};

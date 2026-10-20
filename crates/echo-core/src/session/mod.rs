@@ -11,11 +11,13 @@ mod commands;
 mod data_connection;
 mod handler;
 mod remote_file;
+mod streams;
 mod transfers;
 
 pub use commands::FileListing;
 pub use data_connection::{RemoteRead, TransferError, TransferProgress};
 pub use remote_file::RemoteFile;
+pub use streams::StreamTicket;
 
 use std::collections::{HashMap, VecDeque};
 use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr};
@@ -35,6 +37,7 @@ use parking_lot::Mutex;
 use tokio::sync::{mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
 
+use self::streams::Watching;
 use crate::address::parse_address;
 use crate::events::{ConnectionState, EventKind, SessionEvent};
 use crate::images::ChatImageCache;
@@ -127,6 +130,7 @@ struct Live {
     /// Der Name des Servers, wie verbunden; die Datenverbindung nennt ihn
     /// wieder.
     host: String,
+    watching: Watching,
 }
 
 struct Shared {
@@ -453,6 +457,7 @@ impl Session {
         let server_name = self.apply_welcome(welcome);
         self.open_mirror();
         let (outbox, outgoing) = mpsc::unbounded_channel();
+        let (watching, watch_reports) = Watching::new();
         let live = Arc::new(Live {
             connection,
             endpoint,
@@ -465,10 +470,20 @@ impl Session {
             started: Instant::now(),
             voice_in_flight: Arc::new(AtomicU32::new(0)),
             host: host.to_owned(),
+            watching,
         });
         *self.shared.live.lock() = Some(Arc::clone(&live));
         self.set_state(ConnectionState::Connected);
         self.publish(EventKind::Connected { server_name });
+
+        let session = self.clone();
+        let cancel = live.cancel.clone();
+        tokio::spawn(async move {
+            tokio::select! {
+                () = cancel.cancelled() => {}
+                () = session.watch_loop(watch_reports) => {}
+            }
+        });
 
         let session = self.clone();
         tokio::spawn(async move { session.run_loops(live, send, recv, outgoing).await });

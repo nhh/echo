@@ -63,6 +63,7 @@ impl Session {
             Message::StreamEnded { stream_id } => self.mutate(|m| {
                 m.streams.remove(&stream_id);
             }),
+            Message::KeyframeRequest { stream_id } => self.keyframe_requested(stream_id),
             Message::ClientJoined { client } => self.client_joined(client),
             Message::ClientLeft {
                 client_id,
@@ -110,9 +111,24 @@ impl Session {
             } => {
                 self.kicked(from_server, &reason, invoker_name.as_deref());
             }
-            // Alles andere gehoert zu Medien, die dieser Kern noch nicht
-            // kennt, oder ist eine Antwort ohne Anfrage.
+            // Alles andere gehoert zur Medienverbindung oder ist eine
+            // Antwort ohne Anfrage.
             _ => {}
+        }
+    }
+
+    /// Nur fuer eigene Streams; um fremde muss sich ihr Besitzer kuemmern.
+    fn keyframe_requested(&self, stream_id: u16) {
+        let snapshot = self.snapshot();
+        let own = snapshot
+            .streams
+            .iter()
+            .find(|s| s.id == stream_id && s.owner == snapshot.own_client_id);
+        if let Some(stream) = own {
+            self.publish(EventKind::KeyframeRequested {
+                stream_id,
+                kind: stream.kind,
+            });
         }
     }
 
@@ -482,6 +498,64 @@ mod tests {
             text: String::new(),
             image: None,
         })
+    }
+
+    fn session(dir: &tempfile::TempDir) -> Session {
+        use std::sync::Arc;
+        let db = echo_storage::ClientDatabase::open(&dir.path().join("client.sqlite")).unwrap();
+        Session::new(crate::session::SessionConfig {
+            identity: Arc::new(echo_protocol::Identity::generate().unwrap()),
+            client_db: Arc::new(db),
+            mirror_root: None,
+            image_cache: None,
+        })
+    }
+
+    #[test]
+    fn streams_come_and_go_and_only_own_ones_are_nudged() {
+        use echo_protocol::{Role, StreamDto, StreamKind};
+
+        let dir = tempfile::TempDir::new().unwrap();
+        let session = session(&dir);
+        session.apply_welcome(Message::Welcome {
+            client_id: 7,
+            server_name: "S".into(),
+            welcome_message: String::new(),
+            role: Role::Member,
+            channels: Vec::new(),
+            clients: Vec::new(),
+            streams: Vec::new(),
+        });
+        let stream = |id, owner| StreamDto {
+            id,
+            owner,
+            kind: StreamKind::Screen,
+            title: "Bildschirm".into(),
+        };
+        for started in [stream(3, 7), stream(4, 8)] {
+            session.handle(Envelope::event(Message::StreamStarted { stream: started }));
+        }
+        assert_eq!(session.snapshot().streams.len(), 2);
+        assert!(
+            session
+                .snapshot()
+                .stream_of(7, StreamKind::Screen)
+                .is_some()
+        );
+
+        for stream_id in [4, 3, 99] {
+            session.handle(Envelope::event(Message::KeyframeRequest { stream_id }));
+        }
+        let nudged: Vec<_> = std::iter::from_fn(|| session.next_event())
+            .filter_map(|e| match e.kind {
+                EventKind::KeyframeRequested { stream_id, kind } => Some((stream_id, kind)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(nudged, [(3, StreamKind::Screen)]);
+
+        session.handle(Envelope::event(Message::StreamEnded { stream_id: 3 }));
+        assert_eq!(session.snapshot().streams.len(), 1);
     }
 
     #[test]
