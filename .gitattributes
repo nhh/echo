@@ -3,3 +3,8 @@
 *.sqlar-wal binary
 *.sqlar-shm binary
 *.png binary
+*.ac3 binary
+*.eac3 binary
+*.dts binary
+*.f32 binary
+*.bin binary
