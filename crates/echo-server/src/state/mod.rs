@@ -3,11 +3,13 @@
 //! jede oeffentliche Methode ist eine atomare Aenderung; die Verbindungen
 //! puffern ihre Sendungen, hier blockiert nichts.
 //!
-//! Sprachpakete gehen nicht durch diese Sperre: [`ServerState::members`]
-//! liest den unveraenderlichen Schnappschuss der Clientliste.
+//! Sprachpakete, Bilder und Ton der Streams gehen nicht durch diese Sperre:
+//! [`ServerState::members`] liest den unveraenderlichen Schnappschuss der
+//! Clientliste.
 
 mod boards;
 mod files;
+mod streams;
 
 pub(crate) use files::{ImageRequest, UploadRequest};
 
@@ -30,6 +32,7 @@ use crate::client::{Client, ClientLink, Frame, NewClient};
 use crate::clients::{ClientRegistry, Members};
 use crate::files::FileStore;
 use crate::stores::{Approval, BanEntry, Member, ServerDatabase, ServerSettings};
+use crate::streams::StreamRegistry;
 use crate::ticks;
 use crate::transfers::TransferRegistry;
 
@@ -100,6 +103,7 @@ struct Inner {
     /// Dateien, deren Inhalt gerade in ein anderes Archiv kopiert wird.
     relocating: HashSet<String>,
     boards: BoardRegistry,
+    streams: StreamRegistry,
 }
 
 pub(crate) struct ServerState {
@@ -156,6 +160,7 @@ impl ServerState {
                 transfers: TransferRegistry::default(),
                 relocating: HashSet::new(),
                 boards,
+                streams: StreamRegistry::default(),
             }),
             members,
             log,
@@ -276,7 +281,7 @@ impl ServerState {
                 .map(crate::channels::Channel::to_dto)
                 .collect(),
             clients: inner.clients.all().iter().map(|c| c.to_dto()).collect(),
-            streams: Vec::new(),
+            streams: inner.streams.active().iter().map(|s| s.to_dto()).collect(),
         };
         Ok((client, welcome))
     }
@@ -320,6 +325,9 @@ impl ServerState {
         if !inner.clients.remove(client.id()) {
             return;
         }
+        // Erst die Streams des Gehenden, dann er selbst.
+        streams::end_streams_of(&mut inner, client.id());
+        streams::stop_watching(&inner, client.id());
         boards::leave_boards(&mut inner, client.id(), None);
         broadcast(
             &inner,
@@ -897,6 +905,7 @@ fn join_locked(
         },
         None,
     );
+    streams::move_streams_of(inner, client);
     cleanup_temporary(inner, previous);
     Ok(())
 }
@@ -911,6 +920,9 @@ fn delete_recursive(inner: &mut Inner, channel_id: u64) {
     let lobby = inner.channels.default_channel().id;
     for member in inner.clients.in_channel(channel_id) {
         inner.clients.move_to(&member, lobby);
+        // Anders als im Vorgaenger ziehen die Streams auch hier mit; sonst
+        // liefen sie im geloeschten Kanal ins Leere.
+        streams::move_streams_of(inner, &member);
         broadcast(
             inner,
             &Message::ClientMoved {

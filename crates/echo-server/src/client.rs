@@ -3,13 +3,16 @@
 //! gehen ueber eine Sendequeue mit genau einem Schreiber; Sprache als
 //! QUIC-Datagramm, sonst als eigener unidirektionaler Stream je Frame.
 //!
+//! Bilder der Streams, denen er zuschaut, stellen sich in eine eigene
+//! Warteschlange und gehen ueber einen einzigen geordneten Stream (echo-49).
+//!
 //! Was sich aendert, aendert `ServerState` unter seiner Sperre. Kanal und
 //! Stummschaltung liegen zusaetzlich in Atomics, weil der Sprachweg sie fuer
 //! jedes Paket ohne Sperre liest.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use bytes::Bytes;
 use echo_protocol::{ClientDto, Envelope, LeaveReason, Message, Role, encode};
@@ -17,12 +20,20 @@ use parking_lot::Mutex;
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
+use crate::streams::{Delivery, KeyframeSkip, SharedFrame};
+
 /// Haengt der Client, stapeln sich keine Frames: darueber wird verworfen.
 const MAX_VOICE_IN_FLIGHT: usize = 64;
 
 /// So lange darf die Sendequeue noch leeren, bevor ein geworfener Client
 /// getrennt wird; sonst kaeme `Kicked` nicht mehr an.
 const CLOSE_DELAY: Duration = Duration::from_millis(250);
+
+/// Hoechstens so viele Bilder warten je Zuschauer, gut vier Sekunden bei
+/// 60 fps; was darueber kommt, wird verworfen, und der Stream springt zum
+/// naechsten Keyframe (echo-80). Haelt den Speicher begrenzt, auch wenn die
+/// Verbindung ganz steht.
+pub(crate) const MAX_VIDEO_QUEUED: usize = 256;
 
 /// Talk Power der Admins; Clients zeigen damit, wer sprechen darf.
 const ADMIN_TALK_POWER: i32 = 100;
@@ -36,6 +47,8 @@ pub(crate) type Frame = Arc<[u8]>;
 pub(crate) struct ClientLink {
     pub(crate) connection: quinn::Connection,
     pub(crate) outbox: mpsc::Sender<Frame>,
+    /// Bilder an diesen Zuschauer, gelesen vom Videoweg der Verbindung.
+    pub(crate) video: mpsc::Sender<SharedFrame>,
     pub(crate) closing: CancellationToken,
 }
 
@@ -57,6 +70,7 @@ pub(crate) struct Client {
     output_muted: AtomicBool,
     leave: Mutex<(LeaveReason, Option<String>)>,
     voice_in_flight: Arc<AtomicUsize>,
+    video_skip: KeyframeSkip,
 }
 
 /// Wie ein Client anfaengt.
@@ -88,6 +102,7 @@ impl Client {
             output_muted: AtomicBool::new(new.output_muted),
             leave: Mutex::new((LeaveReason::Left, None)),
             voice_in_flight: Arc::new(AtomicUsize::new(0)),
+            video_skip: KeyframeSkip::default(),
         }
     }
 
@@ -224,6 +239,27 @@ impl Client {
             }
             in_flight.fetch_sub(1, Ordering::AcqRel);
         });
+    }
+
+    /// Stellt ein Bild fuer den Videoweg an. `true`, wenn die Warteschlange
+    /// ueberlief und der Sender um ein Keyframe gebeten werden muss.
+    pub(crate) fn queue_video(&self, frame: SharedFrame) -> bool {
+        match self.link.video.try_send(frame) {
+            Err(mpsc::error::TrySendError::Full(frame)) => self.video_skip.skip(frame.sender),
+            // Geschlossen heisst: die Verbindung ist schon zu.
+            Ok(()) | Err(mpsc::error::TrySendError::Closed(_)) => false,
+        }
+    }
+
+    /// Ob ein Bild aus der Warteschlange noch hinaus soll.
+    #[must_use]
+    pub(crate) fn video_delivery(&self, frame: &SharedFrame) -> Delivery {
+        self.video_skip.delivery(frame, Instant::now())
+    }
+
+    /// Der Videostream brach ab; `true`, wenn um ein Keyframe gebeten werden muss.
+    pub(crate) fn skip_video(&self, stream: u16) -> bool {
+        self.video_skip.skip(stream)
     }
 
     // --- Ende -----------------------------------------------------------------

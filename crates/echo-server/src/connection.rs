@@ -2,7 +2,9 @@
 //! bidirektionalen Stream, danach dort Steuernachrichten in beide
 //! Richtungen. Sprache kommt als Datagramm, sonst als unidirektionaler
 //! Stream je Frame; beides geht ohne Sperre an die Kanalmitglieder weiter.
-//! Sendungen laufen ueber eine Queue mit genau einem Schreiber.
+//! Sendungen laufen ueber eine Queue mit genau einem Schreiber, Bilder der
+//! Streams ueber eine eigene. Daten- und Medienverbindungen melden sich mit
+//! `TransferHello` oder `StreamHello` statt `Open`.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -15,9 +17,11 @@ use echo_protocol::{
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
-use crate::client::{Client, ClientLink, Frame};
+use crate::client::{Client, ClientLink, Frame, MAX_VIDEO_QUEUED};
+use crate::media::{self, SoundStreams};
 use crate::state::{Admission, ChannelEdit, ChannelRequest, ServerState, StateChange};
 use crate::state::{ImageRequest, UploadRequest};
+use crate::streams::SharedFrame;
 use crate::transfer;
 
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
@@ -68,8 +72,9 @@ pub(crate) async fn run(
     let remote = connection.remote_address();
     let closing = stopping.child_token();
     match accept(&connection, &state, &host_fingerprint, &closing).await {
-        Ok(Some((client, send, recv, outbox))) => {
-            serve(&connection, &state, &client, send, recv, outbox, &closing).await;
+        Ok(Some(accepted)) => {
+            let client = Arc::clone(&accepted.client);
+            serve(&connection, &state, accepted, &closing).await;
             let (reason, detail) = if stopping.is_cancelled() {
                 (LeaveReason::ServerStopped, None)
             } else {
@@ -83,12 +88,14 @@ pub(crate) async fn run(
     connection.close(0u32.into(), b"");
 }
 
-type Accepted = (
-    Arc<Client>,
-    quinn::SendStream,
-    quinn::RecvStream,
-    mpsc::Receiver<Frame>,
-);
+/// Ein angenommener Client mit seinem Steuerstream und seinen Warteschlangen.
+struct Accepted {
+    client: Arc<Client>,
+    send: quinn::SendStream,
+    recv: quinn::RecvStream,
+    outbox: mpsc::Receiver<Frame>,
+    video: mpsc::Receiver<SharedFrame>,
+}
 
 /// Der Handschlag: `Open`, `Challenge`, `Hello`, `Welcome`. `None`, wenn der
 /// Client abgewiesen wurde; der Grund ist dann schon unterwegs.
@@ -108,6 +115,20 @@ async fn accept(
         transfer::run(state, send, recv, first.request_id, token).await;
         return Ok(None);
     }
+    if let Message::StreamHello { token } = &first.message {
+        // Eine Medienverbindung, kein Client: Bilder und Ton eines Streams.
+        serve_media(
+            connection,
+            state,
+            send,
+            recv,
+            first.request_id,
+            token,
+            closing,
+        )
+        .await?;
+        return Ok(None);
+    }
     let Some(nonce) = challenge(state, &mut send, &mut recv, first).await? else {
         return Ok(None);
     };
@@ -118,9 +139,11 @@ async fn accept(
     };
 
     let (outbox_sender, outbox) = mpsc::channel(OUTBOX_CAPACITY);
+    let (video_sender, video) = mpsc::channel(MAX_VIDEO_QUEUED);
     let link = ClientLink {
         connection: connection.clone(),
         outbox: outbox_sender,
+        video: video_sender,
         closing: closing.clone(),
     };
     match state.admit(&admission, link) {
@@ -131,7 +154,13 @@ async fn accept(
             };
             write_message(&mut send, &reply).await?;
             state.greet(&client);
-            Ok(Some((client, send, recv, outbox)))
+            Ok(Some(Accepted {
+                client,
+                send,
+                recv,
+                outbox,
+                video,
+            }))
         }
         Err(reason) => {
             refuse(&mut send, &mut recv, request_id, reason).await?;
@@ -150,17 +179,6 @@ async fn challenge(
 ) -> Result<Option<String>, ConnectionError> {
     let version = match open.message {
         Message::Open { version } => Some(version),
-        Message::StreamHello { .. } => {
-            // Medien kommen in einer eigenen Etappe des Ports.
-            refuse(
-                send,
-                recv,
-                open.request_id,
-                "Noch nicht unterstützt.".into(),
-            )
-            .await?;
-            return Ok(None);
-        }
         _ => None,
     };
     if version != Some(Wire::VERSION) {
@@ -233,6 +251,40 @@ async fn read_hello(
     Ok(Some((admission, hello.request_id)))
 }
 
+/// Loest das Token ein und liest die Medienverbindung bis zu ihrem Ende.
+async fn serve_media(
+    connection: &quinn::Connection,
+    state: &Arc<ServerState>,
+    mut send: quinn::SendStream,
+    mut recv: quinn::RecvStream,
+    request_id: u32,
+    token: &str,
+    closing: &CancellationToken,
+) -> Result<(), ConnectionError> {
+    let Some(stream) = state.start_stream(token) else {
+        return refuse(
+            &mut send,
+            &mut recv,
+            request_id,
+            "Die Eintrittskarte ist abgelaufen.".into(),
+        )
+        .await;
+    };
+    let accepted = Envelope {
+        request_id,
+        message: Message::Reply {
+            ok: true,
+            error: None,
+        },
+    };
+    if let Err(error) = write_message(&mut send, &accepted).await {
+        state.end_stream(&stream);
+        return Err(error.into());
+    }
+    media::run(connection, state, &stream, closing).await;
+    Ok(())
+}
+
 /// Schreibt die Ablehnung und wartet, bis der Client auflegt, hoechstens
 /// [`REFUSAL_GRACE`]; sonst verwirft das Schliessen, was noch unterwegs ist.
 async fn refuse(
@@ -276,22 +328,27 @@ fn version_mismatch(client: Option<u32>) -> String {
     }
 }
 
-/// Laeuft, bis eine Seite aufgibt: Steuerkanal, Sendequeue, Sprache.
+/// Laeuft, bis eine Seite aufgibt: Steuerkanal, Sendequeue, Sprache, Bilder.
 async fn serve(
     connection: &quinn::Connection,
     state: &Arc<ServerState>,
-    client: &Arc<Client>,
-    send: quinn::SendStream,
-    recv: quinn::RecvStream,
-    outbox: mpsc::Receiver<Frame>,
+    accepted: Accepted,
     closing: &CancellationToken,
 ) {
+    let Accepted {
+        client,
+        send,
+        recv,
+        outbox,
+        video,
+    } = accepted;
     tokio::select! {
         () = closing.cancelled() => {}
         () = send_loop(send, outbox) => {}
-        () = control_loop(recv, state, client) => {}
-        () = datagram_loop(connection, state, client) => {}
-        () = voice_stream_loop(connection, state, client) => {}
+        () = control_loop(recv, state, &client) => {}
+        () = datagram_loop(connection, state, &client) => {}
+        () = voice_stream_loop(connection, state, &client) => {}
+        () = media::video_loop(connection, state, &client, video) => {}
     }
 }
 
@@ -416,6 +473,10 @@ fn answer(state: &Arc<ServerState>, client: &Client, message: Message) -> Answer
         | Message::Ban { .. }
         | Message::MoveClient { .. }
         | Message::SetRole { .. }) => moderation_request(state, client, request),
+        request @ (Message::RequestStream { .. }
+        | Message::WatchStream { .. }
+        | Message::UnwatchStream { .. }
+        | Message::KeyframeRequest { .. }) => stream_request(state, client, request),
         _ => Err(UNKNOWN.into()),
     }
 }
@@ -488,6 +549,25 @@ fn moderation_request(state: &ServerState, client: &Client, message: Message) ->
             channel_id,
         } => done(state.move_client(client, client_id, channel_id)),
         Message::SetRole { fingerprint, role } => done(state.set_role(client, &fingerprint, role)),
+        _ => Err(UNKNOWN.into()),
+    }
+}
+
+/// Radio, Kino und Bildschirm (echo-16, echo-62, echo-87).
+fn stream_request(state: &ServerState, client: &Client, message: Message) -> Answer {
+    match message {
+        Message::RequestStream { kind, title } => {
+            state.begin_stream(client, kind, &title).map(Some)
+        }
+        Message::WatchStream { stream_id } => done(state.watch(client, stream_id)),
+        Message::UnwatchStream { stream_id } => {
+            state.unwatch(client, stream_id);
+            Ok(None)
+        }
+        Message::KeyframeRequest { stream_id } => {
+            state.request_keyframe(Some(client), stream_id);
+            Ok(None)
+        }
         _ => Err(UNKNOWN.into()),
     }
 }
@@ -593,8 +673,24 @@ fn done(result: Result<(), String>) -> Answer {
 }
 
 async fn datagram_loop(connection: &quinn::Connection, state: &ServerState, client: &Client) {
+    let mut sound = SoundStreams::new();
     while let Ok(datagram) = connection.read_datagram().await {
-        forward_voice(state, client, &datagram);
+        on_datagram(state, client, &mut sound, &datagram);
+    }
+}
+
+/// Sprache des Clients, oder Ton eines seiner Streams mit dessen Kennung als
+/// Absender (echo-146).
+fn on_datagram(state: &ServerState, client: &Client, sound: &mut SoundStreams, packet: &Bytes) {
+    if packet.len() > MAX_VOICE_PACKET {
+        return;
+    }
+    match VoiceFrame::parse(packet) {
+        Ok(frame) if frame.kind == FrameKind::Music => {
+            media::forward_sound_datagram(state, client, sound, frame.sender, packet);
+        }
+        Ok(_) => forward_voice(state, client, packet),
+        Err(_) => {}
     }
 }
 
@@ -618,7 +714,8 @@ async fn voice_stream_loop(
 
 /// An alle im selben Kanal, ohne Sperre aus dem Schnappschuss; der Sender
 /// bleibt aussen vor, seine eigene Stimme waere ein Echo (echo-47). Nur
-/// Sprache und nur mit offenem Mikrofon; Musik kommt ueber ihre eigenen Wege.
+/// Sprache und nur mit offenem Mikrofon; Musik kommt ueber ihre eigenen
+/// Wege, nie als Sprachstream (echo-16, echo-146).
 fn forward_voice(state: &ServerState, client: &Client, packet: &Bytes) {
     if packet.len() > MAX_VOICE_PACKET || client.input_muted() {
         return;

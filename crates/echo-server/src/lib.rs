@@ -2,8 +2,9 @@
 //! Moderation, Sprache als Datagramm (SFU: der Server dekodiert nie).
 //! Daten und Konfiguration liegen in den sqlar-Archiven des C#-Vorgaengers.
 //!
-//! Kern (echo-232), Dateien, Datenverbindung und Chatbilder (echo-235) und
-//! Tafeln (echo-236) stehen; die Medien-Streams folgen.
+//! Kern (echo-232), Dateien, Datenverbindung und Chatbilder (echo-235),
+//! Tafeln (echo-236) und die Streams fuer Radio, Kino und Bildschirm
+//! (echo-238) stehen.
 
 mod archives;
 mod boards;
@@ -12,10 +13,12 @@ mod client;
 mod clients;
 mod connection;
 mod files;
+mod media;
 mod paths;
 mod server;
 mod state;
 mod stores;
+mod streams;
 mod ticks;
 mod transfer;
 mod transfers;

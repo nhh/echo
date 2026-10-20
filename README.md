@@ -66,7 +66,7 @@ cargo deny check
 | `echo-media` | Codecs und Demuxer in Rust, Audio-Geraete, Bildschirmaufnahme | geplant |
 | `echo-ui` | Immediate-Mode-Widgets in Fluent 2 auf vello | geplant |
 | `echo-client` | Die Exe: Fenster, Screens, `--shot`, `--selftest` | geplant |
-| `echo-server` | QUIC, Serverzustand, Chat mit Bildern, Dateibereich, Tafeln, Moderation, Sprache als Datagramm (SFU), Archive des .NET-Servers | Kern, Dateien, Chatbilder und Tafeln stehen; Medien folgen |
+| `echo-server` | QUIC, Serverzustand, Chat mit Bildern, Dateibereich, Tafeln, Moderation, Sprache als Datagramm (SFU), Streams für Radio, Kino und Bildschirm, Archive des .NET-Servers | steht |
 
 Mehr dazu:
 

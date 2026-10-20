@@ -306,14 +306,46 @@ pub async fn data_connection(
     quinn::RecvStream,
     Result<(), String>,
 ) {
+    let hello = Message::TransferHello {
+        token: token.into(),
+    };
+    side_connection(address, hello).await
+}
+
+/// Die Medienverbindung eines Streams: eigene QUIC-Verbindung mit `StreamHello`.
+pub async fn media_connection(
+    address: SocketAddr,
+    token: &str,
+) -> (
+    Endpoint,
+    quinn::Connection,
+    quinn::SendStream,
+    quinn::RecvStream,
+    Result<(), String>,
+) {
+    let hello = Message::StreamHello {
+        token: token.into(),
+    };
+    side_connection(address, hello).await
+}
+
+/// Eine Verbindung, die statt `Open` gleich `hello` schickt.
+async fn side_connection(
+    address: SocketAddr,
+    hello: Message,
+) -> (
+    Endpoint,
+    quinn::Connection,
+    quinn::SendStream,
+    quinn::RecvStream,
+    Result<(), String>,
+) {
     let endpoint = client_endpoint();
     let connection = endpoint.connect(address, "echo").unwrap().await.unwrap();
     let (mut send, mut recv) = connection.open_bi().await.unwrap();
     let hello = Envelope {
         request_id: 1,
-        message: Message::TransferHello {
-            token: token.into(),
-        },
+        message: hello,
     };
     write_message(&mut send, &hello).await.unwrap();
     let answer = match read(&mut recv).await.message {
