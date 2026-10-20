@@ -49,7 +49,7 @@ Was der Rust-Port von echo benutzt und warum (echo-224).
 | Nachrichten | `serde`, `postcard`, `tokio-util` (LengthDelimitedCodec) | `WIRE_VERSION` im Handshake |
 | Identitaet, Zertifikat | `p256`, `sha2`, `x509-cert` | ECDSA P-256 als PEM wie bisher, gleicher Fingerabdruck; kein `rcgen`, das `ring` zieht |
 | TLS-Bausteine | `aes-gcm`, `aes`, `hmac`, `hkdf`, `x25519-dalek` | nur TLS 1.3 mit `TLS13_AES_128_GCM_SHA256`, X25519 und ECDSA P-256; geprueft gegen RFC 9001, Anhang A |
-| Opus | `rusty-opus` 1.0 | geprueft (echo-239): reines Rust ohne Abhaengigkeiten, BSD-3, `cargo deny` gruen; in-band FEC, PLC, bit-genau auf den RFC-Vektoren. Der Decoder allokiert nach dem Anlaufen nicht mehr (angelaufen wird beim Anlegen); `decode_fec` legt je Luecke einen kurzen `Vec` an |
+| Opus | `rusty-opus` 1.0 | geprueft (echo-239): reines Rust ohne Abhaengigkeiten, BSD-3, `cargo deny` gruen; in-band FEC, PLC, bit-genau auf den RFC-Vektoren. Der Decoder allokiert nach dem Anlaufen nicht mehr (angelaufen wird beim Anlegen); Grenze (echo-248): FEC (`decode_fec`) und die Schaetzung im Hybrid-Modus legen je Luecke kleine `Vec`s an, mit der API nicht zu vermeiden; `crates/echo-media/tests/realtime.rs` haelt fest, dass alles andere auf den Audio-Threads ohne Allokation laeuft |
 | Rauschunterdrueckung | `nnnoiseless` ohne Default-Features | RNNoise in Rust, Modell des ersten RNNoise: Grundrauschen (-35 dBFS) senkt es um ueber 10 dB, lautes weisses Rauschen (-15 dBFS) nur um etwa 5 dB, und die ersten 200 ms davon haelt es fuer Sprache |
 | Audio zwischen Threads | `rtrb` | lockfreier SPSC-Ringpuffer: Netz -> Render-Thread fuer Pakete, neue und fertige Quellen hin und zurueck, damit der Render-Thread nie allokiert oder freigibt |
 | Audio-Ein-/Ausgabe | `wasapi`, sonst `windows` | inkl. Process Loopback (echo-218) |
@@ -72,7 +72,7 @@ Was der Rust-Port von echo benutzt und warum (echo-224).
 | Tray, Dialog, Zwischenablage | `tray-icon`, `rfd`, `arboard` | Push-to-Talk ueber `GetAsyncKeyState` |
 | Serverzustand | `parking_lot`, `arc-swap` | |
 | CLI, Logs, Fehler | `clap`, `tracing`, `thiserror`, `anyhow` | |
-| Tests | `cargo-llvm-cov`, `proptest`, `insta`, `tempfile` | Zeilenabdeckung mindestens 60 % |
+| Tests | `cargo-llvm-cov`, `proptest`, `insta`, `tempfile`, `assert_no_alloc` | Zeilenabdeckung mindestens 60 % |
 
 ## Video-Codec: Messung und Entscheidung (echo-227)
 

@@ -72,6 +72,13 @@ rusty-opus = "1.0.2"
 nnnoiseless = { version = "0.5", default-features = false }
 # Lockfreier SPSC-Ringpuffer zwischen Netz und Audio-Thread.
 rtrb = "0.4"
+# Nur fuer Tests (echo-248): zaehlt Allokationen auf dem Audio-Pfad, statt
+# einen eigenen Allocator mit `unsafe` zu schreiben. Zaehlen statt abbrechen,
+# in Debug und Release.
+assert_no_alloc = { version = "1.1", default-features = false, features = [
+  "warn_debug",
+  "warn_release",
+] }
 
 [workspace.lints.rust]
 # Ausnahmen nur in Plattform-Crates (WASAPI, DXGI, Fenster); die setzen

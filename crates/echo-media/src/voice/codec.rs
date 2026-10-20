@@ -198,13 +198,21 @@ impl FrameDecoder for OpusFrameDecoder {
 
     fn recover(&mut self, next: &[u8], pcm: &mut [f32]) -> Result<usize, CodecError> {
         check_frame(self.kind, pcm.len())?;
-        // Fallstrick: rusty-opus 1.0.2 legt in `decode_fec` einen kurzen Vec
-        // an. Das passiert nur bei einer Luecke, nicht im Normalfall.
+        // Bekannte Grenze (echo-248): rusty-opus 1.0.2 kopiert hier den
+        // SILK-Ausgang in einen frischen Vec, bevor es ihn resampelt; ein bis
+        // zwei kleine Allokationen je Luecke auf dem Render-Thread. Mit der
+        // API des Crates geht es nicht ohne: die Puffer sind privat, und das
+        // FEC-Stueck haengt am Zustand genau dieses Decoders, der kann also
+        // auch nicht auf der Netz-Seite vorab rechnen. Der Normalfall
+        // (`decode`) allokiert nicht; tests/realtime.rs haelt beides fest.
         Ok(self.decoder.decode_fec(next, FRAME_SAMPLES, pcm)?)
     }
 
     fn conceal(&mut self, pcm: &mut [f32]) -> Result<usize, CodecError> {
         check_frame(self.kind, pcm.len())?;
+        // Wie oben (echo-248): im Hybrid-Modus, den Sprache mit 32 kbit/s
+        // nutzt, legt die Schaetzung von rusty-opus je Frame einen Vec fuer
+        // das CELT-Hochband an.
         Ok(self.decoder.decode(&[], FRAME_SAMPLES, pcm)?)
     }
 }
