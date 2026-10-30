@@ -66,7 +66,7 @@ cargo deny check
 | `echo-media` | Ton und Bild ohne Geraet: Opus, Jitter-Puffer, Mixer fuer Sprache und Musik, Sprachaktivierung, RNNoise, Pipelines fuer Aufnahme und Wiedergabe; spaeter Filmton und Video | Sprache steht; Filmton und Video folgen |
 | `echo-devices` | Geraete unter Windows, das einzige Crate mit `unsafe`: Mikrofon und Lautsprecher ueber WASAPI (Shared Mode, ereignisgesteuert, MMCSS), Geraetewahl und -wechsel, Process Loopback fuer ein Programm oder den Systemton ohne echo, Push-to-Talk, Bildschirm und Fenster ueber Windows Graphics Capture als BGRA, Geraetetest fuer `--selftest`. Unter Linux `Unsupported` | steht |
 | `echo-ui` | Zeichenliste mit vello (GPU) und vello_cpu (PNG), Text mit harfrust und skrifa, Fluent-2-Tokens hell und dunkel, Symbole als Pfade, Immediate-Mode-Widgets, Galerie (`cargo run -p echo-ui --example gallery`) | steht; Mehrzeilenfeld und IME folgen |
-| `echo-client` | Die Exe: Fenster, Screens, `--shot`, `--selftest` | geplant |
+| `echo-client` | Die Exe: Fenster (winit, vello), Begruessung mit Favoriten, Verbinden, Serverschluessel, Serverbaum, Chat mit Kanal, Server und Privatem, Eigenleiste; `--shot` mit erfundenem Server, `--selftest` | Fenster, Baum und Chat stehen; Sprache (echo-253), Einstellungen (echo-254) und der Rest des Chats (echo-255) folgen |
 | `echo-server` | QUIC, Serverzustand, Chat mit Bildern, Dateibereich, Tafeln, Moderation, Sprache als Datagramm (SFU), Streams für Radio, Kino und Bildschirm, Archive des .NET-Servers | steht |
 
 Mehr dazu:

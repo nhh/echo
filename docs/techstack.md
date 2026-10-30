@@ -63,13 +63,13 @@ Was der Rust-Port von echo benutzt und warum (echo-224).
 | Bildschirmaufnahme | `windows-capture` 2.0 | Windows Graphics Capture in reinem Rust: Bildschirm, einzelne Fenster, Mauszeiger, BGRA an einen `FrameSink` (echo-246). Das Crate enthaelt auch einen Kodierer ueber Media Foundation; echo ruft ihn nie. Jedes Bild geht ueber eine Staging-Textur in den Speicher. Falle: windows-core legt WinRT-Fabriken prozessweit in einen Cache; endet das MTA mit dem letzten Aufnahme-Thread, stuerzt der naechste Aufruf ab. `echo-devices` haelt das MTA darum mit `CoIncrementMTAUsage` am Leben. Linux/macOS offen (echo-230) |
 | SQLite, sqlar | `turso_core` ohne Default-Features (`fs`, `json`, `time`, `uuid`, `pure-rust-crypto`), `flate2` mit `miniz_oxide` | SQLite neu in Rust, gleiches Dateiformat, siehe unten |
 | JSON | `serde_json` | Einstellungen des Servers und Formen der Tafeln liegen als JSON in den Archiven |
-| Fenster | `winit` 0.30 | Hauptfenster, Toast, Randleiste, Vollbild; Host wie in picasso.net |
+| Fenster | `winit` 0.30 ohne Default-Features (`rwh_06`, `x11`), `pollster` | Hauptfenster, Toast, Randleiste, Vollbild; Host wie in picasso.net und echo-pbx (echo-251). Ohne Wayland: `wayland-backend` baut C ueber `cc`. `pollster` wartet einmal beim Oeffnen auf die GPU |
 | GPU | `wgpu` ueber `vello` 0.10 | D3D12 unter Windows |
 | 2D-Zeichnen | `vello`, `vello_cpu`, `kurbo`, `peniko` | Zeichenliste mit zwei Backends wie `picasso-gfx`; `--shot` ueber `vello_cpu` |
 | Text | `harfrust`, `skrifa` | Formung wie HarfBuzz; Selawik (OFL 1.1) eingebettet, Systemschriften nur als Rueckfall |
 | Widgets | Fluent 2 wie `picasso-ui` | dort ist skiasilk schon nach Rust portiert |
 | Bilder | `image` | PNG, JPEG, GIF/WebP animiert, BMP |
-| Tray, Dialog, Zwischenablage | `tray-icon`, `rfd`, `arboard` | Push-to-Talk ueber `GetAsyncKeyState` in `echo-devices` |
+| Tray, Dialog, Zwischenablage | `tray-icon`, `rfd`, `arboard` (ohne Default-Features, nur Text) | Push-to-Talk ueber `GetAsyncKeyState` in `echo-devices` |
 | Serverzustand | `parking_lot`, `arc-swap` | |
 | CLI, Logs, Fehler | `clap`, `tracing`, `thiserror`, `anyhow` | |
 | Tests | `cargo-llvm-cov`, `proptest`, `insta`, `tempfile`, `assert_no_alloc` | Zeilenabdeckung mindestens 60 % |
