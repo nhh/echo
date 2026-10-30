@@ -8,6 +8,7 @@ mod live;
 
 use std::sync::{Arc, OnceLock};
 
+pub use echo_devices::audio::{AudioDevice, Direction};
 pub use echo_media::voice::Cue;
 
 pub use self::channel_cues::ChannelCues;
@@ -32,6 +33,8 @@ pub trait Voice {
     fn play(&mut self, cue: Cue);
     /// Ein neuer Server oder keiner: Sprechanzeige und Musik fallen weg.
     fn reset(&mut self);
+    /// Die Geraete fuer die Auswahl in den Einstellungen.
+    fn devices(&self, direction: Direction) -> Vec<AudioDevice>;
     /// Haben sich Geraete geaendert, wird hier neu geoeffnet; liefert den
     /// naechsten Fehler fuer eine Meldung.
     fn poll(&mut self) -> Option<String>;
@@ -64,6 +67,10 @@ impl Voice for Silent {
     fn play(&mut self, _cue: Cue) {}
 
     fn reset(&mut self) {}
+
+    fn devices(&self, _direction: Direction) -> Vec<AudioDevice> {
+        Vec::new()
+    }
 
     fn poll(&mut self) -> Option<String> {
         None
@@ -117,6 +124,7 @@ mod tests {
         assert!(!v.transmitting() && !v.talking(1) && !v.anyone_talking());
         assert!(v.input_level().abs() < f32::EPSILON);
         assert_eq!(v.poll(), None);
+        assert!(v.devices(Direction::Capture).is_empty());
     }
 
     #[test]

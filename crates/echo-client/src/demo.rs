@@ -16,7 +16,7 @@ use time::{OffsetDateTime, Time};
 
 use crate::link::{Action, Link};
 use crate::settings::Settings;
-use crate::voice::{Cue, Voice};
+use crate::voice::{AudioDevice, Cue, Direction, Voice};
 
 /// Antwortzeit, die der Kopf der Seitenleiste zeigt.
 const ROUND_TRIP: Duration = Duration::from_millis(24);
@@ -351,6 +351,22 @@ impl Voice for DemoVoice {
     fn play(&mut self, _cue: Cue) {}
 
     fn reset(&mut self) {}
+
+    fn devices(&self, direction: Direction) -> Vec<AudioDevice> {
+        let names: &[&str] = match direction {
+            Direction::Capture => &["Headset-Mikrofon (USB)", "Mikrofonarray (Realtek)"],
+            Direction::Render => &["Headset (USB)", "Lautsprecher (Realtek)", "Monitor (HDMI)"],
+        };
+        names
+            .iter()
+            .enumerate()
+            .map(|(i, name)| AudioDevice {
+                id: format!("demo-{i}"),
+                name: (*name).to_owned(),
+                is_default: i == 0,
+            })
+            .collect()
+    }
 
     fn poll(&mut self) -> Option<String> {
         None

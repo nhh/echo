@@ -26,7 +26,7 @@ pub(crate) const SELF_BAR_H: f64 = 72.0;
 const SELF_AVATAR: f64 = 18.0;
 const SELF_BUTTON: f64 = 32.0;
 const SELF_BUTTON_GAP: f64 = 2.0;
-const SELF_BUTTONS: usize = 3;
+const SELF_BUTTONS: usize = 4;
 const METER_W: f64 = 88.0;
 const METER_H: f64 = 4.0;
 /// Darunter passen Name und Pegel nicht neben die Knoepfe; dann bleiben
@@ -155,15 +155,16 @@ pub(crate) enum Presence {
     Away,
 }
 
-/// Was in der Eigenleiste gedrueckt wurde.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub(crate) struct SelfResult {
-    pub(crate) toggle_mic: bool,
-    pub(crate) toggle_speaker: bool,
-    pub(crate) toggle_away: bool,
+/// Welcher Knopf der Eigenleiste gedrueckt wurde; je Frame hoechstens einer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum SelfAction {
+    ToggleMic,
+    ToggleSpeaker,
+    ToggleAway,
+    OpenSettings,
 }
 
-pub(crate) fn self_bar(ui: &mut Ui, r: Rect, me: &Me) -> SelfResult {
+pub(crate) fn self_bar(ui: &mut Ui, r: Rect, me: &Me) -> Option<SelfAction> {
     let t = ui.theme;
     ui.push_id("selfbar");
     ui.fill(r, t.neutral_bg5, 0.0);
@@ -216,17 +217,33 @@ pub(crate) fn self_bar(ui: &mut Ui, r: Rect, me: &Me) -> SelfResult {
     } else {
         Tone::Normal
     };
-    let res = SelfResult {
-        toggle_mic: IconButton::new(mic, "mic").tone(mic_tone).show(ui, next()),
-        toggle_speaker: IconButton::new(spk, "spk").tone(spk_tone).show(ui, next()),
-        toggle_away: IconButton {
-            disabled: me.presence == Presence::Offline,
-            ..IconButton::new(Icon::Moon, "away").tone(away_tone)
-        }
-        .show(ui, next()),
+    let away = IconButton {
+        disabled: me.presence == Presence::Offline,
+        ..IconButton::new(Icon::Moon, "away").tone(away_tone)
     };
+    let buttons = [
+        (
+            IconButton::new(mic, "mic").tone(mic_tone),
+            SelfAction::ToggleMic,
+        ),
+        (
+            IconButton::new(spk, "spk").tone(spk_tone),
+            SelfAction::ToggleSpeaker,
+        ),
+        (away, SelfAction::ToggleAway),
+        (
+            IconButton::new(Icon::Sliders, "settings"),
+            SelfAction::OpenSettings,
+        ),
+    ];
+    let mut pressed = None;
+    for (button, action) in buttons {
+        if button.show(ui, next()) {
+            pressed = Some(action);
+        }
+    }
     ui.pop_id();
-    res
+    pressed
 }
 
 /// Name, Sendemodus und Pegel neben dem Kreis.

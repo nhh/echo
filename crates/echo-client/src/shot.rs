@@ -6,7 +6,6 @@ use std::path::Path;
 use std::time::Duration;
 
 use echo_ui::gfx::cpu::{CpuRenderer, Pixmap, ShotError, write_png};
-use echo_ui::tokens::Theme;
 use kurbo::{Affine, Point, Size};
 
 use crate::app::{ClientApp, Scene};
@@ -30,10 +29,18 @@ pub enum View {
     Connect,
     /// Ein Server zeigt einen anderen Schluessel.
     HostKey,
+    /// Die Einstellungen ueber dem Chat.
+    Settings,
 }
 
 impl View {
-    pub const ALL: [View; 4] = [View::Chat, View::Disconnected, View::Connect, View::HostKey];
+    pub const ALL: [View; 5] = [
+        View::Chat,
+        View::Disconnected,
+        View::Connect,
+        View::HostKey,
+        View::Settings,
+    ];
 
     #[must_use]
     pub fn name(self) -> &'static str {
@@ -42,6 +49,7 @@ impl View {
             View::Disconnected => "getrennt",
             View::Connect => "verbinden",
             View::HostKey => "hostschluessel",
+            View::Settings => "einstellungen",
         }
     }
 
@@ -50,28 +58,29 @@ impl View {
         Self::ALL.into_iter().find(|v| v.name() == name)
     }
 
-    fn app(self, theme: &Theme) -> ClientApp {
+    fn app(self, dark: bool) -> ClientApp {
         let (link, scene) = match self {
             View::Chat => (DemoLink::connected(), Scene::Live),
             View::Disconnected => (DemoLink::disconnected(), Scene::Live),
             View::Connect => (DemoLink::disconnected(), Scene::Connect),
             View::HostKey => (DemoLink::disconnected(), Scene::HostKey),
+            View::Settings => (DemoLink::connected(), Scene::Settings),
         };
         // Ohne Verbindung spricht niemand.
-        let voice: Box<dyn Voice> = if self == View::Chat {
+        let voice: Box<dyn Voice> = if matches!(self, View::Chat | View::Settings) {
             Box::new(DemoVoice)
         } else {
             Box::new(Silent)
         };
-        ClientApp::demo(Box::new(link), voice, *theme, scene)
+        ClientApp::demo(Box::new(link), voice, dark, scene)
     }
 }
 
-/// Zeichnet `view` in `theme`, logisch `size` gross, mit Faktor `scale`;
+/// Zeichnet `view` hell oder dunkel, logisch `size` gross, mit Faktor `scale`;
 /// `mouse` steht, wo der Zeiger ruht (Hover), sonst ausserhalb.
 #[must_use]
-pub fn render(view: View, theme: Theme, size: Size, scale: f64, mouse: Option<Point>) -> Pixmap {
-    let mut app = view.app(&theme);
+pub fn render(view: View, dark: bool, size: Size, scale: f64, mouse: Option<Point>) -> Pixmap {
+    let mut app = view.app(dark);
     for now in [Duration::ZERO, SETTLED] {
         if let Some(at) = mouse {
             app.ui.input.move_mouse(at);
@@ -79,19 +88,25 @@ pub fn render(view: View, theme: Theme, size: Size, scale: f64, mouse: Option<Po
         let _ = app.frame(size, now);
     }
     let (w, h) = (px_of(size.width * scale), px_of(size.height * scale));
-    CpuRenderer::new().render(&app.ui.draw, w, h, Affine::scale(scale), theme.neutral_bg2)
+    CpuRenderer::new().render(
+        &app.ui.draw,
+        w,
+        h,
+        Affine::scale(scale),
+        app.ui.theme.neutral_bg2,
+    )
 }
 
 /// Wie [`render`], als PNG nach `path`.
 pub fn write(
     path: &Path,
     view: View,
-    theme: Theme,
+    dark: bool,
     size: Size,
     scale: f64,
     mouse: Option<Point>,
 ) -> Result<(), ShotError> {
-    write_png(path, &render(view, theme, size, scale, mouse))
+    write_png(path, &render(view, dark, size, scale, mouse))
 }
 
 #[cfg(test)]
@@ -111,8 +126,8 @@ mod tests {
     #[test]
     fn every_view_renders_in_both_themes() {
         for view in View::ALL {
-            for theme in [Theme::LIGHT, Theme::DARK] {
-                let shot = render(view, theme, SIZE, 0.25, Some(Point::new(400.0, 300.0)));
+            for dark in [false, true] {
+                let shot = render(view, dark, SIZE, 0.25, Some(Point::new(400.0, 300.0)));
                 assert_eq!(shot.width(), px_of(SIZE.width * 0.25));
                 let bg = pixel(&shot, 0, 0);
                 let differs = (0..shot.height()).step_by(4).any(|y| {
@@ -129,7 +144,7 @@ mod tests {
     fn writes_a_png() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("chat.png");
-        write(&path, View::Chat, Theme::LIGHT, SIZE, 0.5, None).unwrap();
+        write(&path, View::Chat, false, SIZE, 0.5, None).unwrap();
         let bytes = std::fs::read(&path).unwrap();
         assert_eq!(&bytes[1..4], b"PNG");
     }

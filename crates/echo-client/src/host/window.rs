@@ -11,7 +11,6 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use echo_ui::gfx::gpu::{self, vello};
-use echo_ui::tokens::Theme;
 use kurbo::{Affine, Size};
 use vello::util::{RenderContext, RenderSurface};
 use vello::wgpu;
@@ -153,11 +152,11 @@ impl Host<'_> {
         })
     }
 
-    /// Hell oder dunkel nach Einstellung, sonst wie das System.
+    /// Hell oder dunkel waehlt die App nach Einstellung; "Wie Windows"
+    /// braucht, was das System gerade will.
     fn follow_theme(&mut self, system: Option<winit::window::Theme>) {
-        let system_dark = system == Some(winit::window::Theme::Dark);
-        let dark = self.app.settings().appearance.is_dark(system_dark);
-        self.app.ui.theme = Theme::pick(dark);
+        self.app
+            .set_system_dark(system == Some(winit::window::Theme::Dark));
     }
 
     fn redraw(&mut self) -> Result<(), WindowError> {

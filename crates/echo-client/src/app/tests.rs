@@ -11,14 +11,15 @@ use kurbo::Point;
 
 use super::*;
 use crate::demo;
-use crate::voice::Cue;
+use crate::voice::{AudioDevice, Cue, Direction};
 
 const SIZE: Size = Size::new(1280.0, 800.0);
 const FRAME: Duration = Duration::from_millis(16);
 
 const FIRST_CARD: Point = Point::new(794.0, 376.0);
 const CHAT_INPUT: Point = Point::new(700.0, 764.0);
-const MIC_BUTTON: Point = Point::new(211.0, 764.0);
+const MIC_BUTTON: Point = Point::new(177.0, 764.0);
+const SETTINGS_BUTTON: Point = Point::new(279.0, 764.0);
 const ACCEPT_KEY: Point = Point::new(775.0, 538.0);
 const NAXXRAMAS: Point = Point::new(150.0, 366.0);
 const SERVER_MENU: Point = Point::new(279.0, 32.0);
@@ -109,6 +110,14 @@ impl Voice for FakeVoice {
         self.0.resets.set(self.0.resets.get() + 1);
     }
 
+    fn devices(&self, direction: Direction) -> Vec<AudioDevice> {
+        vec![AudioDevice {
+            id: format!("{direction:?}"),
+            name: format!("Gerät {direction:?}"),
+            is_default: true,
+        }]
+    }
+
     fn poll(&mut self) -> Option<String> {
         self.0.errors.borrow_mut().pop()
     }
@@ -130,7 +139,7 @@ impl Harness {
             Box::new(FakeLink(Rc::clone(&link))),
             Box::new(FakeVoice(Rc::clone(&voice))),
             store,
-            Theme::LIGHT,
+            false,
             UtcOffset::UTC,
         );
         let mut h = Self {
@@ -277,8 +286,8 @@ fn the_server_menu_disconnects() {
     let mut h = Harness::new(true, Store::memory());
     h.click(SERVER_MENU);
     assert!(h.app.menu.is_some());
-    // Der erste Pfeil waehlt "Verbinden …", der zweite "Trennen".
-    for _ in 0..2 {
+    // Pfeile: "Verbinden …", "Einstellungen …", "Trennen".
+    for _ in 0..3 {
         h.app.ui.input.push_key(Key::Down, Mods::NONE);
         h.frame();
     }
@@ -430,4 +439,54 @@ fn a_live_microphone_keeps_the_meter_running() {
     let refresh = Duration::from_secs_f64(METER_REFRESH);
     assert!(quiet.wake_in.is_none_or(|w| w > refresh));
     assert!(loud.wake_in.is_some_and(|w| w <= refresh), "{loud:?}");
+}
+
+#[test]
+fn settings_preview_live_and_cancel_restores() {
+    let (_dir, db) = database();
+    let mut h = Harness::new(true, Store::new(Arc::clone(&db)));
+    h.click(SETTINGS_BUTTON);
+    assert!(matches!(h.app.overlay, Overlay::Settings(_)));
+    let Overlay::Settings(dialog) = &mut h.app.overlay else {
+        unreachable!();
+    };
+    dialog.draft.appearance = crate::settings::Appearance::Dark;
+    dialog.draft.transmit_mode = crate::settings::Transmit::Continuous;
+    h.frame();
+    h.frame();
+    assert_eq!(
+        h.app.ui.theme.neutral_bg1,
+        Theme::DARK.neutral_bg1,
+        "sofort dunkel"
+    );
+    let last = h.voice.applied.borrow().last().cloned().unwrap();
+    assert_eq!(last.transmit_mode, crate::settings::Transmit::Continuous);
+    assert_eq!(
+        Settings::load(&db).unwrap(),
+        Settings::default(),
+        "noch nicht gespeichert"
+    );
+
+    h.app.ui.input.push_key(Key::Escape, Mods::NONE);
+    h.frame();
+    h.frame();
+    assert!(matches!(h.app.overlay, Overlay::None));
+    assert_eq!(h.app.settings, Settings::default());
+    assert_eq!(h.app.ui.theme.neutral_bg1, Theme::LIGHT.neutral_bg1);
+}
+
+#[test]
+fn applying_settings_saves_them() {
+    let (_dir, db) = database();
+    let mut h = Harness::new(false, Store::new(Arc::clone(&db)));
+    h.app.open_settings();
+    h.frame();
+    let Overlay::Settings(dialog) = &mut h.app.overlay else {
+        panic!("Dialog fehlt");
+    };
+    dialog.draft.sounds.chat = false;
+    h.app.ui.input.push_key(Key::Enter, Mods::NONE);
+    h.frame();
+    assert!(matches!(h.app.overlay, Overlay::None));
+    assert!(!Settings::load(&db).unwrap().sounds.chat);
 }

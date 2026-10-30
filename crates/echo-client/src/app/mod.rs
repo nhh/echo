@@ -11,6 +11,7 @@ mod chrome;
 mod dialogs;
 mod main_area;
 mod server_tree;
+mod settings_dialog;
 mod sidebar;
 
 use std::sync::Arc;
@@ -33,10 +34,11 @@ use self::chat::{ChatModel, ConversationKind};
 use self::chat_view::ChatView;
 use self::dialogs::{ChannelPassword, ConnectForm, Decision, HostKeyPrompt, PasswordAnswer};
 use self::server_tree::TreeState;
-use self::sidebar::{Me, Presence, SELF_BAR_H, ServerInfo};
+use self::settings_dialog::{Meter, SettingsAnswer, SettingsDialog};
+use self::sidebar::{Me, Presence, SELF_BAR_H, SelfAction, ServerInfo};
 use crate::link::{Action, ChatTarget, Link};
 use crate::settings::Settings;
-use crate::voice::{ChannelCues, Cue, Voice};
+use crate::voice::{ChannelCues, Cue, Direction, Voice};
 
 /// Schmaler wird die Seitenleiste nicht: darunter passen Kopf und
 /// Eigenleiste nicht mehr.
@@ -61,6 +63,7 @@ enum Overlay {
     Connect(Box<ConnectForm>),
     HostKey(Box<HostKeyPrompt>),
     Password(Box<ChannelPassword>),
+    Settings(Box<SettingsDialog>),
 }
 
 /// Was der Client zwischen Starts behaelt: Einstellungen und Favoriten.
@@ -100,6 +103,8 @@ pub enum Scene {
     Connect,
     /// Ein Server zeigt einen anderen Schluessel (echo-2).
     HostKey,
+    /// Die Einstellungen sind offen.
+    Settings,
 }
 
 /// Die Oberflaeche mit allem, was sie ueber Frames behaelt.
@@ -121,6 +126,8 @@ pub struct ClientApp {
     offset: UtcOffset,
     away: bool,
     was_connected: bool,
+    /// Ob das System dunkel will; gilt, wenn die Einstellung "Wie Windows" ist.
+    system_dark: bool,
 }
 
 impl std::fmt::Debug for ClientApp {
@@ -137,11 +144,10 @@ impl ClientApp {
         link: Box<dyn Link>,
         voice: Box<dyn Voice>,
         store: Store,
-        theme: Theme,
+        system_dark: bool,
         offset: UtcOffset,
     ) -> Self {
-        let mut ui = Ui::new();
-        ui.theme = theme;
+        let ui = Ui::new();
         let mut app = Self {
             ui,
             link,
@@ -160,6 +166,7 @@ impl ClientApp {
             offset,
             away: false,
             was_connected: false,
+            system_dark,
         };
         app.load_store();
         app.voice.apply(&app.settings);
@@ -169,13 +176,14 @@ impl ClientApp {
     /// Fuer `--shot`: Favoriten und Name aus den Demodaten, die gewuenschte
     /// Szene offen.
     #[must_use]
-    pub fn demo(link: Box<dyn Link>, voice: Box<dyn Voice>, theme: Theme, scene: Scene) -> Self {
-        let mut app = Self::new(link, voice, Store::memory(), theme, UtcOffset::UTC);
+    pub fn demo(link: Box<dyn Link>, voice: Box<dyn Voice>, dark: bool, scene: Scene) -> Self {
+        let mut app = Self::new(link, voice, Store::memory(), dark, UtcOffset::UTC);
         app.favorites = crate::demo::favorites();
         app.settings.nickname = "Thrall".into();
         match scene {
             Scene::Live => {}
             Scene::Connect => app.open_connect(),
+            Scene::Settings => app.open_settings(),
             Scene::HostKey => {
                 app.overlay = Overlay::HostKey(Box::new(HostKeyPrompt {
                     host: "voice.azeroth.example:9988".into(),
@@ -188,10 +196,9 @@ impl ClientApp {
         app
     }
 
-    /// Die Einstellungen; der Host liest daraus das Aussehen.
-    #[must_use]
-    pub fn settings(&self) -> &Settings {
-        &self.settings
+    /// Das System hat auf hell oder dunkel gewechselt (der Host meldet es).
+    pub fn set_system_dark(&mut self, dark: bool) {
+        self.system_dark = dark;
     }
 
     fn load_store(&mut self) {
@@ -238,6 +245,8 @@ impl ClientApp {
         {
             self.voice.play(cue);
         }
+        // Folgt der Einstellung sofort, auch dem Entwurf im Dialog.
+        self.ui.theme = Theme::pick(self.settings.appearance.is_dark(self.system_dark));
         self.ui.begin_frame(size, now);
         self.keep_meters_running();
         let full = self.ui.bounds();
@@ -490,33 +499,38 @@ impl ClientApp {
         }
     }
 
-    fn apply_self_bar(&mut self, res: sidebar::SelfResult) {
+    fn apply_self_bar(&mut self, action: Option<SelfAction>) {
         let connected = self.connected();
-        if res.toggle_mic {
-            self.settings.mic_muted = !self.settings.mic_muted;
-            self.save_settings();
-            if connected {
-                self.link
-                    .perform(Action::SetInputMuted(self.settings.mic_muted));
+        match action {
+            None => {}
+            Some(SelfAction::ToggleMic) => {
+                self.settings.mic_muted = !self.settings.mic_muted;
+                self.save_settings();
+                self.voice.apply(&self.settings);
+                if connected {
+                    self.link
+                        .perform(Action::SetInputMuted(self.settings.mic_muted));
+                }
             }
-        }
-        if res.toggle_speaker {
-            self.settings.speaker_muted = !self.settings.speaker_muted;
-            self.save_settings();
-            if connected {
-                self.link
-                    .perform(Action::SetOutputMuted(self.settings.speaker_muted));
+            Some(SelfAction::ToggleSpeaker) => {
+                self.settings.speaker_muted = !self.settings.speaker_muted;
+                self.save_settings();
+                self.voice.apply(&self.settings);
+                if connected {
+                    self.link
+                        .perform(Action::SetOutputMuted(self.settings.speaker_muted));
+                }
             }
-        }
-        if res.toggle_mic || res.toggle_speaker {
-            self.voice.apply(&self.settings);
-        }
-        if res.toggle_away && connected {
-            self.away = !self.away;
-            self.link.perform(Action::SetAway {
-                away: self.away,
-                message: String::new(),
-            });
+            Some(SelfAction::ToggleAway) => {
+                if connected {
+                    self.away = !self.away;
+                    self.link.perform(Action::SetAway {
+                        away: self.away,
+                        message: String::new(),
+                    });
+                }
+            }
+            Some(SelfAction::OpenSettings) => self.open_settings(),
         }
     }
 
@@ -653,6 +667,46 @@ impl ClientApp {
         self.favorites.retain(|f| f.address != address);
     }
 
+    // --- Einstellungen ----------------------------------------------------------------
+
+    fn open_settings(&mut self) {
+        let inputs = self.voice.devices(Direction::Capture);
+        let outputs = self.voice.devices(Direction::Render);
+        self.overlay = Overlay::Settings(Box::new(SettingsDialog::new(
+            &self.settings,
+            inputs,
+            outputs,
+        )));
+    }
+
+    /// Der Dialog wirkt sofort: was im Entwurf steht, gilt fuer Ton und
+    /// Aussehen, gespeichert wird erst mit "Übernehmen".
+    fn settings_dialog(&mut self, mut dialog: Box<SettingsDialog>) {
+        let level = Meter {
+            level: self.voice.input_level(),
+            transmitting: self.voice.transmitting(),
+        };
+        match dialog.show(&mut self.ui, level) {
+            SettingsAnswer::Open => {
+                self.preview(&dialog.draft);
+                self.overlay = Overlay::Settings(dialog);
+            }
+            SettingsAnswer::Cancel(original) => self.preview(&original),
+            SettingsAnswer::Apply(settings) => {
+                self.preview(&settings);
+                self.save_settings();
+            }
+        }
+    }
+
+    fn preview(&mut self, settings: &Settings) {
+        if *settings != self.settings {
+            self.settings = settings.clone();
+            self.voice.apply(&self.settings);
+            self.ui.request_frame();
+        }
+    }
+
     // --- Ueber allem -----------------------------------------------------------------
 
     fn overlays(&mut self, snapshot: &ServerSnapshot) {
@@ -690,6 +744,7 @@ impl ClientApp {
                     });
                 }
             },
+            Overlay::Settings(dialog) => self.settings_dialog(dialog),
             Overlay::Password(mut prompt) => match prompt.show(&mut self.ui) {
                 PasswordAnswer::Open => self.overlay = Overlay::Password(prompt),
                 PasswordAnswer::Cancel => {}
@@ -713,6 +768,7 @@ impl ClientApp {
         let connected = self.link.state() != ConnectionState::Disconnected;
         let items = [
             MenuItem::new("Verbinden …"),
+            MenuItem::new("Einstellungen …"),
             MenuItem::Action {
                 label: "Trennen",
                 icon: None,
@@ -724,7 +780,8 @@ impl ClientApp {
         let res = menu::show(&mut self.ui, &mut st, &items, "servermenu");
         match res.chosen {
             Some(0) => self.open_connect(),
-            Some(1) => self.link.perform(Action::Disconnect),
+            Some(1) => self.open_settings(),
+            Some(2) => self.link.perform(Action::Disconnect),
             _ => {}
         }
         if !res.closed && res.chosen.is_none() {

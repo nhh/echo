@@ -19,7 +19,7 @@ use std::time::Instant;
 use echo_core::{ConnectionState, ReceivedVoice, Session};
 use echo_devices::DeviceError;
 use echo_devices::audio::{
-    CaptureStream, DeviceWatcher, Direction, RenderStream, VoiceCapture, list_devices,
+    AudioDevice, CaptureStream, DeviceWatcher, Direction, RenderStream, VoiceCapture, list_devices,
     should_reopen,
 };
 use echo_devices::hotkey::{Edge, HotkeyPoller, SystemKeys};
@@ -402,6 +402,12 @@ impl Voice for LiveVoice {
         self.talking.clear();
     }
 
+    fn devices(&self, direction: Direction) -> Vec<AudioDevice> {
+        // Ohne Liste bleibt im Dialog nur "Standard"; der Fehler kaeme beim
+        // Oeffnen des Geraets ohnehin als Meldung.
+        list_devices(direction).unwrap_or_default()
+    }
+
     fn poll(&mut self) -> Option<String> {
         if self.devices_changed.swap(false, Ordering::AcqRel) {
             self.reopen_changed_devices();
@@ -522,6 +528,7 @@ mod tests {
         );
         assert!(live.input_level() >= 0.0);
         assert!(!live.anyone_talking() && !live.talking(1));
+        let _ = live.devices(Direction::Render);
 
         // Gleiche Einstellungen oeffnen nichts neu; ein Geraetewechsel prueft.
         live.apply(&settings);

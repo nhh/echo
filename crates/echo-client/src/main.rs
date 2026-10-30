@@ -1,6 +1,6 @@
 //! echo-client: der Sprachchat-Client als eine Exe.
 //!
-//! `echo-client [--data <ordner>] [--shot bild.png [--view chat|getrennt|verbinden|hostschluessel]]`
+//! `echo-client [--data <ordner>] [--shot bild.png [--view chat|getrennt|verbinden|hostschluessel|einstellungen]]`
 
 // Ohne Konsolenfenster, ausser im Debug-Build (Meldungen beim Entwickeln).
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
@@ -17,7 +17,6 @@ use echo_client::paths::ClientPaths;
 use echo_client::shot::{self, View};
 use echo_client::voice::{LiveVoice, WakeCell};
 use echo_client::{host, selftest, start};
-use echo_ui::tokens::Theme;
 use kurbo::Size;
 
 #[derive(Debug, Parser)]
@@ -35,7 +34,7 @@ struct Args {
     #[arg(long)]
     shot: Option<PathBuf>,
 
-    /// Was --shot zeigt: chat, getrennt, verbinden oder hostschluessel.
+    /// Was --shot zeigt: chat, getrennt, verbinden, hostschluessel oder einstellungen.
     #[arg(long, default_value = "chat", value_parser = parse_view)]
     view: View,
 
@@ -99,8 +98,7 @@ fn run(args: &Args) -> anyhow::Result<ExitCode> {
         });
     }
     if let Some(path) = &args.shot {
-        let theme = Theme::pick(args.dark);
-        shot::write(path, args.view, theme, args.size, args.scale, None)
+        shot::write(path, args.view, args.dark, args.size, args.scale, None)
             .with_context(|| format!("{} nicht schreibbar", path.display()))?;
         return Ok(ExitCode::SUCCESS);
     }
@@ -113,7 +111,7 @@ fn run(args: &Args) -> anyhow::Result<ExitCode> {
     let runtime = tokio::runtime::Runtime::new().context("tokio")?;
     // Session und Ton wecken das Fenster; den Wecker gibt es erst mit ihm.
     let wake = WakeCell::new();
-    let mut started = start::open(&paths, runtime.handle().clone(), Theme::LIGHT, |session| {
+    let mut started = start::open(&paths, runtime.handle().clone(), false, |session| {
         Box::new(LiveVoice::new(session.clone(), Arc::clone(&wake)))
     })?;
     let session_wake = Arc::clone(&wake);

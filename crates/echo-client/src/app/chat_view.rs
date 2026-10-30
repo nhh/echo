@@ -394,7 +394,7 @@ fn entry(
 
 /// Bricht `text` auf `width` um. Der Umbruch in echo-core misst in `f32`
 /// ueber `&self`; die Oberflaeche misst mit `&mut`, daher die Zelle.
-fn wrap(m: &mut impl Measure, style: tok::Style, text: &str, width: f64) -> Vec<String> {
+pub(crate) fn wrap(m: &mut impl Measure, style: tok::Style, text: &str, width: f64) -> Vec<String> {
     let m = RefCell::new(m);
     #[allow(clippy::cast_possible_truncation)] // Pixel passen in f32.
     let measure = |s: &str| m.borrow_mut().width(s, style) as f32;

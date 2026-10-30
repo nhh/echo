@@ -7,7 +7,6 @@ use std::sync::Arc;
 use echo_core::{ChatImageCache, Session, SessionConfig};
 use echo_protocol::{Identity, ProtocolError};
 use echo_storage::{ClientDatabase, StorageError};
-use echo_ui::tokens::Theme;
 use time::UtcOffset;
 
 use crate::app::{ClientApp, Store};
@@ -39,7 +38,7 @@ pub struct Started {
 pub fn open(
     paths: &ClientPaths,
     runtime: tokio::runtime::Handle,
-    theme: Theme,
+    system_dark: bool,
     voice: impl FnOnce(&Session) -> Box<dyn Voice>,
 ) -> Result<Started, StartError> {
     paths.create()?;
@@ -55,7 +54,7 @@ pub fn open(
     let link = LiveLink::new(session.clone(), runtime);
     // Ohne lesbare Zeitzone (manche Linux-Umgebungen) steht die Uhr in UTC.
     let offset = UtcOffset::current_local_offset().unwrap_or(UtcOffset::UTC);
-    let app = ClientApp::new(Box::new(link), voice, Store::new(db), theme, offset);
+    let app = ClientApp::new(Box::new(link), voice, Store::new(db), system_dark, offset);
     Ok(Started { app, session })
 }
 
@@ -72,7 +71,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let paths = ClientPaths::in_folder(dir.path());
         let runtime = tokio::runtime::Runtime::new().unwrap();
-        let started = open(&paths, runtime.handle().clone(), Theme::LIGHT, silent).unwrap();
+        let started = open(&paths, runtime.handle().clone(), false, silent).unwrap();
         assert!(paths.identity().exists());
         assert!(paths.database().exists());
         assert_eq!(
@@ -81,7 +80,7 @@ mod tests {
         );
         drop(started);
         // Zweiter Start liest dieselbe Identitaet.
-        let again = open(&paths, runtime.handle().clone(), Theme::DARK, silent);
+        let again = open(&paths, runtime.handle().clone(), true, silent);
         assert!(again.is_ok());
     }
 }

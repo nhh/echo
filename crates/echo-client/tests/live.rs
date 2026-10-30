@@ -13,7 +13,6 @@ use echo_client::start;
 use echo_client::voice::Silent;
 use echo_core::{ConnectOptions, ConnectionState, EventKind, ServerSnapshot};
 use echo_server::{EchoServer, ServerOptions, ServerPaths, ServerSettings};
-use echo_ui::tokens::Theme;
 use kurbo::Size;
 use tempfile::TempDir;
 use tokio::runtime::Runtime;
@@ -59,7 +58,7 @@ impl Setup {
     fn client(&self) -> (start::Started, TempDir) {
         let dir = TempDir::new().unwrap();
         let paths = ClientPaths::in_folder(dir.path());
-        let started = start::open(&paths, self.runtime.handle().clone(), Theme::LIGHT, |_| {
+        let started = start::open(&paths, self.runtime.handle().clone(), false, |_| {
             Box::new(Silent)
         })
         .unwrap();
