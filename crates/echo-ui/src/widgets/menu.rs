@@ -80,6 +80,8 @@ pub struct MenuState {
     pub at: Point,
     /// Eintrag unter Tastatur oder Zeiger.
     pub cursor: Option<usize>,
+    /// So breit mindestens (ein Dropdown: wie sein Knopf).
+    pub min_width: f64,
     last_mouse: Point,
 }
 
@@ -90,6 +92,7 @@ impl MenuState {
         Self {
             at,
             cursor: None,
+            min_width: 0.0,
             last_mouse: at,
         }
     }
@@ -182,7 +185,8 @@ pub fn show(ui: &mut Ui, st: &mut MenuState, items: &[MenuItem<'_>], key: &str) 
     let id = ui.id(key);
     ui.begin_overlay();
     ui.push_id_int(id);
-    let size = measure(ui, items);
+    let mut size = measure(ui, items);
+    size.width = size.width.max(st.min_width);
     let panel = place(st.at, size, ui.bounds());
     let seen = ui.seen(id, "open");
     let a = ui.transition_part(id, "open", true, tok::DURATION_FASTER);

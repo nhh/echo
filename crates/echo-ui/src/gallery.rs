@@ -19,13 +19,13 @@ use crate::widgets::badge::{Avatar, badge, live_dot, tile};
 use crate::widgets::button::{Button, ButtonKind, ButtonSize, IconButton, Tone, button_row};
 use crate::widgets::progress::{meter, progress_bar, spinner};
 use crate::widgets::{
-    Checkbox, Dialog, Intent, ListItem, ListState, ListView, MenuItem, MenuState, Slider,
-    SplitterState, Switch, Tab, TextField, TextState, Toast, ToastStack, Tree, TreeNode, TreeState,
-    menu, splitter, tab_strip, tooltip,
+    Checkbox, Dialog, Dropdown, Intent, ListItem, ListState, ListView, MenuItem, MenuState, Radio,
+    Segmented, Slider, SplitterState, Switch, Tab, TextField, TextState, Toast, ToastStack, Tree,
+    TreeNode, TreeState, menu, splitter, tab_strip, tooltip,
 };
 
 /// Logische Groesse einer Seite.
-pub const SIZE: Size = Size::new(1280.0, 860.0);
+pub const SIZE: Size = Size::new(1280.0, 1020.0);
 /// Zeitpunkte der Frames: der letzte liegt hinter allen Uebergaengen und
 /// hinter der Wartezeit der Tooltips.
 const FRAMES: [Duration; 3] = [
@@ -47,6 +47,9 @@ const PROGRESS_H: f64 = 290.0;
 const LIST_H: f64 = 248.0;
 const TREE_H: f64 = 356.0;
 const SPLIT_H: f64 = 140.0;
+const OPTIONS_H: f64 = 172.0;
+const DROPDOWN_H: f64 = 136.0;
+const DROPDOWN_W: f64 = 260.0;
 const FIELD_LABEL_H: f64 = 20.0;
 const SLIDER_W: f64 = 260.0;
 /// Hoehe der dunklen Leiste, auf der ein Regler wie ueber einem Video liegt.
@@ -113,6 +116,7 @@ struct State {
     dialog_name: TextState,
     dialog_pass: TextState,
     remember: bool,
+    look: usize,
 }
 
 impl State {
@@ -169,6 +173,7 @@ impl State {
             dialog_name: TextState::new("voice.example.org"),
             dialog_pass: TextState::default(),
             remember: true,
+            look: 0,
         }
     }
 }
@@ -275,6 +280,40 @@ fn controls(ui: &mut Ui, body: Rect, st: &mut State) {
     list(ui, c3.next(LIST_H), st);
     tree(ui, c3.next(TREE_H), st);
     split(ui, c2.next(SPLIT_H), st);
+    options(ui, c1.next(OPTIONS_H), st);
+    dropdowns(ui, c3.next(DROPDOWN_H));
+}
+
+fn options(ui: &mut Ui, r: Rect, st: &mut State) {
+    let mut col = Column::new(card(ui, r, "Optionen"), tok::XS);
+    for (label, on) in [("Sprachaktivierung", true), ("Push-to-Talk", false)] {
+        Radio::new(label).show(ui, col.next(tok::CONTROL_MEDIUM).origin(), on);
+    }
+    col.next(tok::XS);
+    let looks = ["Wie Windows", "Hell", "Dunkel"];
+    Segmented::new("aussehen", &looks).show(
+        ui,
+        col.next(tok::CONTROL_MEDIUM).origin(),
+        &mut st.look,
+    );
+}
+
+fn dropdowns(ui: &mut Ui, r: Rect) {
+    let mut col = Column::new(card(ui, r, "Auswahlfeld"), tok::S);
+    let devices = ["Standard (Windows)", "Headset (USB)", "Lautsprecher"];
+    let line = col.next(tok::CONTROL_MEDIUM);
+    let open = Rect::new(line.x0, line.y0, line.x0 + DROPDOWN_W, line.y1);
+    Dropdown::new("eingabe", &devices, 1).button(ui, open, false);
+    let line = col.next(tok::CONTROL_MEDIUM);
+    let off = Dropdown {
+        disabled: true,
+        ..Dropdown::new("ausgabe", &devices, 0)
+    };
+    off.button(
+        ui,
+        Rect::new(line.x0, line.y0, line.x0 + DROPDOWN_W, line.y1),
+        false,
+    );
 }
 
 /// Setzt Knoepfe in Eigengroesse nebeneinander.

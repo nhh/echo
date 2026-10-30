@@ -1,5 +1,6 @@
-//! Checkbox und Schalter (Fluent `Checkbox`, `Switch`): ein Wert beim
-//! Aufrufer, Klick oder Leertaste schaltet um, der Uebergang laeuft weich.
+//! Checkbox, Schalter und Optionsfeld (Fluent `Checkbox`, `Switch`,
+//! `Radio`): ein Wert beim Aufrufer, Klick oder Leertaste schaltet um, der
+//! Uebergang laeuft weich.
 
 use kurbo::{BezPath, Point, Rect};
 
@@ -17,6 +18,9 @@ const CHECK_STROKE: f64 = 1.6;
 const TRACK_W: f64 = 40.0;
 const TRACK_H: f64 = 20.0;
 const THUMB_R: f64 = 7.0;
+/// Ring des Optionsfelds und Punkt darin.
+const RADIO_R: f64 = 8.0;
+const RADIO_DOT_R: f64 = 4.0;
 
 /// Gemeinsames Verhalten: Treffer ueber Kaestchen und Beschriftung.
 struct Toggled {
@@ -189,6 +193,83 @@ impl<'a> Switch<'a> {
     }
 }
 
+/// Ein Optionsfeld: eins aus einer Gruppe. Gewaehlt bleibt es beim
+/// Klick; der Aufrufer setzt die anderen der Gruppe zurueck.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Radio<'a> {
+    pub label: &'a str,
+    pub disabled: bool,
+}
+
+impl<'a> Radio<'a> {
+    #[must_use]
+    pub fn new(label: &'a str) -> Self {
+        Self {
+            label,
+            disabled: false,
+        }
+    }
+
+    /// Zeichnet ab `at` (Zeile wie die Checkbox); liefert true, wenn es
+    /// eben gewaehlt wurde.
+    pub fn show(&self, ui: &mut Ui, at: Point, selected: bool) -> bool {
+        let row_h = tok::CONTROL_MEDIUM;
+        let label_w = ui.text_width(self.label, tok::BODY1);
+        let hit = Rect::new(
+            at.x,
+            at.y,
+            at.x + 2.0 * RADIO_R + tok::S + label_w,
+            at.y + row_h,
+        );
+        let mut value = selected;
+        let st = interact(ui, self.label, hit, &mut value, self.disabled);
+        let picked = st.changed && !selected;
+        let on = selected || picked;
+        ui.settle(st.id, "on", on);
+        let a = ui.transition_part(st.id, "on", on, tok::DURATION_FAST);
+        let t = ui.theme;
+        let center = Point::new(at.x + RADIO_R, hit.center().y);
+        let ring = if self.disabled {
+            t.neutral_fg_disabled
+        } else {
+            let idle = lerp(t.stroke_accessible, t.stroke_accessible_hover, st.hover);
+            lerp(idle, t.brand_bg, a)
+        };
+        let ring_rect = Rect::new(
+            center.x - RADIO_R,
+            center.y - RADIO_R,
+            center.x + RADIO_R,
+            center.y + RADIO_R,
+        );
+        ui.stroke(ring_rect, ring, RADIO_R, tok::STROKE_THIN);
+        if a > 0.0 {
+            let dot = if self.disabled {
+                t.neutral_fg_disabled
+            } else {
+                t.brand_bg
+            };
+            ui.circle(center, RADIO_DOT_R * f64::from(a), dot);
+        }
+        let fg = if self.disabled {
+            t.neutral_fg_disabled
+        } else {
+            t.neutral_fg1
+        };
+        ui.text_in(
+            hit,
+            ring_rect.x1 + tok::S,
+            self.label,
+            tok::BODY1,
+            fg,
+            Align::Left,
+        );
+        if st.focused && ui.focus_visible() {
+            ui.focus_ring(ring_rect, RADIO_R);
+        }
+        picked
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -238,6 +319,30 @@ mod tests {
         };
         let mut v = true;
         assert!(!cb.show(&mut ui, Point::new(0.0, 80.0), &mut v));
+        let _ = ui.end_frame();
+    }
+
+    #[test]
+    fn a_radio_picks_once_and_stays_picked() {
+        let mut ui = Ui::new();
+        ui.input.move_mouse(Point::new(30.0, 16.0));
+        ui.input.press_left();
+        ui.input.release_left();
+        frame(&mut ui, 0);
+        assert!(Radio::new("Push-to-Talk").show(&mut ui, Point::ZERO, false));
+        let _ = ui.end_frame();
+        ui.input.press_left();
+        ui.input.release_left();
+        frame(&mut ui, 16);
+        assert!(
+            !Radio::new("Push-to-Talk").show(&mut ui, Point::ZERO, true),
+            "schon gewaehlt"
+        );
+        let off = Radio {
+            disabled: true,
+            ..Radio::new("Aus")
+        };
+        assert!(!off.show(&mut ui, Point::new(0.0, 40.0), false));
         let _ = ui.end_frame();
     }
 }
