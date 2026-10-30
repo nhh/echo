@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 use echo_client::link::{Action, ChatTarget, Link, LiveLink};
 use echo_client::paths::ClientPaths;
 use echo_client::start;
+use echo_client::voice::Silent;
 use echo_core::{ConnectOptions, ConnectionState, EventKind, ServerSnapshot};
 use echo_server::{EchoServer, ServerOptions, ServerPaths, ServerSettings};
 use echo_ui::tokens::Theme;
@@ -58,7 +59,10 @@ impl Setup {
     fn client(&self) -> (start::Started, TempDir) {
         let dir = TempDir::new().unwrap();
         let paths = ClientPaths::in_folder(dir.path());
-        let started = start::open(&paths, self.runtime.handle().clone(), Theme::LIGHT).unwrap();
+        let started = start::open(&paths, self.runtime.handle().clone(), Theme::LIGHT, |_| {
+            Box::new(Silent)
+        })
+        .unwrap();
         (started, dir)
     }
 

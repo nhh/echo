@@ -10,8 +10,9 @@ use echo_ui::tokens::Theme;
 use kurbo::{Affine, Point, Size};
 
 use crate::app::{ClientApp, Scene};
-use crate::demo::DemoLink;
+use crate::demo::{DemoLink, DemoVoice};
 use crate::units::px_of;
+use crate::voice::{Silent, Voice};
 
 /// Standardgroesse wie im C#-Client.
 pub const SIZE: Size = Size::new(1280.0, 800.0);
@@ -56,7 +57,13 @@ impl View {
             View::Connect => (DemoLink::disconnected(), Scene::Connect),
             View::HostKey => (DemoLink::disconnected(), Scene::HostKey),
         };
-        ClientApp::demo(Box::new(link), *theme, scene)
+        // Ohne Verbindung spricht niemand.
+        let voice: Box<dyn Voice> = if self == View::Chat {
+            Box::new(DemoVoice)
+        } else {
+            Box::new(Silent)
+        };
+        ClientApp::demo(Box::new(link), voice, *theme, scene)
     }
 }
 

@@ -14,3 +14,4 @@ pub mod settings;
 pub mod shot;
 pub mod start;
 mod units;
+pub mod voice;

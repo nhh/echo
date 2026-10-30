@@ -15,6 +15,8 @@ use time::macros::time;
 use time::{OffsetDateTime, Time};
 
 use crate::link::{Action, Link};
+use crate::settings::Settings;
+use crate::voice::{Cue, Voice};
 
 /// Antwortzeit, die der Kopf der Seitenleiste zeigt.
 const ROUND_TRIP: Duration = Duration::from_millis(24);
@@ -316,6 +318,43 @@ impl Link for DemoLink {
     }
 
     fn perform(&mut self, _action: Action) {}
+}
+
+/// Thrall spricht mit Pegel, Jaina ebenfalls; fuer `--shot`.
+#[derive(Debug)]
+pub struct DemoVoice;
+
+/// Pegel von Thrall auf Bildschirmfotos.
+const DEMO_LEVEL: f32 = 0.62;
+/// Jaina spricht auf Bildschirmfotos.
+const DEMO_TALKING: u16 = 2;
+
+impl Voice for DemoVoice {
+    fn apply(&mut self, _settings: &Settings) {}
+
+    fn input_level(&self) -> f32 {
+        DEMO_LEVEL
+    }
+
+    fn transmitting(&self) -> bool {
+        true
+    }
+
+    fn talking(&self, client: u16) -> bool {
+        client == DEMO_TALKING
+    }
+
+    fn anyone_talking(&self) -> bool {
+        true
+    }
+
+    fn play(&mut self, _cue: Cue) {}
+
+    fn reset(&mut self) {}
+
+    fn poll(&mut self) -> Option<String> {
+        None
+    }
 }
 
 #[cfg(test)]

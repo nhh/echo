@@ -9,11 +9,13 @@
 
 use std::path::PathBuf;
 use std::process::ExitCode;
+use std::sync::Arc;
 
 use anyhow::{Context, anyhow};
 use clap::Parser;
 use echo_client::paths::ClientPaths;
 use echo_client::shot::{self, View};
+use echo_client::voice::{LiveVoice, WakeCell};
 use echo_client::{host, selftest, start};
 use echo_ui::tokens::Theme;
 use kurbo::Size;
@@ -109,8 +111,13 @@ fn run(args: &Args) -> anyhow::Result<ExitCode> {
         }
     };
     let runtime = tokio::runtime::Runtime::new().context("tokio")?;
-    let mut started = start::open(&paths, runtime.handle().clone(), Theme::LIGHT)?;
-    let session = started.session.clone();
-    host::run(&mut started.app, |wake| session.on_change(wake))?;
+    // Session und Ton wecken das Fenster; den Wecker gibt es erst mit ihm.
+    let wake = WakeCell::new();
+    let mut started = start::open(&paths, runtime.handle().clone(), Theme::LIGHT, |session| {
+        Box::new(LiveVoice::new(session.clone(), Arc::clone(&wake)))
+    })?;
+    let session_wake = Arc::clone(&wake);
+    started.session.on_change(move || session_wake.wake());
+    host::run(&mut started.app, |waker| wake.set(waker))?;
     Ok(ExitCode::SUCCESS)
 }

@@ -11,6 +11,7 @@ use kurbo::Point;
 
 use super::*;
 use crate::demo;
+use crate::voice::Cue;
 
 const SIZE: Size = Size::new(1280.0, 800.0);
 const FRAME: Duration = Duration::from_millis(16);
@@ -67,9 +68,56 @@ impl Link for FakeLink {
     }
 }
 
+/// Was die App am Ton tut, und was der Ton meldet.
+#[derive(Default)]
+struct VoiceLog {
+    applied: RefCell<Vec<Settings>>,
+    played: RefCell<Vec<Cue>>,
+    resets: Cell<usize>,
+    errors: RefCell<Vec<String>>,
+    level: Cell<f32>,
+}
+
+struct FakeVoice(Rc<VoiceLog>);
+
+impl Voice for FakeVoice {
+    fn apply(&mut self, settings: &Settings) {
+        self.0.applied.borrow_mut().push(settings.clone());
+    }
+
+    fn input_level(&self) -> f32 {
+        self.0.level.get()
+    }
+
+    fn transmitting(&self) -> bool {
+        self.0.level.get() > 0.5
+    }
+
+    fn talking(&self, client: u16) -> bool {
+        client == 2
+    }
+
+    fn anyone_talking(&self) -> bool {
+        false
+    }
+
+    fn play(&mut self, cue: Cue) {
+        self.0.played.borrow_mut().push(cue);
+    }
+
+    fn reset(&mut self) {
+        self.0.resets.set(self.0.resets.get() + 1);
+    }
+
+    fn poll(&mut self) -> Option<String> {
+        self.0.errors.borrow_mut().pop()
+    }
+}
+
 struct Harness {
     app: ClientApp,
     link: Rc<Recorder>,
+    voice: Rc<VoiceLog>,
     now: Duration,
 }
 
@@ -77,8 +125,10 @@ impl Harness {
     fn new(connected: bool, store: Store) -> Self {
         let link = Rc::new(Recorder::default());
         link.connected.set(connected);
+        let voice = Rc::new(VoiceLog::default());
         let app = ClientApp::new(
             Box::new(FakeLink(Rc::clone(&link))),
+            Box::new(FakeVoice(Rc::clone(&voice))),
             store,
             Theme::LIGHT,
             UtcOffset::UTC,
@@ -86,6 +136,7 @@ impl Harness {
         let mut h = Self {
             app,
             link,
+            voice,
             now: Duration::ZERO,
         };
         h.frame();
@@ -309,4 +360,74 @@ fn being_moved_is_written_into_the_chat() {
 fn poke_text_quotes_the_message() {
     assert_eq!(poke_text(""), "stupst dich an");
     assert_eq!(poke_text("hey"), "stupst dich an: „hey“");
+}
+
+#[test]
+fn the_voice_gets_settings_and_mute_toggles() {
+    let mut h = Harness::new(true, Store::memory());
+    assert_eq!(h.voice.applied.borrow().len(), 1, "beim Start");
+    h.click(MIC_BUTTON);
+    let applied = h.voice.applied.borrow();
+    assert!(applied.last().unwrap().mic_muted);
+}
+
+#[test]
+fn cues_for_joining_and_chat_from_others_only() {
+    let mut h = Harness::new(true, Store::memory());
+    assert_eq!(*h.voice.played.borrow(), [Cue::Join], "eigener Kanal");
+    let theirs = ChatLine {
+        text: "Hallo".into(),
+        seq: 50,
+        ..demo::history()[0].clone()
+    };
+    let mine = ChatLine {
+        own: true,
+        text: "Selbst".into(),
+        seq: 51,
+        ..theirs.clone()
+    };
+    h.event(EventKind::Chat(theirs));
+    h.event(EventKind::Chat(mine));
+    assert_eq!(*h.voice.played.borrow(), [Cue::Join, Cue::Message]);
+
+    h.app.settings.sounds.chat = false;
+    let quiet = ChatLine {
+        text: "Leise".into(),
+        seq: 52,
+        ..demo::history()[0].clone()
+    };
+    h.event(EventKind::Chat(quiet));
+    assert_eq!(h.voice.played.borrow().len(), 2);
+}
+
+#[test]
+fn connection_changes_reset_the_voice_and_errors_become_toasts() {
+    let mut h = Harness::new(true, Store::memory());
+    h.event(EventKind::Connected {
+        server_name: "Azeroth Voice".into(),
+    });
+    h.event(EventKind::Disconnected {
+        reason: "weg".into(),
+        was_error: false,
+    });
+    assert_eq!(h.voice.resets.get(), 2);
+    h.voice
+        .errors
+        .borrow_mut()
+        .push("Aufnahme: Kein Aufnahmegerät gefunden.".into());
+    h.frame();
+    let last = h.app.toasts.items().last().unwrap();
+    assert_eq!(last.title, "Ton");
+    assert_eq!(last.intent, Intent::Error);
+}
+
+#[test]
+fn a_live_microphone_keeps_the_meter_running() {
+    let mut h = Harness::new(true, Store::memory());
+    let quiet = h.frame();
+    h.voice.level.set(0.7);
+    let loud = h.frame();
+    let refresh = Duration::from_secs_f64(METER_REFRESH);
+    assert!(quiet.wake_in.is_none_or(|w| w > refresh));
+    assert!(loud.wake_in.is_some_and(|w| w <= refresh), "{loud:?}");
 }

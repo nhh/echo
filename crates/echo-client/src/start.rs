@@ -13,6 +13,7 @@ use time::UtcOffset;
 use crate::app::{ClientApp, Store};
 use crate::link::LiveLink;
 use crate::paths::ClientPaths;
+use crate::voice::Voice;
 
 #[derive(Debug, thiserror::Error)]
 pub enum StartError {
@@ -32,11 +33,14 @@ pub struct Started {
     pub session: Session,
 }
 
-/// Legt an, was fehlt, und baut die App. `runtime` faehrt die Anfragen.
+/// Legt an, was fehlt, und baut die App. `runtime` faehrt die Anfragen,
+/// `voice` baut den Ton zur Session (im Fenster die Geraete, in Tests
+/// Stille).
 pub fn open(
     paths: &ClientPaths,
     runtime: tokio::runtime::Handle,
     theme: Theme,
+    voice: impl FnOnce(&Session) -> Box<dyn Voice>,
 ) -> Result<Started, StartError> {
     paths.create()?;
     let identity = Arc::new(Identity::load_or_create(&paths.identity())?);
@@ -47,10 +51,11 @@ pub fn open(
         mirror_root: Some(paths.chats()),
         image_cache: Some(ChatImageCache::new(paths.images())),
     });
+    let voice = voice(&session);
     let link = LiveLink::new(session.clone(), runtime);
     // Ohne lesbare Zeitzone (manche Linux-Umgebungen) steht die Uhr in UTC.
     let offset = UtcOffset::current_local_offset().unwrap_or(UtcOffset::UTC);
-    let app = ClientApp::new(Box::new(link), Store::new(db), theme, offset);
+    let app = ClientApp::new(Box::new(link), voice, Store::new(db), theme, offset);
     Ok(Started { app, session })
 }
 
@@ -58,12 +63,16 @@ pub fn open(
 mod tests {
     use super::*;
 
+    fn silent(_: &Session) -> Box<dyn Voice> {
+        Box::new(crate::voice::Silent)
+    }
+
     #[test]
     fn creates_profile_and_database() {
         let dir = tempfile::tempdir().unwrap();
         let paths = ClientPaths::in_folder(dir.path());
         let runtime = tokio::runtime::Runtime::new().unwrap();
-        let started = open(&paths, runtime.handle().clone(), Theme::LIGHT).unwrap();
+        let started = open(&paths, runtime.handle().clone(), Theme::LIGHT, silent).unwrap();
         assert!(paths.identity().exists());
         assert!(paths.database().exists());
         assert_eq!(
@@ -72,7 +81,7 @@ mod tests {
         );
         drop(started);
         // Zweiter Start liest dieselbe Identitaet.
-        let again = open(&paths, runtime.handle().clone(), Theme::DARK);
+        let again = open(&paths, runtime.handle().clone(), Theme::DARK, silent);
         assert!(again.is_ok());
     }
 }

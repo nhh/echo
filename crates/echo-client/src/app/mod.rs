@@ -36,6 +36,7 @@ use self::server_tree::TreeState;
 use self::sidebar::{Me, Presence, SELF_BAR_H, ServerInfo};
 use crate::link::{Action, ChatTarget, Link};
 use crate::settings::Settings;
+use crate::voice::{ChannelCues, Cue, Voice};
 
 /// Schmaler wird die Seitenleiste nicht: darunter passen Kopf und
 /// Eigenleiste nicht mehr.
@@ -47,8 +48,10 @@ const TAB_STRIP_H: f64 = 44.0;
 const ERROR_TOAST: Duration = Duration::from_secs(6);
 const POKE_TOAST: Duration = Duration::from_secs(8);
 const LEAVE_TOAST: Duration = Duration::from_secs(4);
-/// So heisst der Sendemodus, bis die Einstellungen ihn waehlen lassen.
-const VOICE_ACTIVATION: &str = "Sprachaktivierung";
+/// So oft laufen Pegel und Sprechringe nach, solange Ton da ist.
+const METER_REFRESH: f64 = 0.05;
+/// Darunter gilt das Mikrofon als still; die Anzeige braucht keinen Frame.
+const SILENT_LEVEL: f32 = 0.001;
 
 /// Was gerade ueber allem liegt; immer hoechstens ein Dialog.
 #[derive(Debug, Default)]
@@ -103,6 +106,8 @@ pub enum Scene {
 pub struct ClientApp {
     pub ui: Ui,
     link: Box<dyn Link>,
+    voice: Box<dyn Voice>,
+    channel_cues: ChannelCues,
     store: Store,
     settings: Settings,
     favorites: Vec<Favorite>,
@@ -116,8 +121,6 @@ pub struct ClientApp {
     offset: UtcOffset,
     away: bool,
     was_connected: bool,
-    /// Bildschirmfotos zeigen einen sprechenden Thrall mit Pegel.
-    demo: bool,
 }
 
 impl std::fmt::Debug for ClientApp {
@@ -128,19 +131,22 @@ impl std::fmt::Debug for ClientApp {
     }
 }
 
-/// Pegel und Sprechring von Thrall auf Bildschirmfotos.
-const DEMO_LEVEL: f64 = 0.62;
-/// Jaina spricht auf Bildschirmfotos.
-const DEMO_TALKING: u16 = 2;
-
 impl ClientApp {
     #[must_use]
-    pub fn new(link: Box<dyn Link>, store: Store, theme: Theme, offset: UtcOffset) -> Self {
+    pub fn new(
+        link: Box<dyn Link>,
+        voice: Box<dyn Voice>,
+        store: Store,
+        theme: Theme,
+        offset: UtcOffset,
+    ) -> Self {
         let mut ui = Ui::new();
         ui.theme = theme;
         let mut app = Self {
             ui,
             link,
+            voice,
+            channel_cues: ChannelCues::default(),
             store,
             settings: Settings::default(),
             favorites: Vec::new(),
@@ -154,18 +160,17 @@ impl ClientApp {
             offset,
             away: false,
             was_connected: false,
-            demo: false,
         };
         app.load_store();
+        app.voice.apply(&app.settings);
         app
     }
 
     /// Fuer `--shot`: Favoriten und Name aus den Demodaten, die gewuenschte
     /// Szene offen.
     #[must_use]
-    pub fn demo(link: Box<dyn Link>, theme: Theme, scene: Scene) -> Self {
-        let mut app = Self::new(link, Store::memory(), theme, UtcOffset::UTC);
-        app.demo = true;
+    pub fn demo(link: Box<dyn Link>, voice: Box<dyn Voice>, theme: Theme, scene: Scene) -> Self {
+        let mut app = Self::new(link, voice, Store::memory(), theme, UtcOffset::UTC);
         app.favorites = crate::demo::favorites();
         app.settings.nickname = "Thrall".into();
         match scene {
@@ -228,7 +233,13 @@ impl ClientApp {
         let snapshot = self.link.snapshot();
         self.chat
             .set_current_channel(snapshot.own_channel().map_or(0, |c| c.id));
+        if let Some(cue) = self.channel_cues.update(&snapshot)
+            && self.settings.sounds.join_leave
+        {
+            self.voice.play(cue);
+        }
         self.ui.begin_frame(size, now);
+        self.keep_meters_running();
         let full = self.ui.bounds();
         self.columns(full, &snapshot);
         self.overlays(&snapshot);
@@ -237,9 +248,24 @@ impl ClientApp {
         self.ui.end_frame()
     }
 
+    /// Pegel und Sprechringe aendern sich ohne Ereignis; solange Ton da
+    /// ist, zeichnet die Oberflaeche in kurzem Takt nach.
+    fn keep_meters_running(&mut self) {
+        let sound = self.voice.input_level() > SILENT_LEVEL
+            || self.voice.transmitting()
+            || self.voice.anyone_talking();
+        if sound {
+            let at = self.ui.now() + METER_REFRESH;
+            self.ui.wake_at(at);
+        }
+    }
+
     // --- Ereignisse ------------------------------------------------------------------
 
     fn drain_events(&mut self) {
+        while let Some(error) = self.voice.poll() {
+            self.error_toast("Ton", &error);
+        }
         while let Some(event) = self.link.next_event() {
             self.ui.request_frame();
             self.handle(event);
@@ -260,6 +286,7 @@ impl ClientApp {
     fn handle(&mut self, event: EventKind) {
         match event {
             EventKind::Connected { server_name } => {
+                self.voice.reset();
                 self.chat.clear();
                 self.chat.load(self.link.history());
                 self.chat
@@ -269,6 +296,7 @@ impl ClientApp {
                 self.away = false;
             }
             EventKind::Disconnected { reason, was_error } => {
+                self.voice.reset();
                 let kind = if was_error {
                     SystemKind::Error
                 } else {
@@ -344,7 +372,12 @@ impl ClientApp {
             && !line.own
             && *self.chat.active_kind() != ConversationKind::Private(line.archive.peer.clone());
         let (from, text) = (line.from.clone(), line.text.clone());
-        if self.chat.add(line) && private_elsewhere {
+        let theirs = !line.own && line.kind.is_none();
+        let added = self.chat.add(line);
+        if added && theirs && self.settings.sounds.chat {
+            self.voice.play(Cue::Message);
+        }
+        if added && private_elsewhere {
             let toast = timed(
                 Toast::new(Intent::Info, &format!("Nachricht von {from}"), &text),
                 ERROR_TOAST,
@@ -404,8 +437,16 @@ impl ClientApp {
         {
             self.menu = Some(MenuState::open_at(at));
         }
-        let demo = self.demo;
-        let talking = move |id: u16| if demo && id == DEMO_TALKING { 1.0 } else { 0.0 };
+        let own = snapshot.me().map(|c| c.id);
+        let voice = &self.voice;
+        let talking = move |id: u16| {
+            let speaks = if Some(id) == own {
+                voice.transmitting()
+            } else {
+                voice.talking(id)
+            };
+            if speaks { 1.0 } else { 0.0 }
+        };
         let inner = Rect::new(
             tree.x0 + tok::S,
             tree.y0 + tok::S,
@@ -433,13 +474,12 @@ impl ClientApp {
             .map(server_tree::avatar_key)
             .map_or_else(|| name.clone(), str::to_owned);
         let connected = self.connected();
-        let talking = self.demo && connected;
         Me {
             key,
             name,
-            mode: VOICE_ACTIVATION,
-            level: if talking { DEMO_LEVEL } else { 0.0 },
-            transmitting: talking,
+            mode: self.settings.transmit_mode.label(),
+            level: f64::from(self.voice.input_level()),
+            transmitting: self.voice.transmitting(),
             mic_muted: self.settings.mic_muted,
             speaker_muted: self.settings.speaker_muted,
             presence: match (connected, self.away) {
@@ -467,6 +507,9 @@ impl ClientApp {
                 self.link
                     .perform(Action::SetOutputMuted(self.settings.speaker_muted));
             }
+        }
+        if res.toggle_mic || res.toggle_speaker {
+            self.voice.apply(&self.settings);
         }
         if res.toggle_away && connected {
             self.away = !self.away;

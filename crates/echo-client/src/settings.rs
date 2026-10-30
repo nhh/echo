@@ -3,6 +3,7 @@
 //! Oberflaeche heute braucht; Felder, die eine aeltere Datei nicht kennt,
 //! bekommen ihren Standard, unbekannte werden ueberlesen.
 
+use echo_media::dsp::{DEFAULT_ACTIVATION_DB, TransmitMode};
 use echo_storage::{ClientDatabase, StorageError};
 use serde::{Deserialize, Serialize};
 
@@ -27,6 +28,41 @@ impl Appearance {
     }
 }
 
+/// Wann gesendet wird; als eigener Typ, damit `echo-media` kein serde
+/// braucht.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Transmit {
+    #[default]
+    VoiceActivation,
+    PushToTalk,
+    Continuous,
+}
+
+impl From<Transmit> for TransmitMode {
+    fn from(t: Transmit) -> Self {
+        match t {
+            Transmit::VoiceActivation => TransmitMode::VoiceActivation,
+            Transmit::PushToTalk => TransmitMode::PushToTalk,
+            Transmit::Continuous => TransmitMode::Continuous,
+        }
+    }
+}
+
+impl Transmit {
+    /// So steht der Modus in der Eigenleiste.
+    #[must_use]
+    pub fn label(self) -> &'static str {
+        match self {
+            Transmit::VoiceActivation => "Sprachaktivierung",
+            Transmit::PushToTalk => "Push-to-Talk",
+            Transmit::Continuous => "Dauersenden",
+        }
+    }
+}
+
+/// Feststelltaste, wie im C#-Client (`VK_CAPITAL`).
+pub const DEFAULT_PUSH_TO_TALK_KEY: u16 = 0x14;
+
 /// Anteil der Seitenleiste an der Fensterbreite.
 pub const DEFAULT_TREE_SHARE: f64 = 0.24;
 
@@ -39,6 +75,36 @@ pub struct Settings {
     pub speaker_muted: bool,
     pub tree_share: f64,
     pub appearance: Appearance,
+    /// Geraete-ID oder `None` fuer das Standardgeraet.
+    pub input_device_id: Option<String>,
+    pub output_device_id: Option<String>,
+    pub transmit_mode: Transmit,
+    pub voice_activation_db: f32,
+    pub push_to_talk_key: u16,
+    pub input_gain: f32,
+    pub output_volume: f32,
+    /// RNNoise vor dem Senden (echo-124).
+    pub noise_suppression: bool,
+    pub sounds: Sounds,
+}
+
+/// Welche kurzen Toene spielen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Sounds {
+    /// Beim Betreten und Verlassen (echo-65).
+    pub join_leave: bool,
+    /// Bei neuen Chatnachrichten (echo-171).
+    pub chat: bool,
+}
+
+impl Default for Sounds {
+    fn default() -> Self {
+        Self {
+            join_leave: true,
+            chat: true,
+        }
+    }
 }
 
 impl Default for Settings {
@@ -50,6 +116,15 @@ impl Default for Settings {
             speaker_muted: false,
             tree_share: DEFAULT_TREE_SHARE,
             appearance: Appearance::System,
+            input_device_id: None,
+            output_device_id: None,
+            transmit_mode: Transmit::VoiceActivation,
+            voice_activation_db: DEFAULT_ACTIVATION_DB,
+            push_to_talk_key: DEFAULT_PUSH_TO_TALK_KEY,
+            input_gain: 1.0,
+            output_volume: 1.0,
+            noise_suppression: true,
+            sounds: Sounds::default(),
         }
     }
 }
@@ -112,6 +187,24 @@ mod tests {
         assert!((s.tree_share - DEFAULT_TREE_SHARE).abs() < f64::EPSILON);
         db.save_settings_json("{").unwrap();
         assert!(matches!(Settings::load(&db), Err(SettingsError::Json(_))));
+    }
+
+    #[test]
+    fn transmit_modes_map_to_the_pipeline() {
+        assert_eq!(
+            TransmitMode::from(Transmit::PushToTalk),
+            TransmitMode::PushToTalk
+        );
+        assert_eq!(
+            TransmitMode::from(Transmit::Continuous),
+            TransmitMode::Continuous
+        );
+        assert_eq!(
+            TransmitMode::from(Transmit::VoiceActivation),
+            TransmitMode::VoiceActivation
+        );
+        assert_eq!(Transmit::Continuous.label(), "Dauersenden");
+        assert_eq!(Transmit::PushToTalk.label(), "Push-to-Talk");
     }
 
     #[test]
