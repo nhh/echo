@@ -97,6 +97,15 @@ skrifa = "0.47"
 # PNG fuer --shot und Bilder im Chat; miniz_oxide statt zlib.
 png = "0.18"
 
+# Fenster und Zwischenablage des Clients (echo-251), wie in echo-pbx. Ohne
+# Wayland: wayland-backend baut C (cc). Unter Linux bleibt X11, zur Laufzeit
+# geladen; gebraucht wird es dort nur, damit Tests und CI bauen.
+winit = { version = "0.30", default-features = false, features = ["rwh_06", "x11"] }
+# Wartet einmal beim Oeffnen des Fensters auf die GPU (wgpu ist async).
+pollster = "0.4"
+# Nur Text; Bilder aus der Ablage kommen mit den Chatbildern.
+arboard = { version = "3", default-features = false }
+
 # Geraete unter Windows (echo-246), alle in reinem Rust ueber das
 # `windows`-Crate: WASAPI fuer Aufnahme, Wiedergabe und Process Loopback.
 wasapi = "0.26"

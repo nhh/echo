@@ -1,0 +1,355 @@
+//! Ein erfundener Server fuer `--shot` (wie `DemoData.cs`): ohne Netz und
+//! Audio zeigen Baum, Chat und Leisten trotzdem Inhalt. [`DemoLink`] steht
+//! fuer die Session und tut bei Aktionen nichts.
+
+use std::sync::Arc;
+use std::time::{Duration, SystemTime};
+
+use echo_core::{
+    ChannelInfo, ChatArchive, ChatLine, ClientInfo, ConnectionState, EventKind, ServerSnapshot,
+    StreamInfo, SystemKind,
+};
+use echo_protocol::{Role, StreamKind};
+use echo_storage::Favorite;
+use time::macros::time;
+use time::{OffsetDateTime, Time};
+
+use crate::link::{Action, Link};
+
+/// Antwortzeit, die der Kopf der Seitenleiste zeigt.
+const ROUND_TRIP: Duration = Duration::from_millis(24);
+/// Wann der Abend im Verlauf beginnt (Ortszeit).
+const EVENING: Time = time!(20:14);
+const SECONDS_PER_DAY: u64 = 24 * 60 * 60;
+
+fn channel(id: u64, parent: u64, order: u64, name: &str) -> ChannelInfo {
+    ChannelInfo {
+        id,
+        parent,
+        order,
+        name: name.to_owned(),
+        topic: None,
+        has_password: false,
+        is_default: id == 2,
+        max_clients: -1,
+        needed_talk_power: 0,
+    }
+}
+
+fn client(id: u16, channel: u64, name: &str) -> ClientInfo {
+    ClientInfo {
+        id,
+        channel,
+        name: name.to_owned(),
+        fingerprint: format!("SHA256:demo-{}", name.to_lowercase()),
+        input_muted: false,
+        output_muted: false,
+        away_message: None,
+        talk_power: 0,
+        role: Role::Member,
+        is_self: id == 1,
+    }
+}
+
+/// Der Server "Azeroth Voice": zehn Kanaele mit Spacern und einem mit
+/// Passwort, neun Leute; man selbst ist Thrall (Besitzer) im Raid.
+#[must_use]
+pub fn snapshot() -> ServerSnapshot {
+    let mut icc = channel(5, 4, 0, "Eiskronenzitadelle 25");
+    icc.max_clients = 25;
+    icc.has_password = true;
+    icc.topic = Some("Lichkönig heroisch · Treffen 20:30".into());
+    let mut hall = channel(2, 0, 1, "Eingangshalle");
+    hall.topic = Some("Bitte kurz warten".into());
+    let mut naxx = channel(6, 4, 5, "Naxxramas 10");
+    naxx.max_clients = 10;
+    let mut arena = channel(8, 7, 0, "Arena 3v3");
+    arena.max_clients = 3;
+    let mut afk = channel(10, 0, 7, "AFK");
+    afk.topic = Some("Abwesend".into());
+    let channels = vec![
+        channel(1, 0, 0, "[cspacer]Willkommen in Azeroth"),
+        hall,
+        channel(3, 0, 2, "[spacer1]"),
+        channel(4, 0, 3, "Raids"),
+        icc,
+        naxx,
+        channel(7, 0, 4, "PvP"),
+        arena,
+        channel(9, 7, 8, "Alteractal"),
+        afk,
+    ];
+    let mut thrall = client(1, 5, "Thrall");
+    thrall.role = Role::Owner;
+    let mut sylvanas = client(3, 5, "Sylvanas");
+    sylvanas.input_muted = true;
+    let mut arthas = client(4, 5, "Arthas");
+    arthas.output_muted = true;
+    let mut uther = client(8, 10, "Uther");
+    uther.away_message = Some("Essen".into());
+    let clients = vec![
+        thrall,
+        client(2, 5, "Jaina"),
+        sylvanas,
+        arthas,
+        client(5, 2, "Anduin"),
+        client(6, 8, "Illidan"),
+        client(7, 8, "Tyrande"),
+        uther,
+        client(9, 9, "Grom"),
+    ];
+    ServerSnapshot {
+        server_name: "Azeroth Voice".into(),
+        welcome_message: "Willkommen!".into(),
+        own_client_id: 1,
+        own_role: Some(Role::Owner),
+        channels,
+        clients,
+        // Jaina teilt ihren Systemton, damit das Schild zu sehen ist (echo-62).
+        streams: vec![StreamInfo {
+            id: 20,
+            owner: 2,
+            kind: StreamKind::Radio,
+            title: "Spotify".into(),
+        }],
+        version: 1,
+    }
+}
+
+/// Heute um 20:14 Ortszeit plus `minutes`; gestern mit negativem Tag.
+fn evening(days_back: u64, minutes: u64) -> SystemTime {
+    let now = OffsetDateTime::now_local().unwrap_or_else(|_| OffsetDateTime::now_utc());
+    let start = now.replace_time(EVENING);
+    let unix = u64::try_from(start.unix_timestamp()).unwrap_or(0);
+    SystemTime::UNIX_EPOCH + Duration::from_secs(unix - days_back * SECONDS_PER_DAY + minutes * 60)
+}
+
+fn line(archive: ChatArchive, from: &str, text: &str, seq: i64, time: SystemTime) -> ChatLine {
+    ChatLine {
+        time,
+        archive,
+        from: from.to_owned(),
+        text: text.to_owned(),
+        own: from == "Thrall",
+        peer_name: String::new(),
+        kind: None,
+        image: None,
+        seq,
+    }
+}
+
+fn system(kind: SystemKind, text: &str, time: SystemTime) -> ChatLine {
+    ChatLine {
+        time,
+        ..ChatLine::system(kind, text)
+    }
+}
+
+/// Der Verlauf: ein Eintrag von gestern, der Rest von heute, damit
+/// Tagestrenner zu sehen sind (echo-109).
+#[must_use]
+pub fn history() -> Vec<ChatLine> {
+    let raid = ChatArchive::channel(5);
+    let mut whisper = line(
+        ChatArchive::private("SHA256:demo-sylvanas"),
+        "Sylvanas",
+        "Kannst du mir nachher kurz beim Sortieren helfen?",
+        1,
+        evening(0, 4),
+    );
+    whisper.peer_name = "Sylvanas".into();
+    vec![
+        line(
+            raid.clone(),
+            "Arthas",
+            "Logs vom Raid liegen unter https://logs.example.org/icc-25",
+            1,
+            evening(1, 147),
+        ),
+        system(
+            SystemKind::Info,
+            "Verbunden mit Azeroth Voice.",
+            evening(0, 0),
+        ),
+        system(
+            SystemKind::Join,
+            "Sylvanas hat den Kanal betreten.",
+            evening(0, 0),
+        ),
+        line(
+            raid.clone(),
+            "Jaina",
+            "Alle da? Wir pullen in zwei Minuten.",
+            2,
+            evening(0, 1),
+        ),
+        line(raid, "Thrall", "Bereit. Buffs sind oben.", 3, evening(0, 2)),
+        line(
+            ChatArchive::server(),
+            "Anduin",
+            "Ist noch ein Platz frei für Naxx?",
+            1,
+            evening(0, 3),
+        ),
+        whisper,
+    ]
+}
+
+/// Kommt nach dem Verlauf ungelesen dazu: Anstupsen und eine lange
+/// Nachricht, die umbricht.
+#[must_use]
+pub fn unread() -> Vec<ChatLine> {
+    let raid = ChatArchive::channel(5);
+    vec![
+        ChatLine {
+            from: "Jaina".into(),
+            ..system(
+                SystemKind::Poke,
+                "stupst dich an: „Komm in den Raid-Kanal“",
+                evening(0, 5),
+            )
+        },
+        line(
+            raid.clone(),
+            "Sylvanas",
+            "Mein Mikro ist kaputt, ich schreibe hier. Bitte den Tank nicht wieder vergessen zu heilen, das war letztes Mal knapp.",
+            4,
+            evening(0, 6),
+        ),
+        line(
+            raid,
+            "Sylvanas",
+            "Und die Adds in Phase zwei zuerst, Taktik steht hier (https://wowhead.example/guide/lich-king#phase-2).",
+            5,
+            evening(0, 7),
+        ),
+        system(
+            SystemKind::Away,
+            "Uther ist jetzt abwesend (Essen).",
+            evening(0, 7),
+        ),
+    ]
+}
+
+#[must_use]
+pub fn favorites() -> Vec<Favorite> {
+    vec![
+        Favorite {
+            name: "Azeroth Voice".into(),
+            address: "echo://voice.azeroth.example".into(),
+            nickname: "Thrall".into(),
+            server_password: None,
+            default_channel: None,
+            default_channel_password: None,
+        },
+        Favorite {
+            name: "Gildenserver".into(),
+            address: "gilde.example:9990".into(),
+            nickname: "Thrall".into(),
+            server_password: Some("geheim".into()),
+            default_channel: None,
+            default_channel_password: None,
+        },
+    ]
+}
+
+/// Steht fuer die Session in `--shot`: verbunden oder nicht, mit den
+/// Daten von oben. Aktionen bleiben ohne Folgen.
+#[derive(Debug)]
+pub struct DemoLink {
+    connected: bool,
+    snapshot: Arc<ServerSnapshot>,
+    events: Vec<EventKind>,
+}
+
+impl DemoLink {
+    /// Verbunden mit "Azeroth Voice", die ungelesenen Zeilen in der Queue.
+    #[must_use]
+    pub fn connected() -> Self {
+        let mut events: Vec<EventKind> = unread().into_iter().map(EventKind::Chat).collect();
+        events.reverse();
+        Self {
+            connected: true,
+            snapshot: Arc::new(snapshot()),
+            events,
+        }
+    }
+
+    /// Ohne Verbindung: die Begruessung mit den Favoriten.
+    #[must_use]
+    pub fn disconnected() -> Self {
+        Self {
+            connected: false,
+            snapshot: Arc::new(ServerSnapshot::default()),
+            events: Vec::new(),
+        }
+    }
+}
+
+impl Link for DemoLink {
+    fn state(&self) -> ConnectionState {
+        if self.connected {
+            ConnectionState::Connected
+        } else {
+            ConnectionState::Disconnected
+        }
+    }
+
+    fn snapshot(&self) -> Arc<ServerSnapshot> {
+        Arc::clone(&self.snapshot)
+    }
+
+    fn round_trip(&self) -> Option<Duration> {
+        self.connected.then_some(ROUND_TRIP)
+    }
+
+    fn next_event(&mut self) -> Option<EventKind> {
+        self.events.pop()
+    }
+
+    fn history(&self) -> Vec<ChatLine> {
+        if self.connected {
+            history()
+        } else {
+            Vec::new()
+        }
+    }
+
+    fn perform(&mut self, _action: Action) {}
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_demo_server_is_consistent() {
+        let snap = snapshot();
+        assert_eq!(snap.me().map(|c| c.name.as_str()), Some("Thrall"));
+        assert_eq!(snap.own_channel().map(|c| c.id), Some(5));
+        assert!(
+            snap.clients
+                .iter()
+                .all(|c| snap.channel(c.channel).is_some())
+        );
+        assert!(history().windows(2).all(|w| w[0].time <= w[1].time));
+        assert_eq!(favorites().len(), 2);
+    }
+
+    #[test]
+    fn the_demo_link_hands_out_its_events_in_order() {
+        let mut link = DemoLink::connected();
+        assert_eq!(link.state(), ConnectionState::Connected);
+        assert_eq!(link.round_trip(), Some(ROUND_TRIP));
+        assert!(
+            matches!(link.next_event(), Some(EventKind::Chat(l)) if l.kind == Some(SystemKind::Poke))
+        );
+        link.perform(Action::Disconnect);
+        assert_eq!(link.history().len(), history().len());
+        let mut off = DemoLink::disconnected();
+        assert_eq!(off.state(), ConnectionState::Disconnected);
+        assert!(off.next_event().is_none() && off.history().is_empty());
+        assert_eq!(off.round_trip(), None);
+        assert_eq!(off.snapshot().version, 0);
+    }
+}
