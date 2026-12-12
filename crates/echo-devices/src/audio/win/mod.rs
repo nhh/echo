@@ -173,7 +173,7 @@ mod tests {
     #[test]
     fn our_own_process_has_a_name_and_is_alive() {
         let name = process::program_name(std::process::id()).unwrap();
-        assert!(!name.is_empty());
+        assert_ne!(name, "");
         let watch = process::ProcessWatch::open(std::process::id()).unwrap();
         assert!(!watch.has_exited());
         assert!(

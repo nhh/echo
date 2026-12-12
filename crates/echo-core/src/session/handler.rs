@@ -228,8 +228,7 @@ impl Session {
         let before = self.snapshot();
         let from = before
             .client(client_id)
-            .map(|c| before.channel_name(c.channel))
-            .unwrap_or_default();
+            .map_or_default(|c| before.channel_name(c.channel));
         self.mutate(|m| {
             if let Some(client) = m.clients.get_mut(&client_id) {
                 client.channel = channel_id;
@@ -375,8 +374,7 @@ impl Session {
         let mirror = self.mirror();
         let mut entries = mirror
             .as_ref()
-            .map(|m| m.before(&archive, before, SHOWN_ON_CONNECT))
-            .unwrap_or_default();
+            .map_or_default(|m| m.before(&archive, before, SHOWN_ON_CONNECT));
         if !is_contiguous(&entries, before)
             && let Some(wire) = archive.to_wire()
         {

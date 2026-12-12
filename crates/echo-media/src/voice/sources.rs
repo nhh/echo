@@ -283,7 +283,7 @@ mod tests {
         assert_eq!(seen, [(5, true)]);
         assert!(!feeds.is_active(5));
         assert!(feeds.live(5).is_none(), "fertig heisst vergessen");
-        assert!(feeds.senders().is_empty());
+        assert_eq!(feeds.senders(), [] as [u16; 0]);
     }
 
     #[test]
@@ -325,7 +325,7 @@ mod tests {
         assert_eq!(volumes, [(1, 0.25), (2, 0.5)]);
 
         feeds.retire_all();
-        assert!(feeds.senders().is_empty());
+        assert_eq!(feeds.senders(), [] as [u16; 0]);
     }
 
     #[test]

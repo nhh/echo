@@ -5,7 +5,7 @@ members = ["crates/*"]
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.98"
+rust-version = "1.100"
 license = "MIT"
 repository = "https://github.com/nhh/echo"
 authors = ["Niklas Hanft"]
@@ -146,6 +146,9 @@ print_stdout = "warn"
 doc_markdown = "allow"
 # Die Fehlerarten stehen am Fehlertyp, nicht an jeder Funktion.
 missing_errors_doc = "allow"
+# Seit Clippy 1.100: `assert!(x.is_empty())` liest sich in Tests besser als
+# `assert_eq!(x, [] as [T; 0])`.
+assert_is_empty = "allow"
 
 [profile.release]
 lto = "fat"

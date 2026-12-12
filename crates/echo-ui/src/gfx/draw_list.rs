@@ -403,8 +403,8 @@ mod tests {
         };
         assert_eq!(s.path_elements(a, b), p.elements());
         assert!((s.stroke_style(stroke).width - 1.0).abs() < f64::EPSILON);
-        assert!(s.path_elements(5, 99).is_empty());
-        assert!(s.glyphs(3..9).is_empty());
+        assert_eq!(s.path_elements(5, 99), []);
+        assert_eq!(s.glyphs(3..9), []);
         let mut out = BezPath::new();
         for shape in [
             Shape::Rect(Rect::new(0.0, 0.0, 1.0, 1.0)),
@@ -414,7 +414,7 @@ mod tests {
             Shape::Path(a, b),
         ] {
             shape_path(&s, &shape, &mut out);
-            assert!(!out.elements().is_empty());
+            assert_ne!(out.elements(), []);
         }
     }
 

@@ -1414,11 +1414,11 @@ impl Ac3Decoder {
 
         let (left, right) = self.coefficients.split_at_mut(1);
         let (left, right) = (&mut left[0], &mut right[0]);
-        for band in 0..self.rematrix_bands {
-            if !self.rematrix[band] {
-                continue;
-            }
-
+        for (band, _) in self.rematrix[..self.rematrix_bands]
+            .iter()
+            .enumerate()
+            .filter(|(_, on)| **on)
+        {
             let end = tables::REMATRIX_BANDS[band + 1].min(limit);
             for bin in tables::REMATRIX_BANDS[band]..end {
                 let l = left[bin];

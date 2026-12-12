@@ -81,7 +81,7 @@ mod tests {
             DeviceError::Timeout,
             DeviceError::Thread("x".into()),
         ] {
-            assert!(!error.to_string().is_empty());
+            assert_ne!(error.to_string(), "");
         }
     }
 }

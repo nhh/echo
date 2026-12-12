@@ -48,7 +48,7 @@ async fn viewers_see_live_what_participants_draw() {
     else {
         panic!()
     };
-    assert!(participants.is_empty());
+    assert_eq!(participants, [] as [u16; 0]);
     assert!(matches!(
         bob.request(Message::OpenBoard {
             board_id: board.clone()

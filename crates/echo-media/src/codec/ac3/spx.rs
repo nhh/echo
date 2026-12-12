@@ -90,8 +90,8 @@ impl SpectralExtension {
             return Ok(());
         }
 
-        for ch in 0..channels {
-            self.in_channel[ch] = coding_mode == 1 || bits.read_flag();
+        for in_channel in &mut self.in_channel[..channels] {
+            *in_channel = coding_mode == 1 || bits.read_flag();
         }
 
         self.copy_start = SPX_FIRST_BIN + (SUBBAND_BINS * bits.read_index(2));

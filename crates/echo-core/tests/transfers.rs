@@ -255,7 +255,7 @@ async fn chat_images_reach_the_others_and_load_on_demand() {
         .download_image(&ChatArchive::server(), "abcd", &bob.dir.path().join("y"))
         .await
         .unwrap_err();
-    assert!(!error.to_string().is_empty());
+    assert_ne!(error.to_string(), "");
 
     alice.session.disconnect().await;
     bob.session.disconnect().await;

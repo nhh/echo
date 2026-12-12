@@ -491,7 +491,7 @@ mod tests {
         // Semibold hat ebenfalls kein CJK: alles bleibt in einem Abschnitt.
         let run = t.shape(FontId::REGULAR, "a 漢 b");
         assert_eq!(run.segments().len(), 1);
-        assert!(!t.fonts().fallbacks().is_empty());
+        assert_ne!(t.fonts().fallbacks(), []);
     }
 
     #[test]

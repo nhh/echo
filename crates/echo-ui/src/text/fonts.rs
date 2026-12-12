@@ -215,7 +215,7 @@ impl FontCollection {
     /// Metriken in em.
     #[must_use]
     pub fn metrics(&self, id: FontId) -> FontMetrics {
-        self.face(id).map(|f| f.metrics).unwrap_or_default()
+        self.face(id).map_or_default(|f| f.metrics)
     }
 
     /// Kann die Schrift das Zeichen darstellen?
@@ -270,8 +270,7 @@ fn family_name(font: &FontRef<'_>) -> String {
     [StringId::TYPOGRAPHIC_FAMILY_NAME, StringId::FAMILY_NAME]
         .into_iter()
         .find_map(|id| font.localized_strings(id).english_or_first())
-        .map(|s| s.chars().collect())
-        .unwrap_or_default()
+        .map_or_default(|s| s.chars().collect())
 }
 
 #[cfg(test)]

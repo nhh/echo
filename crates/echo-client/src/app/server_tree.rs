@@ -524,8 +524,7 @@ fn client_row(
             .away_message
             .as_deref()
             .filter(|m| !m.is_empty())
-            .map(|m| format!("  {m}"))
-            .unwrap_or_default()
+            .map_or_default(|m| format!("  {m}"))
     };
     let end = x + ui.text_width(&name, style);
     if !suffix.is_empty() && end < right {

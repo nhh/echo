@@ -149,7 +149,7 @@ mod tests {
     fn an_empty_packet_is_the_end_marker() {
         let (mut writer, mut reader) = inbox(1);
         assert!(writer.post(&[], 9, 0));
-        assert!(reader.take().unwrap().packet.as_slice().is_empty());
+        assert_eq!(reader.take().unwrap().packet.as_slice(), []);
         assert!(format!("{:?}", Packet::EMPTY).contains("len"));
     }
 }

@@ -262,8 +262,7 @@ impl ServerState {
         let channel_name = inner
             .channels
             .get(channel)
-            .map(|c| c.name.clone())
-            .unwrap_or_default();
+            .map_or_default(|c| c.name.clone());
         inner.db.log_event(
             "join",
             &format!("{name} ({}) -> {channel_name}", admission.fingerprint),

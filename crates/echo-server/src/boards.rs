@@ -71,15 +71,13 @@ impl BoardRegistry {
     pub(crate) fn viewers(&self, id: &str) -> Vec<u16> {
         self.boards
             .get(id)
-            .map(|b| b.viewers.iter().copied().collect())
-            .unwrap_or_default()
+            .map_or_default(|b| b.viewers.iter().copied().collect())
     }
 
     pub(crate) fn participants(&self, id: &str) -> Vec<u16> {
         self.boards
             .get(id)
-            .map(|b| b.participants.iter().copied().collect())
-            .unwrap_or_default()
+            .map_or_default(|b| b.participants.iter().copied().collect())
     }
 
     /// Hoert auf, eine Tafel anzusehen; `true`, wenn er mitgemacht hatte.

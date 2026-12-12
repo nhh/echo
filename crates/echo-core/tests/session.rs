@@ -201,7 +201,7 @@ async fn chat_reaches_everyone_with_numbers_and_names() {
     assert_eq!(poke, ("Alice".into(), "Hey".into()));
 
     let error = alice.session.join_channel(9999, None).await.unwrap_err();
-    assert!(!error.is_empty());
+    assert_ne!(error, "");
     event(&alice.session, |k| match k {
         EventKind::Error(text) if text.starts_with("Kanal wechseln: ") => Some(()),
         _ => None,
@@ -315,7 +315,7 @@ async fn voice_goes_to_the_others_in_the_channel() {
         .await
         .unwrap()
         .unwrap();
-    assert!(end.opus.is_empty());
+    assert_eq!(end.opus, [] as [u8; 0]);
     assert_eq!(end.sequence, first.sequence.wrapping_add(1));
 
     // Ohne Verbindung geht nichts raus, und nichts bricht.
@@ -429,7 +429,10 @@ async fn state_roles_and_moderation_reach_everyone() {
         .await
         .unwrap();
     until(&bob.session, |s| s.own_role == Some(Role::Admin)).await;
-    assert!(bob.session.approvals().await.unwrap().is_empty());
+    assert_eq!(
+        bob.session.approvals().await.unwrap(),
+        [] as [echo_protocol::ApprovalDto; 0]
+    );
     alice
         .session
         .set_role(&fingerprint, Role::Member)
@@ -553,14 +556,14 @@ async fn the_file_area_lists_and_changes() {
         "Fotos"
     );
     alice.session.delete_file(&folder).await.unwrap();
-    assert!(
+    assert_eq!(
         alice
             .session
             .list_files(channel, "Archiv")
             .await
             .unwrap()
-            .entries
-            .is_empty()
+            .entries,
+        [] as [echo_protocol::FileEntryDto; 0]
     );
     assert!(alice.session.list_files(9999, "").await.is_err());
     assert!(alice.session.delete_file("gibtsnicht").await.is_err());
@@ -657,7 +660,7 @@ async fn commands_without_a_connection_fail_quietly() {
     assert!(alice.session.list_files(1, "").await.is_err());
     alice.session.board_pointer("b", 0.0, 0.0, false);
     alice.session.load_older(ChatArchive::server(), 10).await;
-    assert!(alice.session.history().is_empty());
+    assert_eq!(alice.session.history(), [] as [echo_core::ChatLine; 0]);
     assert!(format!("{:?}", alice.session).contains("Disconnected"));
 }
 

@@ -129,8 +129,7 @@ impl GraphicsCaptureApiHandler for Handler {
     ) -> Result<(), Self::Error> {
         let timestamp = frame
             .timestamp()
-            .map(|t| ticks_to_duration(t.Duration))
-            .unwrap_or_default();
+            .map_or_default(|t| ticks_to_duration(t.Duration));
         if !self.pacer.accept(timestamp) {
             return Ok(());
         }

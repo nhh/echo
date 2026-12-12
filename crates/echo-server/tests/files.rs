@@ -334,7 +334,10 @@ async fn files_moved_to_another_channel_follow_with_their_content() {
         })
         .await
         .unwrap();
-    assert!(entries_of(&alice.request(list(1, "")).await).is_empty());
+    assert_eq!(
+        entries_of(&alice.request(list(1, "")).await),
+        [] as [(std::string::String, bool, u64); 0]
+    );
 
     // Gleich danach oder nach dem Umzug: der Inhalt kommt immer.
     for _ in 0..20 {
@@ -502,5 +505,5 @@ async fn chat_images_arrive_as_messages_and_download_from_the_archive() {
     else {
         panic!()
     };
-    assert!(messages.is_empty());
+    assert_eq!(messages, [] as [echo_protocol::ChatMessageDto; 0]);
 }

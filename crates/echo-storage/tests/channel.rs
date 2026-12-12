@@ -40,7 +40,10 @@ fn chat_numbers_have_no_gaps_and_page_both_ways() {
     assert_eq!(texts(&archive.after(2, 2).unwrap()), ["n3", "n4"]);
     assert_eq!(texts(&archive.before(5, 2).unwrap()), ["n3", "n4"]);
     assert_eq!(texts(&archive.before(2, 10).unwrap()), ["n1"]);
-    assert!(archive.after(5, 10).unwrap().is_empty());
+    assert_eq!(
+        archive.after(5, 10).unwrap(),
+        [] as [echo_storage::ArchivedMessage; 0]
+    );
 }
 
 #[test]
@@ -147,7 +150,10 @@ fn files_keep_entry_and_content_apart() {
     assert_eq!(archive.file_length("f2").unwrap(), Some(11));
 
     archive.remove_file("f1").unwrap();
-    assert!(archive.files().unwrap().is_empty());
+    assert_eq!(
+        archive.files().unwrap(),
+        [] as [echo_storage::ArchivedFile; 0]
+    );
     assert!(archive.delete_file_content("f1").unwrap());
     assert_eq!(archive.file_length("f1").unwrap(), None);
     assert!(archive.open_file("f1").unwrap().is_none());
@@ -185,8 +191,14 @@ fn boards_store_shapes_and_delete_with_them() {
     );
 
     archive.delete_board("b1").unwrap();
-    assert!(archive.boards().unwrap().is_empty());
-    assert!(archive.board_shapes("b1").unwrap().is_empty());
+    assert_eq!(
+        archive.boards().unwrap(),
+        [] as [echo_storage::ArchivedBoard; 0]
+    );
+    assert_eq!(
+        archive.board_shapes("b1").unwrap(),
+        [] as [echo_storage::ArchivedShape; 0]
+    );
 }
 
 #[test]

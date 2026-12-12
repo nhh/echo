@@ -423,7 +423,7 @@ mod tests {
             !feed(&mut capture, &mut host, 0.0, 3),
             "Stille sendet nicht"
         );
-        assert!(host.sent.is_empty());
+        assert_eq!(host.sent, [] as [std::vec::Vec<u8>; 0]);
 
         assert!(feed(&mut capture, &mut host, 0.3, 2));
         assert!(controls.transmitting());
@@ -444,12 +444,12 @@ mod tests {
         capture.controls().set_mic_muted(true);
         assert!(capture.controls().mic_muted());
         feed(&mut capture, &mut host, 0.3, 5);
-        assert!(host.sent.is_empty());
+        assert_eq!(host.sent, [] as [std::vec::Vec<u8>; 0]);
 
         capture.controls().set_mic_muted(false);
         host.connected = false;
         feed(&mut capture, &mut host, 0.3, 5);
-        assert!(host.sent.is_empty());
+        assert_eq!(host.sent, [] as [std::vec::Vec<u8>; 0]);
 
         host.connected = true;
         feed(&mut capture, &mut host, 0.3, 1);
@@ -464,7 +464,7 @@ mod tests {
         });
         let mut host = Recorder::new();
         feed(&mut capture, &mut host, 0.3, 3);
-        assert!(host.sent.is_empty());
+        assert_eq!(host.sent, [] as [std::vec::Vec<u8>; 0]);
 
         host.key = true;
         feed(&mut capture, &mut host, 0.0, 2);

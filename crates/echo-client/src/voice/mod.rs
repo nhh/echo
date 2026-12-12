@@ -124,7 +124,10 @@ mod tests {
         assert!(!v.transmitting() && !v.talking(1) && !v.anyone_talking());
         assert!(v.input_level().abs() < f32::EPSILON);
         assert_eq!(v.poll(), None);
-        assert!(v.devices(Direction::Capture).is_empty());
+        assert_eq!(
+            v.devices(Direction::Capture),
+            [] as [echo_devices::audio::AudioDevice; 0]
+        );
     }
 
     #[test]
