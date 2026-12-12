@@ -6,6 +6,7 @@
 pub mod codec;
 pub mod dsp;
 mod speaker;
+pub mod video;
 pub mod voice;
 
 pub use speaker::Speaker;
