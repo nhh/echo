@@ -16,10 +16,11 @@ use echo_storage::{ClientDatabase, Favorite};
 use time::UtcOffset;
 
 use crate::chat::{ChatModel, ConversationKind};
+use crate::dock::{BarInfo, Edge, MuteLevel, Person};
 use crate::link::{Action, ChatTarget, Link};
 use crate::screen::{DecodedPicture, NoScreen, Screen, ScreenChoice};
 use crate::settings::Settings;
-use crate::tree::avatar_key;
+use crate::tree::{avatar_key, occupancy};
 use crate::voice::{AudioDevice, ChannelCues, Cue, Direction, Voice};
 
 /// Wie lange Meldungen stehen (wie im C#-Client).
@@ -765,6 +766,78 @@ impl Client {
                 away: self.away,
                 message: String::new(),
             });
+        }
+    }
+
+    /// Die Stufe des Stummschalters der Leiste.
+    #[must_use]
+    pub fn mute_level(&self) -> MuteLevel {
+        MuteLevel::of(
+            self.settings.mic_muted,
+            self.settings.speaker_muted,
+            self.away,
+        )
+    }
+
+    /// Der Stummschalter der Leiste: eine Stufe weiter. Abwesend geht nur
+    /// verbunden; ohne Verbindung springt er von Mikro und Ton auf aus.
+    pub fn cycle_mute(&mut self) {
+        let mut next = self.mute_level().next();
+        if next == MuteLevel::All && !self.connected() {
+            next = MuteLevel::None;
+        }
+        let (mic, speaker, away) = next.flags();
+        if mic != self.settings.mic_muted {
+            self.toggle_mic();
+        }
+        if speaker != self.settings.speaker_muted {
+            self.toggle_speaker();
+        }
+        if away != self.away {
+            self.toggle_away();
+        }
+    }
+
+    /// Was die Leiste am Bildschirmrand zeigt: der eigene Kanal und wer
+    /// darin ist.
+    #[must_use]
+    pub fn bar_info(&self, snapshot: &ServerSnapshot) -> BarInfo {
+        let mute = self.mute_level();
+        let Some(channel) = snapshot
+            .me()
+            .and_then(|me| snapshot.channel(me.channel))
+            .filter(|_| self.connected())
+        else {
+            return BarInfo::offline(mute);
+        };
+        // Dieselbe Reihenfolge wie im Baum.
+        let people: Vec<Person> = echo_core::clients_in(&snapshot.clients, channel.id)
+            .into_iter()
+            .map(|c| Person {
+                key: avatar_key(c).to_owned(),
+                name: c.name.clone(),
+                talking: self.talking(c.id, snapshot),
+                muted: c.input_muted,
+            })
+            .collect();
+        BarInfo {
+            channel: channel.name.clone(),
+            occupancy: occupancy(channel, people.len()),
+            people,
+            mute,
+        }
+    }
+
+    /// Andocken an, aus oder woanders hin; gespeichert sofort.
+    pub fn set_dock(&mut self, docked: bool, display: Option<String>, edge: Edge) {
+        if self.settings.docked != docked
+            || self.settings.dock_display != display
+            || self.settings.dock_edge != edge
+        {
+            self.settings.docked = docked;
+            self.settings.dock_display = display;
+            self.settings.dock_edge = edge;
+            self.save_settings();
         }
     }
 

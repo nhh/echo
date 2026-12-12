@@ -7,6 +7,7 @@
 pub mod chat;
 pub mod client;
 pub mod demo;
+pub mod dock;
 pub mod link;
 pub mod paths;
 pub mod screen;

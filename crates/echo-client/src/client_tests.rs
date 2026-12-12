@@ -682,3 +682,50 @@ fn screen_errors_become_notices() {
         "{notices:?}"
     );
 }
+
+#[test]
+fn the_edge_bar_shows_the_own_channel_and_cycles_mute() {
+    let mut h = Harness::new(true, Store::memory());
+    let info = h.client.bar_info(&demo::snapshot());
+    assert_eq!(info.channel, "Eiskronenzitadelle 25");
+    assert_eq!(info.occupancy, "4/25");
+    let names: Vec<_> = info.people.iter().map(|p| p.name.as_str()).collect();
+    assert_eq!(names, ["Arthas", "Jaina", "Sylvanas", "Thrall"]);
+    assert!(info.people.iter().any(|p| p.muted));
+    assert_eq!(info.mute, crate::dock::MuteLevel::None);
+    for _ in 0..3 {
+        h.client.cycle_mute();
+    }
+    assert_eq!(h.client.mute_level(), crate::dock::MuteLevel::All);
+    h.client.cycle_mute();
+    assert_eq!(h.client.mute_level(), crate::dock::MuteLevel::None);
+    assert!(
+        h.actions()
+            .iter()
+            .any(|a| matches!(a, Action::SetAway { away: true, .. }))
+    );
+}
+
+#[test]
+fn offline_the_edge_bar_is_empty_and_skips_away() {
+    let mut h = Harness::new(false, Store::memory());
+    let info = h.client.bar_info(&demo::snapshot());
+    assert!(info.people.is_empty());
+    h.client.cycle_mute();
+    h.client.cycle_mute();
+    h.client.cycle_mute();
+    assert_eq!(h.client.mute_level(), crate::dock::MuteLevel::None);
+}
+
+#[test]
+fn docking_is_saved() {
+    let (_dir, db) = database();
+    let mut h = Harness::new(false, Store::new(Arc::clone(&db)));
+    h.client
+        .set_dock(true, Some("D2".into()), crate::dock::Edge::Left);
+    h.client
+        .set_dock(true, Some("D2".into()), crate::dock::Edge::Left);
+    let saved = crate::settings::Settings::load(&db).unwrap();
+    assert!(saved.docked);
+    assert_eq!(saved.dock_edge, crate::dock::Edge::Left);
+}

@@ -7,6 +7,8 @@ use echo_media::dsp::{DEFAULT_ACTIVATION_DB, TransmitMode};
 use echo_storage::{ClientDatabase, StorageError};
 use serde::{Deserialize, Serialize};
 
+use crate::dock::Edge;
+
 /// Hell, dunkel oder wie Windows.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Appearance {
@@ -66,6 +68,8 @@ pub const DEFAULT_PUSH_TO_TALK_KEY: u16 = 0x14;
 /// Anteil der Seitenleiste an der Fensterbreite.
 pub const DEFAULT_TREE_SHARE: f64 = 0.24;
 
+// Schalter einer Einstellungsdatei, kein Zustandsautomat.
+#[allow(clippy::struct_excessive_bools)]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Settings {
@@ -86,6 +90,11 @@ pub struct Settings {
     /// RNNoise vor dem Senden (echo-124).
     pub noise_suppression: bool,
     pub sounds: Sounds,
+    /// Die Leiste am Bildschirmrand (echo-267).
+    pub docked: bool,
+    /// Geraetename des Bildschirms (`\\.\DISPLAY2`), `None` fuer den Hauptbildschirm.
+    pub dock_display: Option<String>,
+    pub dock_edge: Edge,
 }
 
 /// Welche kurzen Toene spielen.
@@ -125,6 +134,9 @@ impl Default for Settings {
             output_volume: 1.0,
             noise_suppression: true,
             sounds: Sounds::default(),
+            docked: false,
+            dock_display: None,
+            dock_edge: Edge::Right,
         }
     }
 }
@@ -167,6 +179,9 @@ mod tests {
             nickname: "Thrall".into(),
             mic_muted: true,
             appearance: Appearance::Dark,
+            docked: true,
+            dock_display: Some(r"\\.\DISPLAY2".into()),
+            dock_edge: Edge::Left,
             ..Settings::default()
         };
         settings.save(&db).unwrap();
@@ -174,6 +189,7 @@ mod tests {
         let json = db.settings_json().unwrap().unwrap();
         assert!(json.contains("\"micMuted\":true"), "{json}");
         assert!(json.contains("\"appearance\":\"Dark\""), "{json}");
+        assert!(json.contains("\"dockEdge\":\"Left\""), "{json}");
     }
 
     #[test]
