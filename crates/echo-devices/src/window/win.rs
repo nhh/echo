@@ -5,7 +5,9 @@ use std::cell::RefCell;
 use std::collections::VecDeque;
 
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
+use windows::Win32::Graphics::Gdi::{MONITOR_DEFAULTTONEAREST, MonitorFromRect};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
 use windows::Win32::UI::Shell::{
     DefSubclassProc, NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NOTIFYICONDATAW,
     SetWindowSubclass, Shell_NotifyIconW,
@@ -15,11 +17,11 @@ use windows::Win32::UI::WindowsAndMessaging::{
     GWL_EXSTYLE, GWL_STYLE, GetCursorPos, GetWindowLongPtrW, GetWindowRect, HWND_NOTOPMOST,
     HWND_TOPMOST, IDI_APPLICATION, IsIconic, LoadIconW, MA_NOACTIVATE, MF_SEPARATOR, MF_STRING,
     RegisterClassW, SW_HIDE, SW_RESTORE, SW_SHOWNOACTIVATE, SWP_FRAMECHANGED, SWP_NOACTIVATE,
-    SWP_SHOWWINDOW, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, ShowWindow,
-    TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu, WINDOW_EX_STYLE, WM_APP, WM_LBUTTONUP,
-    WM_MOUSEACTIVATE, WM_RBUTTONUP, WNDCLASSW, WS_CAPTION, WS_EX_APPWINDOW, WS_EX_LAYERED,
-    WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP, WS_THICKFRAME,
-    WS_VISIBLE,
+    SWP_NOZORDER, SWP_SHOWWINDOW, SendMessageW, SetForegroundWindow, SetWindowLongPtrW,
+    SetWindowPos, ShowWindow, TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu, WINDOW_EX_STYLE,
+    WM_APP, WM_DPICHANGED, WM_LBUTTONUP, WM_MOUSEACTIVATE, WM_RBUTTONUP, WNDCLASSW, WS_CAPTION,
+    WS_EX_APPWINDOW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
+    WS_EX_TRANSPARENT, WS_POPUP, WS_THICKFRAME, WS_VISIBLE,
 };
 use windows::core::{PCWSTR, w};
 
@@ -181,6 +183,7 @@ pub fn make_panel(window: NativeWindow, bounds: Rect) -> Result<SavedFrame, Devi
         bounds,
         SWP_FRAMECHANGED | SWP_SHOWWINDOW,
     )?;
+    announce_dpi(h, bounds);
     bring_to_front(window);
     Ok(saved)
 }
@@ -194,7 +197,48 @@ pub fn restore_frame(window: NativeWindow, saved: &SavedFrame) -> Result<(), Dev
         SetWindowLongPtrW(h, GWL_STYLE, saved.style);
         SetWindowLongPtrW(h, GWL_EXSTYLE, saved.ex_style);
     }
-    position(h, Some(HWND_NOTOPMOST), saved.bounds, SWP_FRAMECHANGED)
+    position(h, Some(HWND_NOTOPMOST), saved.bounds, SWP_FRAMECHANGED)?;
+    announce_dpi(h, saved.bounds);
+    Ok(())
+}
+
+/// Sagt dem Fenster die Skalierung des Bildschirms, auf dem es jetzt
+/// liegt. Windows meldet einen Wechsel nur sichtbaren Fenstern; das
+/// Hauptfenster wird aber versteckt verschoben, und GPUI zeichnete danach
+/// mit der alten Skalierung (400 px Panel, 320 px Inhalt).
+#[allow(unsafe_code)]
+fn announce_dpi(h: HWND, bounds: Rect) {
+    // Ein Pixel schmaler: GPUI rechnet die neue Skalierung erst beim
+    // naechsten WM_SIZE ein, und das kommt nur bei anderer Groesse. Die
+    // echte Groesse stellt `position` danach her.
+    let rect = RECT {
+        left: bounds.left,
+        top: bounds.top,
+        right: bounds.right - 1,
+        bottom: bounds.bottom,
+    };
+    // SAFETY: `rect` lebt ueber den synchronen `SendMessageW`, in dem GPUI
+    // ihn liest; `h` ist ein Fenster dieses Threads; `dpi` und `unused`
+    // leben ueber den Aufruf.
+    // Der Bildschirm am Ziel, nicht der des Fensters: versteckt meldet
+    // `GetDpiForWindow` noch den alten.
+    unsafe {
+        let monitor = MonitorFromRect(&raw const rect, MONITOR_DEFAULTTONEAREST);
+        let (mut dpi, mut unused) = (0u32, 0u32);
+        if GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &raw mut dpi, &raw mut unused).is_err()
+            || dpi == 0
+        {
+            return;
+        }
+        let both = (dpi & 0xFFFF) | ((dpi & 0xFFFF) << 16);
+        SendMessageW(
+            h,
+            WM_DPICHANGED,
+            Some(WPARAM(both as usize)),
+            Some(LPARAM((&raw const rect) as isize)),
+        );
+    }
+    let _ = position(h, None, bounds, SWP_NOZORDER);
 }
 
 /// Zeigen ohne Fokus oder verstecken (auch aus der Taskleiste).

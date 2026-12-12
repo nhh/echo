@@ -157,11 +157,14 @@ impl ClientView {
                 }
             }
             Main::Hidden => {
-                restore(main, &mut d.panel);
+                // Erst verstecken, dann zurueckstellen: sonst steht das
+                // Fenster kurz auf dem alten Bildschirm, und wechselt dabei
+                // die Skalierung, bleibt dort ein leerer Rahmen stehen.
                 if !d.hidden {
                     show(main, false);
                     d.hidden = true;
                 }
+                restore(main, &mut d.panel);
             }
         }
     }
