@@ -27,13 +27,13 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use gpui_kit::assets::IconName;
+use gpui_kit::component::Icon;
+use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::notification::{Notification, NotificationType};
-use gpui_kit::component::tab::{Tab, TabBar};
 use gpui_kit::component::{
     ActiveTheme as _, Theme, ThemeMode, WindowExt as _, h_flex, h_resizable, resizable_panel,
     v_flex,
 };
-use gpui_kit::component::{Icon, Sizable as _};
 use gpui_kit::{
     AppContext as _, AsyncWindowContext, Context, Entity, InteractiveElement as _, IntoElement,
     ParentElement as _, Render, Styled as _, Subscription, WeakEntity, Window, WindowAppearance,
@@ -96,6 +96,14 @@ enum Feature {
     Chat,
     Files,
 }
+
+/// Die Apps in der Leiste, von oben nach unten.
+const APPS: [(Feature, IconName, &str); 2] = [
+    (Feature::Chat, IconName::MessageSquare, "Chat"),
+    (Feature::Files, IconName::Folder, "Dateien"),
+];
+/// Breite der senkrechten App-Leiste (Hoehe der waagerechten).
+const APP_BAR_W: f32 = 48.0;
 
 /// Das Fenster des Clients.
 pub struct ClientView {
@@ -351,40 +359,32 @@ impl ClientView {
         cx.notify();
     }
 
-    /// "Chat" und "Dateien" unter dem Kanalkopf.
-    fn feature_tabs(&self, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
-        let index = match self.feature {
-            Feature::Chat => 0,
-            Feature::Files => 1,
+    /// Die Apps als Leiste: senkrecht zwischen Kanalbaum und Inhalt (wie
+    /// die Serverliste bei Discord), im schmalen Fenster als Zeile oben.
+    fn app_bar(&self, narrow: bool, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+        let bar = if narrow {
+            h_flex().w_full().h(px(APP_BAR_W)).px_2().border_b_1()
+        } else {
+            v_flex().h_full().w(px(APP_BAR_W)).py_2().border_r_1()
         };
-        div()
-            .px_6()
-            .pt_2()
-            .child(
-                TabBar::new("features")
-                    .segmented()
-                    .small()
-                    .selected_index(index)
-                    .on_click(cx.listener(|this, index: &usize, _, cx| {
-                        let feature = if *index == 1 {
-                            Feature::Files
-                        } else {
-                            Feature::Chat
-                        };
-                        this.show_feature(feature, cx);
-                    }))
-                    .child(
-                        Tab::new()
-                            .label("Chat")
-                            .prefix(Icon::new(IconName::MessageSquare).xsmall()),
-                    )
-                    .child(
-                        Tab::new()
-                            .label("Dateien")
-                            .prefix(Icon::new(IconName::Folder).xsmall()),
-                    ),
-            )
-            .into_any_element()
+        let mut bar = bar
+            .flex_none()
+            .items_center()
+            .gap_1()
+            .border_color(cx.theme().border)
+            .bg(cx.theme().sidebar);
+        for (feature, icon, label) in APPS {
+            let selected = self.feature == feature;
+            bar = bar.child(
+                Button::new(label)
+                    .icon(Icon::new(icon))
+                    .when(selected, ButtonVariants::primary)
+                    .when(!selected, ButtonVariants::ghost)
+                    .tooltip(label)
+                    .on_click(cx.listener(move |this, _, _, cx| this.show_feature(feature, cx))),
+            );
+        }
+        bar.into_any_element()
     }
 
     /// Nach einer Aenderung, die Meldungen oder das Aussehen betrifft.
@@ -445,9 +445,11 @@ impl ClientView {
             for path in self.client.take_opened() {
                 cx.open_with_system(&path);
             }
-            let tabs = self.feature_tabs(cx);
-            v_flex()
-                .size_full()
+            let apps = self.app_bar(narrow, cx);
+            let content = v_flex()
+                .flex_1()
+                .min_w_0()
+                .min_h_0()
                 .child(welcome::channel_header(&snapshot, buttons, cx))
                 .when_some(stage, |col, stage| {
                     col.child(
@@ -458,9 +460,21 @@ impl ClientView {
                             .child(stage),
                     )
                 })
-                .child(tabs)
-                .child(body)
-                .into_any_element()
+                .child(body);
+            if narrow {
+                v_flex()
+                    .size_full()
+                    .child(apps)
+                    .child(content)
+                    .into_any_element()
+            } else {
+                h_flex()
+                    .size_full()
+                    .child(apps)
+                    .items_start()
+                    .child(content.h_full())
+                    .into_any_element()
+            }
         } else {
             welcome::render(self.client.favorites(), cx).into_any_element()
         };
