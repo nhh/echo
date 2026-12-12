@@ -6,12 +6,16 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use echo_core::ConnectOptions;
-use gpui_kit::{App, AppContext as _, AsyncApp, Bounds, WindowBounds, WindowOptions, px, size};
+use gpui_kit::component::{Theme, ThemeMode};
+use gpui_kit::{
+    App, AppContext as _, AsyncApp, Bounds, WindowBackgroundAppearance, WindowBounds,
+    WindowOptions, px, size,
+};
 
 use crate::client::{Client, HostKeyPrompt, Prompt};
 use crate::demo::{DEMO_SCREEN, DemoLink, DemoScreen, DemoVoice};
 use crate::settings::Appearance;
-use crate::ui::{ClientView, Scene};
+use crate::ui::{ClientView, EdgeBar, Scene};
 use crate::voice::{Silent, Voice};
 
 /// Standardgroesse wie im C#-Client.
@@ -39,10 +43,12 @@ pub enum View {
     Screen,
     /// Das schmale Fenster (wie das Panel am Rand) mit dem Chat-Reiter.
     NarrowChat,
+    /// Die Leiste am rechten Bildschirmrand, Thrall und Jaina sprechen.
+    EdgeBar,
 }
 
 impl View {
-    pub const ALL: [View; 7] = [
+    pub const ALL: [View; 8] = [
         View::Chat,
         View::Disconnected,
         View::Connect,
@@ -50,6 +56,7 @@ impl View {
         View::Settings,
         View::Screen,
         View::NarrowChat,
+        View::EdgeBar,
     ];
 
     #[must_use]
@@ -62,6 +69,7 @@ impl View {
             View::Settings => "einstellungen",
             View::Screen => "bildschirm",
             View::NarrowChat => "schmal",
+            View::EdgeBar => "leiste",
         }
     }
 
@@ -73,13 +81,15 @@ impl View {
     fn connected(self) -> bool {
         matches!(
             self,
-            View::Chat | View::Settings | View::Screen | View::NarrowChat
+            View::Chat | View::Settings | View::Screen | View::NarrowChat | View::EdgeBar
         )
     }
 
     fn scene(self) -> Scene {
         match self {
-            View::Chat | View::Disconnected | View::HostKey | View::Screen => Scene::Live,
+            View::Chat | View::Disconnected | View::HostKey | View::Screen | View::EdgeBar => {
+                Scene::Live
+            }
             View::Connect => Scene::Connect,
             View::Settings => Scene::Settings,
             View::NarrowChat => Scene::NarrowChat,
@@ -170,6 +180,9 @@ pub fn run(shot: Shot) -> Result<(), ShotError> {
 async fn capture(shot: &Shot, cx: &mut AsyncApp) -> Result<(), ShotError> {
     let view = shot.view;
     let client = view.client(shot.dark);
+    if view == View::EdgeBar {
+        return capture_bar(shot, &client, cx).await;
+    }
     let (width, height) = if view == View::NarrowChat {
         NARROW_SIZE
     } else {
@@ -200,6 +213,44 @@ async fn capture(shot: &Shot, cx: &mut AsyncApp) -> Result<(), ShotError> {
     cx.background_executor().timer(SETTLE).await;
     let image = cx
         .update_window(handle, |_, window, cx| {
+            window.refresh();
+            window.draw(cx).clear(cx);
+            window.render_to_image()
+        })
+        .map_err(window_error)?
+        .map_err(window_error)?;
+    write_png(&shot.path, image.width(), image.height(), image.as_raw())
+}
+
+/// Die Leiste in ihrer echten Groesse; der Platz der Namen bleibt
+/// durchsichtig.
+async fn capture_bar(shot: &Shot, client: &Client, cx: &mut AsyncApp) -> Result<(), ShotError> {
+    let info = client.bar_info(&client.snapshot());
+    let dark = shot.dark;
+    let height = crate::dock::bar_height(info.people.len());
+    let opened = cx.update(|cx| {
+        let mode = if dark {
+            ThemeMode::Dark
+        } else {
+            ThemeMode::Light
+        };
+        Theme::change(mode, None, cx);
+        let bounds = Bounds::centered(None, size(px(crate::dock::BAR_W), px(height)), cx);
+        let options = WindowOptions {
+            window_bounds: Some(WindowBounds::Windowed(bounds)),
+            focus: false,
+            titlebar: None,
+            window_background: WindowBackgroundAppearance::Transparent,
+            ..WindowOptions::default()
+        };
+        cx.open_window(options, move |_, cx| {
+            cx.new(|_| EdgeBar::preview(info, crate::dock::Edge::Right))
+        })
+    });
+    let handle = opened.await.map_err(window_error)?;
+    cx.background_executor().timer(SETTLE).await;
+    let image = cx
+        .update_window(handle.into(), |_, window, cx| {
             window.refresh();
             window.draw(cx).clear(cx);
             window.render_to_image()

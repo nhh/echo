@@ -21,6 +21,7 @@ use gpui_kit::{
 
 use super::ClientView;
 use crate::client::{Me, Presence, ServerInfo};
+use crate::dock::Edge;
 
 const HEADER_H: f32 = 64.0;
 const METER_H: f32 = 4.0;
@@ -53,7 +54,7 @@ pub(super) fn render(
         .when(narrow_tabs.is_none(), |col| {
             col.border_r_1().border_color(cx.theme().sidebar_border)
         })
-        .child(header(&info, cx))
+        .child(header(&info, panel_state(view), cx))
         .children(narrow_tabs)
         .child(div().flex_1().min_h_0().child(middle))
         .child(self_bar(&me, view.client.sharing(), cx))
@@ -85,7 +86,70 @@ fn tabs(active: NarrowTab, cx: &mut Context<ClientView>) -> impl IntoElement {
         .child(Tab::new().label("Chat"))
 }
 
-fn header(info: &ServerInfo, cx: &mut Context<ClientView>) -> impl IntoElement {
+/// Was der Kopf vom Andocken wissen muss.
+#[derive(Debug, Clone, Copy)]
+struct PanelState {
+    /// Andocken geht auf diesem System.
+    available: bool,
+    /// Das Panel ist aufgeklappt; dann stehen Anheften, Einklappen und
+    /// Loesen im Kopf.
+    open: bool,
+    pinned: bool,
+    edge: Edge,
+}
+
+fn panel_state(view: &ClientView) -> PanelState {
+    PanelState {
+        available: view.docking.available(),
+        open: view.docking.state.open(),
+        pinned: view.docking.state.pinned(),
+        edge: view.client.settings().dock_edge,
+    }
+}
+
+/// Anheften, Einklappen und Loesen, solange das Panel offen ist.
+fn panel_buttons(panel: PanelState, cx: &mut Context<ClientView>) -> impl IntoElement {
+    let fold = match panel.edge {
+        Edge::Right => IconName::PanelRightClose,
+        Edge::Left => IconName::PanelLeftClose,
+    };
+    h_flex()
+        .child(
+            Button::new("panel-pin")
+                .ghost()
+                .small()
+                .icon(if panel.pinned {
+                    IconName::PinOff
+                } else {
+                    IconName::Pin
+                })
+                .selected(panel.pinned)
+                .tooltip(if panel.pinned {
+                    "Nicht mehr anheften"
+                } else {
+                    "Anheften: bleibt offen"
+                })
+                .on_click(cx.listener(|this, _, _, cx| this.toggle_pin(cx))),
+        )
+        .child(
+            Button::new("panel-fold")
+                .ghost()
+                .small()
+                .icon(fold)
+                .tooltip("Einklappen")
+                .on_click(cx.listener(|this, _, _, cx| this.toggle_panel(cx))),
+        )
+        .child(
+            Button::new("panel-undock")
+                .ghost()
+                .small()
+                .icon(IconName::Unplug)
+                .tooltip("Leiste lösen")
+                .on_click(cx.listener(|this, _, _, cx| this.undock(cx))),
+        )
+}
+
+fn header(info: &ServerInfo, panel: PanelState, cx: &mut Context<ClientView>) -> impl IntoElement {
     let connected = info.state != ConnectionState::Disconnected;
     let name = if info.name.is_empty() {
         "echo".to_owned()
@@ -100,6 +164,7 @@ fn header(info: &ServerInfo, cx: &mut Context<ClientView>) -> impl IntoElement {
         .tooltip("Menü")
         .dropdown_menu(move |menu, _, _| {
             let (connect, settings, disconnect) = (view.clone(), view.clone(), view.clone());
+            let dock = view.clone();
             menu.item(
                 PopupMenuItem::new("Verbinden …").on_click(move |_, window, cx| {
                     connect.update(cx, |v, cx| v.open_connect(window, cx));
@@ -109,6 +174,13 @@ fn header(info: &ServerInfo, cx: &mut Context<ClientView>) -> impl IntoElement {
                 PopupMenuItem::new("Einstellungen …").on_click(move |_, window, cx| {
                     settings.update(cx, |v, cx| v.open_settings(window, cx));
                 }),
+            )
+            .item(
+                PopupMenuItem::new("Leiste am Bildschirmrand …")
+                    .disabled(!panel.available)
+                    .on_click(move |_, window, cx| {
+                        dock.update(cx, |v, cx| v.open_dock(window, cx));
+                    }),
             )
             .separator()
             .item(PopupMenuItem::new("Trennen").disabled(!connected).on_click(
@@ -143,6 +215,7 @@ fn header(info: &ServerInfo, cx: &mut Context<ClientView>) -> impl IntoElement {
                         .child(info.status()),
                 ),
         )
+        .when(panel.open, |row| row.child(panel_buttons(panel, cx)))
         .child(menu)
 }
 

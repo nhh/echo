@@ -1,0 +1,389 @@
+//! Das Andocken in der Ansicht (echo-267): haelt den [`DockState`] und
+//! bringt die Fenster in den Zustand, den er verlangt. Die Leiste ist ein
+//! eigenes GPUI-Fenster ([`EdgeBar`]), das Panel das umgebaute
+//! Hauptfenster, der Tray ein Symbol von `echo_devices::window`. Wird
+//! angestossen von Klicks, vom Fokus des Fensters und vom Takt der Pegel.
+
+use std::cell::Cell;
+use std::rc::Rc;
+use std::time::Instant;
+
+use echo_devices::video::{MonitorInfo, Rect, find_monitor, list_monitors};
+use echo_devices::window::{
+    NativeWindow, SavedFrame, Tray, TrayEvent, bring_to_front, cursor_position, make_overlay,
+    make_panel, place_overlay, restore_frame, set_click_through, show,
+};
+use gpui_kit::{
+    AppContext as _, Bounds, Context, WindowBackgroundAppearance, WindowBounds, WindowHandle,
+    WindowKind, WindowOptions, point, px, size,
+};
+use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+
+use super::ClientView;
+use super::edge::EdgeBar;
+use crate::dock::{
+    BAR_W, DockState, Edge, Hot, Main, bar_bounds, bar_height, hit, ordered, panel_bounds,
+};
+
+/// So viele Takte der Pegel (je 50 ms) liegen zwischen zwei Abfragen der
+/// Bildschirme und dem erneuten Nach-oben-Legen der Leiste: Vollbildspiele
+/// schieben sich sonst darueber.
+const REFRESH_TICKS: u32 = 40;
+const TRAY_TIP: &str = "echo";
+
+/// Die Leiste, solange sie steht.
+struct Bar {
+    handle: WindowHandle<EdgeBar>,
+    native: NativeWindow,
+    bounds: Rect,
+    scale: f32,
+    hot: Option<Hot>,
+}
+
+/// Alles zum Andocken, was die Ansicht zwischen zwei Bildern behaelt.
+#[derive(Default)]
+pub(super) struct Docking {
+    pub(super) state: DockState,
+    /// Das Hauptfenster; ohne (Linux, macOS) gibt es kein Andocken.
+    main: Option<NativeWindow>,
+    monitors: Vec<MonitorInfo>,
+    bar: Option<Bar>,
+    /// GPUI oeffnet die Leiste gerade; nicht noch einmal.
+    opening: bool,
+    /// Wie das Hauptfenster vor dem Panel war.
+    panel: Option<SavedFrame>,
+    hidden: bool,
+    tray: Option<Tray>,
+    ticks: u32,
+}
+
+impl Docking {
+    pub(super) fn new(docked: bool, main: Option<NativeWindow>) -> Self {
+        Self {
+            state: DockState::new(docked && main.is_some()),
+            main,
+            ..Self::default()
+        }
+    }
+
+    /// Ob es auf diesem System ueberhaupt geht.
+    pub(super) fn available(&self) -> bool {
+        self.main.is_some()
+    }
+
+    pub(super) fn monitors(&mut self) -> &[MonitorInfo] {
+        if self.monitors.is_empty() {
+            self.refresh_monitors();
+        }
+        &self.monitors
+    }
+
+    fn refresh_monitors(&mut self) {
+        // Ohne Anzeige (Remotedesktop ohne Sitzung) bleibt die alte Liste.
+        if let Ok(found) = list_monitors() {
+            self.monitors = ordered(found);
+        }
+    }
+}
+
+/// Der native Handle eines GPUI-Fensters; nur unter Windows.
+pub(super) fn native(window: &gpui_kit::Window) -> Option<NativeWindow> {
+    match HasWindowHandle::window_handle(window).ok()?.as_raw() {
+        RawWindowHandle::Win32(handle) => Some(NativeWindow(handle.hwnd.get())),
+        _ => None,
+    }
+}
+
+impl ClientView {
+    /// Bringt Leiste, Panel, Hauptfenster und Tray in den Zustand, den
+    /// `docking.state` verlangt.
+    pub(super) fn sync_dock(&mut self, cx: &mut Context<Self>) {
+        let Some(main) = self.docking.main else {
+            return;
+        };
+        let settings = self.client.settings();
+        let edge = settings.dock_edge;
+        let display = settings.dock_display.clone();
+        let monitor = find_monitor(self.docking.monitors(), display.as_deref()).cloned();
+        if let Some(monitor) = &monitor
+            && self.docking.state.shows_bar()
+        {
+            self.show_bar(monitor, edge, cx);
+        } else {
+            self.close_bar(cx);
+        }
+        self.apply_main(main, monitor.as_ref(), edge);
+        if self.docking.state.shows_tray_icon() {
+            if self.docking.tray.is_none() {
+                match Tray::new(TRAY_TIP) {
+                    Ok(tray) => self.docking.tray = Some(tray),
+                    Err(error) => self.client.error("Tray", &error.to_string()),
+                }
+            }
+        } else {
+            self.docking.tray = None;
+        }
+    }
+
+    fn apply_main(&mut self, main: NativeWindow, monitor: Option<&MonitorInfo>, edge: Edge) {
+        let d = &mut self.docking;
+        match d.state.main() {
+            Main::Panel => {
+                if let (None, Some(monitor)) = (&d.panel, monitor) {
+                    match make_panel(main, panel_bounds(monitor, edge, 1.0)) {
+                        Ok(saved) => d.panel = Some(saved),
+                        Err(error) => self.client.error("Panel", &error.to_string()),
+                    }
+                }
+                if d.hidden {
+                    show(main, true);
+                    bring_to_front(main);
+                    d.hidden = false;
+                }
+            }
+            Main::Normal => {
+                restore(main, &mut d.panel);
+                if d.hidden {
+                    show(main, true);
+                    bring_to_front(main);
+                    d.hidden = false;
+                }
+            }
+            Main::Hidden => {
+                restore(main, &mut d.panel);
+                if !d.hidden {
+                    show(main, false);
+                    d.hidden = true;
+                }
+            }
+        }
+    }
+
+    fn show_bar(&mut self, monitor: &MonitorInfo, edge: Edge, cx: &mut Context<Self>) {
+        let info = self.client.bar_info(&self.client.snapshot());
+        let bounds = bar_bounds(monitor, edge, info.people.len());
+        if let Some(bar) = &mut self.docking.bar {
+            if bar.bounds != bounds || self.docking.ticks == 0 {
+                // Scheitert nur, wenn das Fenster weg ist; dann oeffnet der
+                // naechste Takt es neu.
+                let _ = place_overlay(bar.native, bounds);
+                bar.bounds = bounds;
+                bar.scale = monitor.scale;
+            }
+            let hot = bar.hot;
+            let alive = bar
+                .handle
+                .update(cx, |bar, _, cx| bar.set(info, edge, hot, cx))
+                .is_ok();
+            if !alive {
+                self.docking.bar = None;
+            }
+            return;
+        }
+        if self.docking.opening {
+            return;
+        }
+        self.docking.opening = true;
+        let owner = cx.entity().downgrade();
+        let height = bar_height(info.people.len());
+        let options = WindowOptions {
+            window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                point(px(0.0), px(0.0)),
+                size(px(BAR_W), px(height)),
+            ))),
+            titlebar: None,
+            focus: false,
+            kind: WindowKind::PopUp,
+            is_movable: false,
+            is_resizable: false,
+            is_minimizable: false,
+            window_background: WindowBackgroundAppearance::Transparent,
+            ..WindowOptions::default()
+        };
+        let opened = Rc::new(Cell::new(None));
+        let found = Rc::clone(&opened);
+        let task = cx.open_window(options, move |window, cx| {
+            found.set(native(window));
+            cx.new(|_| EdgeBar::new(owner, info, edge))
+        });
+        let scale = monitor.scale;
+        cx.spawn(async move |this, cx| {
+            let handle = task.await;
+            // Ist die Ansicht weg, endet die Anwendung ohnehin.
+            let _ = this.update(cx, |view, cx| {
+                view.bar_opened(handle, opened.get(), bounds, scale, cx);
+            });
+        })
+        .detach();
+    }
+
+    fn bar_opened(
+        &mut self,
+        handle: anyhow::Result<WindowHandle<EdgeBar>>,
+        native: Option<NativeWindow>,
+        bounds: Rect,
+        scale: f32,
+        cx: &mut Context<Self>,
+    ) {
+        self.docking.opening = false;
+        match (handle, native) {
+            (Ok(handle), Some(native)) if self.docking.state.shows_bar() => {
+                if let Err(error) = make_overlay(native, bounds) {
+                    self.client.error("Leiste", &error.to_string());
+                }
+                self.docking.bar = Some(Bar {
+                    handle,
+                    native,
+                    bounds,
+                    scale,
+                    hot: None,
+                });
+                self.sync_dock(cx);
+            }
+            // Inzwischen abgedockt, oder kein Fenster von Windows.
+            (Ok(handle), _) => {
+                let _ = handle.update(cx, |_, window, _| window.remove_window());
+            }
+            (Err(error), _) => self.client.error("Leiste", &error.to_string()),
+        }
+    }
+
+    fn close_bar(&mut self, cx: &mut Context<Self>) {
+        if let Some(bar) = self.docking.bar.take() {
+            // Schon zu ist auch recht.
+            let _ = bar.handle.update(cx, |_, window, _| window.remove_window());
+        }
+    }
+
+    /// Der Takt der Pegel (50 ms): Zeiger ueber der Leiste verfolgen,
+    /// Tray abfragen, ab und zu alles neu legen.
+    pub(super) fn dock_tick(&mut self, cx: &mut Context<Self>) {
+        if self.docking.main.is_none() {
+            return;
+        }
+        while let Some(event) = self.docking.tray.as_ref().and_then(Tray::poll) {
+            self.on_tray(event, cx);
+        }
+        if !(self.docking.state.docked() || self.docking.tray.is_some()) {
+            return;
+        }
+        self.docking.ticks = (self.docking.ticks + 1) % REFRESH_TICKS;
+        if self.docking.ticks == 0 {
+            self.docking.refresh_monitors();
+        }
+        self.track_pointer();
+        self.sync_dock(cx);
+    }
+
+    /// Nur ueber Griff und Stummschalter nimmt die Leiste Klicks an.
+    fn track_pointer(&mut self) {
+        let Some(bar) = &mut self.docking.bar else {
+            return;
+        };
+        let edge = self.client.settings().dock_edge;
+        let people = self.client.bar_info(&self.client.snapshot()).people.len();
+        #[allow(clippy::cast_precision_loss)] // Bildschirmpixel
+        let hot = cursor_position().and_then(|(x, y)| {
+            let rx = (x - bar.bounds.left) as f32 / bar.scale;
+            let ry = (y - bar.bounds.top) as f32 / bar.scale;
+            hit(edge, people, rx, ry)
+        });
+        if hot != bar.hot {
+            let _ = set_click_through(bar.native, hot.is_none());
+            bar.hot = hot;
+        }
+    }
+
+    fn on_tray(&mut self, event: TrayEvent, cx: &mut Context<Self>) {
+        match event {
+            TrayEvent::Open => self.docking.state.open_from_tray(Instant::now()),
+            TrayEvent::Undock => self.undock(cx),
+            TrayEvent::Quit => cx.quit(),
+        }
+        self.sync_dock(cx);
+        cx.notify();
+    }
+
+    /// Der Griff der Leiste.
+    pub(super) fn toggle_panel(&mut self, cx: &mut Context<Self>) {
+        self.docking.state.toggle(Instant::now());
+        self.sync_dock(cx);
+        cx.notify();
+    }
+
+    pub(super) fn toggle_pin(&mut self, cx: &mut Context<Self>) {
+        self.docking.state.toggle_pin();
+        cx.notify();
+    }
+
+    /// Der Stummschalter der Leiste.
+    pub(super) fn cycle_mute(&mut self, cx: &mut Context<Self>) {
+        self.client.cycle_mute();
+        self.sync_dock(cx);
+        cx.notify();
+    }
+
+    /// Leiste aus, zurueck zum normalen Fenster; gespeichert.
+    pub(super) fn undock(&mut self, cx: &mut Context<Self>) {
+        let settings = self.client.settings();
+        let (display, edge) = (settings.dock_display.clone(), settings.dock_edge);
+        self.client.set_dock(false, display, edge);
+        self.docking.state.undock();
+        self.sync_dock(cx);
+        cx.notify();
+    }
+
+    /// Aus dem Dialog: an, aus, anderer Bildschirm, andere Kante. Gilt sofort.
+    pub(super) fn set_dock(
+        &mut self,
+        docked: bool,
+        display: Option<String>,
+        edge: Edge,
+        cx: &mut Context<Self>,
+    ) {
+        let moved = {
+            let s = self.client.settings();
+            s.dock_display != display || s.dock_edge != edge
+        };
+        self.client.set_dock(docked, display, edge);
+        self.docking.state.dock(docked);
+        if moved {
+            self.close_bar(cx);
+        }
+        self.sync_dock(cx);
+        cx.notify();
+    }
+
+    /// Der Fokus des Hauptfensters hat gewechselt.
+    pub(super) fn on_activation(&mut self, active: bool, cx: &mut Context<Self>) {
+        if active {
+            self.docking.state.focused();
+        } else {
+            self.docking.state.lost_focus(Instant::now());
+            self.sync_dock(cx);
+        }
+    }
+
+    /// Das X des Fensters: mit Tray dorthin, sonst wirklich schliessen.
+    pub(super) fn should_close(&mut self, cx: &mut Context<Self>) -> bool {
+        if !self.docking.available() {
+            return true;
+        }
+        self.docking.state.close_to_tray();
+        self.sync_dock(cx);
+        if self.docking.tray.is_none() {
+            // Ohne Symbol kaeme man nicht zurueck.
+            self.docking.state.open_from_tray(Instant::now());
+            self.sync_dock(cx);
+            return true;
+        }
+        false
+    }
+}
+
+fn restore(main: NativeWindow, panel: &mut Option<SavedFrame>) {
+    if let Some(saved) = panel.take() {
+        // Scheitert nur ohne Fenster; dann gibt es nichts zurueckzustellen.
+        let _ = restore_frame(main, &saved);
+    }
+}

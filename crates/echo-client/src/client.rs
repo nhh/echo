@@ -574,7 +574,7 @@ impl Client {
         }
     }
 
-    fn error(&mut self, title: &str, body: &str) {
+    pub(crate) fn error(&mut self, title: &str, body: &str) {
         self.notices
             .push(Notice::timed(Intent::Error, title, body, ERROR_NOTICE));
     }

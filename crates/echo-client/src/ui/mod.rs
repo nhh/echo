@@ -6,6 +6,11 @@
 
 mod chat;
 mod dialogs;
+mod dock_dialog;
+mod docking;
+mod edge;
+
+pub use edge::EdgeBar;
 mod screen;
 mod settings;
 mod sidebar;
@@ -62,6 +67,7 @@ pub struct ClientView {
     chat: Entity<ChatPane>,
     stage: screen::StageImage,
     narrow_tab: sidebar::NarrowTab,
+    docking: docking::Docking,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -83,13 +89,24 @@ impl ClientView {
         let appearance = cx.observe_window_appearance(window, |this, window, cx| {
             this.apply_theme(window, cx);
         });
+        let activation = cx.observe_window_activation(window, |this, window, cx| {
+            this.on_activation(window.is_window_active(), cx);
+        });
+        let closing = cx.entity().downgrade();
+        window.on_window_should_close(cx, move |_, cx| {
+            closing.update(cx, ClientView::should_close).unwrap_or(true)
+        });
+        let docking = docking::Docking::new(client.settings().docked, docking::native(window));
+        // Die Leiste erst, wenn das Hauptfenster steht.
+        cx.defer_in(window, |this, _, cx| this.sync_dock(cx));
         let mut view = Self {
             client,
             tree: TreeState::default(),
             chat,
             stage: screen::StageImage::default(),
             narrow_tab: sidebar::NarrowTab::default(),
-            _subscriptions: vec![sent, appearance],
+            docking,
+            _subscriptions: vec![sent, appearance, activation],
         };
         view.apply_theme(window, cx);
         view
@@ -111,6 +128,7 @@ impl ClientView {
             loop {
                 cx.background_executor().timer(METER_REFRESH).await;
                 let running = this.update(cx, |this, cx| {
+                    this.dock_tick(cx);
                     if this.client.sound_running() {
                         cx.notify();
                     }
@@ -188,6 +206,11 @@ impl ClientView {
     fn open_connect(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let defaults = self.client.connect_defaults();
         dialogs::open_connect(cx.entity(), defaults, window, cx);
+    }
+
+    fn open_dock(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let monitors = self.docking.monitors().to_vec();
+        dock_dialog::open(cx.entity(), monitors, window, cx);
     }
 
     fn open_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
