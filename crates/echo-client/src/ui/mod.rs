@@ -1,0 +1,262 @@
+//! Die Oberflaeche auf gpui-kit (echo-260): links die Seitenleiste mit
+//! Server, Baum und einem selbst, rechts die Begruessung oder Kanal und
+//! Chat, darueber Dialoge und Meldungen. [`ClientView`] besitzt den
+//! [`Client`]; was der Client meldet, zeigt sie, was der Nutzer tut, ruft
+//! sie dort auf. Gezeichnet wird nur, wenn die Session oder der Ton weckt.
+
+mod chat;
+mod dialogs;
+mod settings;
+mod sidebar;
+mod tree;
+mod welcome;
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use gpui_kit::component::notification::{Notification, NotificationType};
+use gpui_kit::component::{
+    ActiveTheme as _, Theme, ThemeMode, WindowExt as _, h_flex, h_resizable, resizable_panel,
+    v_flex,
+};
+use gpui_kit::{
+    AppContext as _, AsyncWindowContext, Context, Entity, InteractiveElement as _, IntoElement,
+    ParentElement as _, Render, Styled as _, Subscription, WeakEntity, Window, WindowAppearance,
+    div, px,
+};
+use tokio::sync::Notify;
+
+use self::chat::ChatPane;
+use crate::client::{Client, Intent, Notice, Prompt};
+use crate::tree::TreeState;
+use crate::voice::Direction;
+
+/// So oft laufen Pegel und Sprechringe nach, solange Ton da ist.
+const METER_REFRESH: Duration = Duration::from_millis(50);
+/// Schmaler wird die Seitenleiste nicht: darunter passen Kopf und
+/// Eigenleiste nicht mehr.
+const MIN_SIDEBAR: f32 = 240.0;
+const MAX_SIDEBAR: f32 = 640.0;
+
+/// Wie der Client gerade aussieht; fuer `--shot` und den Start.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Scene {
+    /// So, wie die Verbindung gerade ist.
+    Live,
+    /// Der Dialog "Mit Server verbinden" ist offen.
+    Connect,
+    /// Die Einstellungen sind offen.
+    Settings,
+}
+
+/// Das Fenster des Clients.
+pub struct ClientView {
+    client: Client,
+    tree: TreeState,
+    chat: Entity<ChatPane>,
+    _subscriptions: Vec<Subscription>,
+}
+
+impl std::fmt::Debug for ClientView {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ClientView")
+            .field("client", &self.client)
+            .finish_non_exhaustive()
+    }
+}
+
+impl ClientView {
+    pub fn new(client: Client, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let chat = cx.new(|cx| ChatPane::new(window, cx));
+        let sent = cx.subscribe(&chat, |this, _, event: &chat::ChatEvent, cx| {
+            this.on_chat(event);
+            cx.notify();
+        });
+        let appearance = cx.observe_window_appearance(window, |this, window, cx| {
+            this.apply_theme(window, cx);
+        });
+        let mut view = Self {
+            client,
+            tree: TreeState::default(),
+            chat,
+            _subscriptions: vec![sent, appearance],
+        };
+        view.apply_theme(window, cx);
+        view
+    }
+
+    /// Weckt die Ansicht, wenn die Session etwas meldet, und laesst Pegel
+    /// nachlaufen, solange Ton da ist. Endet mit dem Fenster.
+    pub fn watch(&self, wake: Arc<Notify>, window: &mut Window, cx: &mut Context<Self>) {
+        cx.spawn_in(window, async move |this, cx| {
+            loop {
+                wake.notified().await;
+                if pump(&this, cx).is_err() {
+                    break;
+                }
+            }
+        })
+        .detach();
+        cx.spawn_in(window, async move |this, cx| {
+            loop {
+                cx.background_executor().timer(METER_REFRESH).await;
+                let running = this.update(cx, |this, cx| {
+                    if this.client.sound_running() {
+                        cx.notify();
+                    }
+                });
+                if running.is_err() {
+                    break;
+                }
+            }
+        })
+        .detach();
+    }
+
+    /// Leert die Session und zeigt, was dabei herauskam.
+    pub fn pump(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.client.pump();
+        self.show_notices(window, cx);
+        for prompt in self.client.take_prompts() {
+            dialogs::open_prompt(prompt, cx.entity(), window, cx);
+        }
+        cx.notify();
+    }
+
+    /// Oeffnet, was `scene` verlangt (fuer `--shot`).
+    pub fn open_scene(&mut self, scene: Scene, window: &mut Window, cx: &mut Context<Self>) {
+        match scene {
+            Scene::Live => {}
+            Scene::Connect => self.open_connect(window, cx),
+            Scene::Settings => self.open_settings(window, cx),
+        }
+    }
+
+    /// Zeigt einen Dialog fuer eine Rueckfrage (fuer `--shot`).
+    pub fn open_prompt(&mut self, prompt: Prompt, window: &mut Window, cx: &mut Context<Self>) {
+        dialogs::open_prompt(prompt, cx.entity(), window, cx);
+    }
+
+    fn show_notices(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        for notice in self.client.take_notices() {
+            window.push_notification(notification(&notice), cx);
+        }
+    }
+
+    /// Hell oder dunkel nach Einstellung und System.
+    fn apply_theme(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let system_dark = matches!(
+            window.appearance(),
+            WindowAppearance::Dark | WindowAppearance::VibrantDark
+        );
+        let mode = if self.client.settings().appearance.is_dark(system_dark) {
+            ThemeMode::Dark
+        } else {
+            ThemeMode::Light
+        };
+        if cx.theme().mode != mode {
+            Theme::change(mode, Some(window), cx);
+        }
+    }
+
+    fn on_chat(&mut self, event: &chat::ChatEvent) {
+        match event {
+            chat::ChatEvent::Send(text) => self.client.send(text.clone()),
+            chat::ChatEvent::Activate(index) => self.client.activate_conversation(*index),
+        }
+    }
+
+    pub(crate) fn client(&self) -> &Client {
+        &self.client
+    }
+
+    pub(crate) fn client_mut(&mut self) -> &mut Client {
+        &mut self.client
+    }
+
+    fn open_connect(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let defaults = self.client.connect_defaults();
+        dialogs::open_connect(cx.entity(), defaults, window, cx);
+    }
+
+    fn open_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let start = settings::Start {
+            settings: self.client.settings().clone(),
+            inputs: self.client.devices(Direction::Capture),
+            outputs: self.client.devices(Direction::Render),
+        };
+        settings::open(cx.entity(), start, window, cx);
+    }
+
+    /// Nach einer Aenderung, die Meldungen oder das Aussehen betrifft.
+    fn after_change(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.apply_theme(window, cx);
+        self.pump(window, cx);
+    }
+}
+
+fn pump(this: &WeakEntity<ClientView>, cx: &mut AsyncWindowContext) -> anyhow::Result<()> {
+    this.update_in(cx, ClientView::pump)
+}
+
+fn notification(notice: &Notice) -> Notification {
+    let kind = match notice.intent {
+        Intent::Info => NotificationType::Info,
+        Intent::Success => NotificationType::Success,
+        Intent::Warning => NotificationType::Warning,
+        Intent::Error => NotificationType::Error,
+    };
+    Notification::new()
+        .title(notice.title.clone())
+        .message(notice.body.clone())
+        .with_type(kind)
+        .autohide(notice.duration.is_some())
+}
+
+impl Render for ClientView {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let snapshot = self.client.snapshot();
+        let sidebar = sidebar::render(self, &snapshot, window, cx);
+        let main = if self.client.connected() {
+            self.chat.update(cx, |pane, cx| pane.sync(&self.client, cx));
+            v_flex()
+                .size_full()
+                .child(welcome::channel_header(&snapshot, cx))
+                .child(self.chat.clone())
+                .into_any_element()
+        } else {
+            welcome::render(self.client.favorites(), cx).into_any_element()
+        };
+        let share = self.client.settings().tree_share;
+        let width = window.viewport_size().width;
+        #[allow(clippy::cast_possible_truncation)] // Anteil 0.1 bis 0.7.
+        let side = (f32::from(width) * share as f32).clamp(MIN_SIDEBAR, MAX_SIDEBAR);
+        let view = cx.entity().downgrade();
+        h_flex()
+            .id("client")
+            .size_full()
+            .bg(cx.theme().background)
+            .text_color(cx.theme().foreground)
+            .child(
+                h_resizable("split")
+                    .on_resize(move |state, window, cx| {
+                        let total = f32::from(window.viewport_size().width);
+                        let Some(first) = state.read(cx).sizes().first().copied() else {
+                            return;
+                        };
+                        if total > 0.0 {
+                            let share = f64::from(f32::from(first) / total);
+                            // Das Fenster kann schon zu sein; dann gibt es nichts zu merken.
+                            let _ = view.update(cx, |this, _| this.client.set_tree_share(share));
+                        }
+                    })
+                    .child(
+                        resizable_panel()
+                            .size(px(side))
+                            .size_range(px(MIN_SIDEBAR)..px(MAX_SIDEBAR))
+                            .child(sidebar),
+                    )
+                    .child(resizable_panel().child(div().size_full().child(main))),
+            )
+    }
+}

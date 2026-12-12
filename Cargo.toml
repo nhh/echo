@@ -19,7 +19,6 @@ echo-protocol = { path = "crates/echo-protocol" }
 echo-server = { path = "crates/echo-server" }
 echo-core = { path = "crates/echo-core" }
 echo-media = { path = "crates/echo-media" }
-echo-ui = { path = "crates/echo-ui" }
 echo-devices = { path = "crates/echo-devices" }
 
 base64 = "0.22"
@@ -84,27 +83,13 @@ assert_no_alloc = { version = "1.1", default-features = false, features = [
   "warn_release",
 ] }
 
-# Zeichnen und Text (echo-244) wie in picasso.net: eine Zeichenliste, abgespielt
-# auf vello (GPU ueber wgpu) oder vello_cpu (ohne GPU, fuer --shot und Tests).
-vello = "0.10"
-vello_cpu = { version = "0.2", features = ["multithreading"] }
-vello_common = "0.2"
-peniko = "0.6"
-kurbo = "0.13"
-# Formung wie HarfBuzz, Umrisse und Metriken, beides reines Rust.
-harfrust = "0.13"
-skrifa = "0.47"
+# Oberflaeche des Clients (echo-260): Zeds GPUI mit Longbridges gpui-kit.
+# Aus Git, weil erst `main` auf Zeds `gpui` 0.3.0 steht; die Releases auf
+# crates.io haengen noch an `gpui-pre`. `test-support` schaltet
+# `Window::render_to_image` fuer `--shot` frei.
+gpui-kit = { git = "https://github.com/longbridge/gpui-kit", rev = "e4017e99e9bf629be9122f70dd29906b9c702b71", features = ["test-support"] }
 # PNG fuer --shot und Bilder im Chat; miniz_oxide statt zlib.
 png = "0.18"
-
-# Fenster und Zwischenablage des Clients (echo-251), wie in echo-pbx. Ohne
-# Wayland: wayland-backend baut C (cc). Unter Linux bleibt X11, zur Laufzeit
-# geladen; gebraucht wird es dort nur, damit Tests und CI bauen.
-winit = { version = "0.30", default-features = false, features = ["rwh_06", "x11"] }
-# Wartet einmal beim Oeffnen des Fensters auf die GPU (wgpu ist async).
-pollster = "0.4"
-# Nur Text; Bilder aus der Ablage kommen mit den Chatbildern.
-arboard = { version = "3", default-features = false }
 
 # Geraete unter Windows (echo-246), alle in reinem Rust ueber das
 # `windows`-Crate: WASAPI fuer Aufnahme, Wiedergabe und Process Loopback.

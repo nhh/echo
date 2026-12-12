@@ -1,33 +1,21 @@
-//! Ganze Frames mit einer aufzeichnenden Verbindung: was ein Klick oder ein
-//! Ereignis des Servers ausloest. Die Punkte gelten fuer 1280 x 800 und
-//! stehen so auch auf den Aufnahmen aus `--shot`.
+//! Der Client mit einer aufzeichnenden Verbindung und einem Ton zum
+//! Mitschreiben: was eine Handlung oder ein Ereignis des Servers ausloest.
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use echo_core::{ChatLine, ChatScope};
-use echo_ui::input::{Key, Mods};
-use kurbo::Point;
 
 use super::*;
 use crate::demo;
 use crate::voice::{AudioDevice, Cue, Direction};
 
-const SIZE: Size = Size::new(1280.0, 800.0);
-const FRAME: Duration = Duration::from_millis(16);
-
-const FIRST_CARD: Point = Point::new(794.0, 376.0);
-const CHAT_INPUT: Point = Point::new(700.0, 764.0);
-const MIC_BUTTON: Point = Point::new(177.0, 764.0);
-const SETTINGS_BUTTON: Point = Point::new(279.0, 764.0);
-const ACCEPT_KEY: Point = Point::new(775.0, 538.0);
-const NAXXRAMAS: Point = Point::new(150.0, 366.0);
-const SERVER_MENU: Point = Point::new(279.0, 32.0);
-
 /// Was die App an die Verbindung schickt, und ihr Zustand von aussen.
 #[derive(Default)]
 struct Recorder {
     connected: Cell<bool>,
+    /// Statt des Demo-Baums, wenn gesetzt.
+    snapshot: RefCell<Option<ServerSnapshot>>,
     actions: RefCell<Vec<Action>>,
     events: RefCell<Vec<EventKind>>,
 }
@@ -44,6 +32,9 @@ impl Link for FakeLink {
     }
 
     fn snapshot(&self) -> Arc<ServerSnapshot> {
+        if let Some(s) = self.0.snapshot.borrow().clone() {
+            return Arc::new(s);
+        }
         Arc::new(if self.0.connected.get() {
             demo::snapshot()
         } else {
@@ -124,10 +115,9 @@ impl Voice for FakeVoice {
 }
 
 struct Harness {
-    app: ClientApp,
+    client: Client,
     link: Rc<Recorder>,
     voice: Rc<VoiceLog>,
-    now: Duration,
 }
 
 impl Harness {
@@ -135,49 +125,24 @@ impl Harness {
         let link = Rc::new(Recorder::default());
         link.connected.set(connected);
         let voice = Rc::new(VoiceLog::default());
-        let app = ClientApp::new(
+        let client = Client::new(
             Box::new(FakeLink(Rc::clone(&link))),
             Box::new(FakeVoice(Rc::clone(&voice))),
             store,
-            false,
             UtcOffset::UTC,
         );
         let mut h = Self {
-            app,
+            client,
             link,
             voice,
-            now: Duration::ZERO,
         };
-        h.frame();
+        h.client.pump();
         h
-    }
-
-    fn frame(&mut self) -> FrameOutput {
-        self.now += FRAME;
-        self.app.frame(SIZE, self.now)
-    }
-
-    fn click(&mut self, at: Point) {
-        self.app.ui.input.move_mouse(at);
-        self.frame();
-        self.app.ui.input.press_left();
-        self.frame();
-        self.app.ui.input.release_left();
-        self.frame();
-    }
-
-    fn double_click(&mut self, at: Point) {
-        self.click(at);
-        self.app.ui.input.press_left();
-        self.app.ui.input.double_clicked = true;
-        self.frame();
-        self.app.ui.input.release_left();
-        self.frame();
     }
 
     fn event(&mut self, event: EventKind) {
         self.link.events.borrow_mut().push(event);
-        self.frame();
+        self.client.pump();
     }
 
     fn actions(&self) -> Vec<Action> {
@@ -192,7 +157,11 @@ fn database() -> (tempfile::TempDir, Arc<ClientDatabase>) {
 }
 
 fn texts(h: &Harness) -> Vec<String> {
-    h.app.chat.visible().map(|(_, l)| l.text.clone()).collect()
+    h.client
+        .chat()
+        .visible()
+        .map(|(_, l)| l.text.clone())
+        .collect()
 }
 
 #[test]
@@ -202,8 +171,9 @@ fn a_favorite_card_connects_and_remembers_the_address() {
         db.save_favorite(&f).unwrap();
     }
     let mut h = Harness::new(false, Store::new(Arc::clone(&db)));
-    h.click(FIRST_CARD);
     let first = &demo::favorites()[0];
+    assert_eq!(h.client.favorites(), demo::favorites());
+    h.client.connect(first);
     let Some(Action::Connect(options)) = h.actions().pop() else {
         panic!("keine Verbindung: {:?}", h.actions());
     };
@@ -214,34 +184,49 @@ fn a_favorite_card_connects_and_remembers_the_address() {
 }
 
 #[test]
-fn enter_in_the_chat_sends_to_the_channel() {
+fn sending_goes_to_the_open_conversation() {
     let mut h = Harness::new(true, Store::memory());
-    h.click(CHAT_INPUT);
-    h.app.ui.input.push_text("Pull in 10");
-    h.frame();
-    h.app.ui.input.push_key(Key::Enter, Mods::NONE);
-    h.frame();
+    h.client.send("Pull in 10".into());
+    h.client.activate_conversation(1);
+    h.client.send("Server".into());
+    h.client.open_private(5);
+    h.client.send("Psst".into());
     assert_eq!(
         h.actions(),
-        [Action::SendChat {
-            target: ChatTarget::Channel,
-            text: "Pull in 10".into()
-        }]
+        [
+            Action::SendChat {
+                target: ChatTarget::Channel,
+                text: "Pull in 10".into()
+            },
+            Action::SendChat {
+                target: ChatTarget::Server,
+                text: "Server".into()
+            },
+            Action::SendChat {
+                target: ChatTarget::Client(5),
+                text: "Psst".into()
+            },
+        ]
     );
+    h.link.connected.set(false);
+    h.client.send("Weg".into());
+    assert_eq!(h.actions().len(), 3, "niemand mehr da");
+    let texts = texts(&h);
+    assert!(texts.contains(&"Der Gesprächspartner ist nicht mehr online.".to_owned()));
 }
 
 #[test]
-fn the_microphone_button_mutes_and_is_saved() {
+fn muting_the_microphone_is_sent_and_saved() {
     let (_dir, db) = database();
     let mut h = Harness::new(true, Store::new(Arc::clone(&db)));
-    h.click(MIC_BUTTON);
+    h.client.toggle_mic();
     assert_eq!(h.actions(), [Action::SetInputMuted(true)]);
     assert!(Settings::load(&db).unwrap().mic_muted);
 
     // Beim naechsten Start meldet der Client die Stummschaltung selbst.
     let mut again = Harness::new(false, Store::new(db));
     again.link.connected.set(true);
-    again.frame();
+    again.client.pump();
     assert_eq!(again.actions(), [Action::SetInputMuted(true)]);
 }
 
@@ -255,8 +240,11 @@ fn a_changed_host_key_asks_and_trusts_on_accept() {
         offered: "SHA256:neu".into(),
         options: Box::new(options.clone()),
     });
-    assert!(matches!(h.app.overlay, Overlay::HostKey(_)));
-    h.click(ACCEPT_KEY);
+    let prompts = h.client.take_prompts();
+    let [Prompt::HostKey(prompt)] = prompts.as_slice() else {
+        panic!("keine Rueckfrage: {prompts:?}");
+    };
+    h.client.trust_host_key((**prompt).clone());
     assert_eq!(
         h.actions(),
         [Action::TrustHostKey {
@@ -265,13 +253,16 @@ fn a_changed_host_key_asks_and_trusts_on_accept() {
             options,
         }]
     );
-    assert!(matches!(h.app.overlay, Overlay::None));
+    assert!(h.client.take_prompts().is_empty());
 }
 
 #[test]
-fn double_click_on_a_channel_joins_it() {
+fn joining_asks_for_a_password_only_where_needed() {
     let mut h = Harness::new(true, Store::memory());
-    h.double_click(NAXXRAMAS);
+    h.client.join(6);
+    let own = h.client.snapshot().own_channel().unwrap().id;
+    h.client.join(own);
+    h.client.join(999);
     assert_eq!(
         h.actions(),
         [Action::JoinChannel {
@@ -279,21 +270,50 @@ fn double_click_on_a_channel_joins_it() {
             password: None
         }]
     );
+    let mut snapshot = demo::snapshot();
+    let locked = snapshot.channels.iter().find(|c| c.id == 6).unwrap().id;
+    for c in &mut snapshot.channels {
+        c.has_password = c.id == locked;
+    }
+    *h.link.snapshot.borrow_mut() = Some(snapshot);
+    h.client.join(locked);
+    let prompts = h.client.take_prompts();
+    assert!(
+        matches!(prompts.as_slice(), [Prompt::ChannelPassword { channel, .. }] if *channel == locked)
+    );
+    h.client.join_with_password(locked, "geheim".into());
+    assert_eq!(
+        h.actions().last(),
+        Some(&Action::JoinChannel {
+            channel: locked,
+            password: Some("geheim".into())
+        })
+    );
 }
 
 #[test]
-fn the_server_menu_disconnects() {
+fn disconnect_and_away() {
     let mut h = Harness::new(true, Store::memory());
-    h.click(SERVER_MENU);
-    assert!(h.app.menu.is_some());
-    // Pfeile: "Verbinden …", "Einstellungen …", "Trennen".
-    for _ in 0..3 {
-        h.app.ui.input.push_key(Key::Down, Mods::NONE);
-        h.frame();
-    }
-    h.app.ui.input.push_key(Key::Enter, Mods::NONE);
-    h.frame();
-    assert_eq!(h.actions(), [Action::Disconnect]);
+    h.client.toggle_away();
+    assert_eq!(h.client.me(&h.client.snapshot()).presence, Presence::Away);
+    h.client.disconnect();
+    assert_eq!(
+        h.actions(),
+        [
+            Action::SetAway {
+                away: true,
+                message: String::new()
+            },
+            Action::Disconnect
+        ]
+    );
+    h.link.connected.set(false);
+    h.client.toggle_away();
+    assert_eq!(h.actions().len(), 2, "abwesend nur verbunden");
+    assert_eq!(
+        h.client.me(&h.client.snapshot()).presence,
+        Presence::Offline
+    );
 }
 
 #[test]
@@ -302,8 +322,9 @@ fn server_events_become_chat_lines_and_toasts() {
     h.event(EventKind::Connected {
         server_name: "Azeroth Voice".into(),
     });
-    assert!(h.app.chat.visible().count() > 1);
-    let before = h.app.toasts.items().len();
+    assert!(h.client.chat().visible().count() > 1);
+    let before = h.client.take_notices().len();
+    assert_eq!(before, 1, "Verbunden");
 
     h.event(EventKind::Poke {
         from: "Jaina".into(),
@@ -312,10 +333,10 @@ fn server_events_become_chat_lines_and_toasts() {
     });
     h.event(EventKind::Error("Senden: zu lang".into()));
     h.event(EventKind::Info("Willkommen".into()));
-    let toasts = h.app.toasts.items();
-    assert_eq!(toasts.len(), before + 2);
-    assert_eq!(toasts[before].title, "Jaina stupst dich an");
-    assert_eq!(toasts[before + 1].intent, Intent::Error);
+    let toasts = h.client.take_notices();
+    assert_eq!(toasts.len(), 2);
+    assert_eq!(toasts[0].title, "Jaina stupst dich an");
+    assert_eq!(toasts[1].intent, Intent::Error);
     let texts: Vec<_> = texts(&h);
     assert!(texts.contains(&"stupst dich an: „Raid!“".to_owned()));
     assert!(texts.contains(&"Senden: zu lang".to_owned()));
@@ -325,14 +346,14 @@ fn server_events_become_chat_lines_and_toasts() {
         reason: "Server beendet".into(),
         was_error: true,
     });
-    let last = h.app.toasts.items().last().unwrap();
+    let last = h.client.take_notices().pop().unwrap();
     assert_eq!(last.duration, None, "Fehler beim Trennen bleiben stehen");
 }
 
 #[test]
 fn a_private_message_elsewhere_shows_a_toast() {
     let mut h = Harness::new(true, Store::memory());
-    let before = h.app.toasts.items().len();
+    h.client.take_notices();
     let line = ChatLine {
         from: "Sylvanas".into(),
         text: "Psst".into(),
@@ -346,8 +367,8 @@ fn a_private_message_elsewhere_shows_a_toast() {
         ..demo::history()[0].clone()
     };
     h.event(EventKind::Chat(line));
-    assert_eq!(h.app.toasts.items().len(), before + 1);
-    assert!(h.app.chat.unread_elsewhere() > 0);
+    assert_eq!(h.client.take_notices().len(), 1);
+    assert!(h.client.chat().conversations().iter().any(|c| c.unread > 0));
 }
 
 #[test]
@@ -375,9 +396,15 @@ fn poke_text_quotes_the_message() {
 fn the_voice_gets_settings_and_mute_toggles() {
     let mut h = Harness::new(true, Store::memory());
     assert_eq!(h.voice.applied.borrow().len(), 1, "beim Start");
-    h.click(MIC_BUTTON);
+    h.client.toggle_mic();
+    h.client.toggle_speaker();
     let applied = h.voice.applied.borrow();
     assert!(applied.last().unwrap().mic_muted);
+    assert!(applied.last().unwrap().speaker_muted);
+    assert_eq!(
+        h.actions(),
+        [Action::SetInputMuted(true), Action::SetOutputMuted(true)]
+    );
 }
 
 #[test]
@@ -399,7 +426,9 @@ fn cues_for_joining_and_chat_from_others_only() {
     h.event(EventKind::Chat(mine));
     assert_eq!(*h.voice.played.borrow(), [Cue::Join, Cue::Message]);
 
-    h.app.settings.sounds.chat = false;
+    let mut quiet_settings = h.client.settings().clone();
+    quiet_settings.sounds.chat = false;
+    h.client.preview_settings(&quiet_settings);
     let quiet = ChatLine {
         text: "Leise".into(),
         seq: 52,
@@ -424,41 +453,33 @@ fn connection_changes_reset_the_voice_and_errors_become_toasts() {
         .errors
         .borrow_mut()
         .push("Aufnahme: Kein Aufnahmegerät gefunden.".into());
-    h.frame();
-    let last = h.app.toasts.items().last().unwrap();
+    h.client.pump();
+    let last = h.client.take_notices().pop().unwrap();
     assert_eq!(last.title, "Ton");
     assert_eq!(last.intent, Intent::Error);
 }
 
 #[test]
 fn a_live_microphone_keeps_the_meter_running() {
-    let mut h = Harness::new(true, Store::memory());
-    let quiet = h.frame();
+    let h = Harness::new(true, Store::memory());
+    assert!(!h.client.sound_running());
     h.voice.level.set(0.7);
-    let loud = h.frame();
-    let refresh = Duration::from_secs_f64(METER_REFRESH);
-    assert!(quiet.wake_in.is_none_or(|w| w > refresh));
-    assert!(loud.wake_in.is_some_and(|w| w <= refresh), "{loud:?}");
+    assert!(h.client.sound_running());
+    let snapshot = h.client.snapshot();
+    let me = snapshot.me().unwrap().id;
+    assert!(h.client.talking(me, &snapshot), "man selbst sendet");
+    assert!(h.client.talking(2, &snapshot));
+    assert!(!h.client.talking(3, &snapshot));
 }
 
 #[test]
-fn settings_preview_live_and_cancel_restores() {
+fn settings_preview_live_and_save_only_on_apply() {
     let (_dir, db) = database();
     let mut h = Harness::new(true, Store::new(Arc::clone(&db)));
-    h.click(SETTINGS_BUTTON);
-    assert!(matches!(h.app.overlay, Overlay::Settings(_)));
-    let Overlay::Settings(dialog) = &mut h.app.overlay else {
-        unreachable!();
-    };
-    dialog.draft.appearance = crate::settings::Appearance::Dark;
-    dialog.draft.transmit_mode = crate::settings::Transmit::Continuous;
-    h.frame();
-    h.frame();
-    assert_eq!(
-        h.app.ui.theme.neutral_bg1,
-        Theme::DARK.neutral_bg1,
-        "sofort dunkel"
-    );
+    let original = h.client.settings().clone();
+    let mut draft = original.clone();
+    draft.transmit_mode = crate::settings::Transmit::Continuous;
+    h.client.preview_settings(&draft);
     let last = h.voice.applied.borrow().last().cloned().unwrap();
     assert_eq!(last.transmit_mode, crate::settings::Transmit::Continuous);
     assert_eq!(
@@ -466,27 +487,57 @@ fn settings_preview_live_and_cancel_restores() {
         Settings::default(),
         "noch nicht gespeichert"
     );
+    h.client.preview_settings(&original);
+    assert_eq!(*h.client.settings(), Settings::default());
 
-    h.app.ui.input.push_key(Key::Escape, Mods::NONE);
-    h.frame();
-    h.frame();
-    assert!(matches!(h.app.overlay, Overlay::None));
-    assert_eq!(h.app.settings, Settings::default());
-    assert_eq!(h.app.ui.theme.neutral_bg1, Theme::LIGHT.neutral_bg1);
+    draft.sounds.chat = false;
+    h.client.apply_settings(&draft);
+    assert!(!Settings::load(&db).unwrap().sounds.chat);
 }
 
 #[test]
-fn applying_settings_saves_them() {
+fn the_tree_share_is_clamped_and_saved() {
     let (_dir, db) = database();
     let mut h = Harness::new(false, Store::new(Arc::clone(&db)));
-    h.app.open_settings();
-    h.frame();
-    let Overlay::Settings(dialog) = &mut h.app.overlay else {
-        panic!("Dialog fehlt");
+    h.client.set_tree_share(0.95);
+    assert!((Settings::load(&db).unwrap().tree_share - MAX_TREE_SHARE).abs() < f64::EPSILON);
+}
+
+#[test]
+fn favorites_are_saved_and_removed() {
+    let (_dir, db) = database();
+    let mut h = Harness::new(false, Store::new(Arc::clone(&db)));
+    let f = demo::favorites()[0].clone();
+    h.client.save_favorite(f.clone());
+    assert_eq!(db.favorites().unwrap(), std::slice::from_ref(&f));
+    assert_eq!(h.client.take_notices()[0].title, "Favorit gespeichert");
+    h.client.remove_favorite(&f.address);
+    assert!(db.favorites().unwrap().is_empty());
+    assert!(h.client.favorites().is_empty());
+}
+
+#[test]
+fn status_line_and_connect_defaults() {
+    let mut info = ServerInfo {
+        state: ConnectionState::Connected,
+        name: "Azeroth".into(),
+        online: 3,
+        round_trip: Some(Duration::from_micros(200)),
     };
-    dialog.draft.sounds.chat = false;
-    h.app.ui.input.push_key(Key::Enter, Mods::NONE);
-    h.frame();
-    assert!(matches!(h.app.overlay, Overlay::None));
-    assert!(!Settings::load(&db).unwrap().sounds.chat);
+    assert_eq!(info.status(), "Verbunden · 3 online · 1 ms");
+    info.round_trip = None;
+    assert_eq!(info.status(), "Verbunden · 3 online");
+    info.state = ConnectionState::Connecting;
+    assert_eq!(info.status(), "Verbinde …");
+    info.state = ConnectionState::Disconnected;
+    assert_eq!(info.status(), "Nicht verbunden");
+
+    let h = Harness::new(false, Store::memory());
+    let (address, _) = h.client.connect_defaults();
+    assert_eq!(address, "");
+    let demo = Client::demo(
+        Box::new(crate::demo::DemoLink::connected()),
+        Box::new(crate::voice::Silent),
+    );
+    assert_eq!(demo.connect_defaults().1, "Thrall");
 }

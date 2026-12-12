@@ -31,10 +31,18 @@ allow = [
   "CC0-1.0",
   "BSL-1.0",
   "MPL-2.0",
+  "0BSD",
 ]
 confidence-threshold = 0.9
 # Die Liste gilt fuer den ganzen Port, nicht nur fuer die Crates von heute.
 unused-allowed-license = "allow"
+
+# cfg_block (unter GPUI) nennt keine Lizenz im Manifest; die Datei LICENSE
+# ist Apache-2.0.
+[[licenses.clarify]]
+crate = "cfg_block"
+expression = "Apache-2.0"
+license-files = []
 
 [bans]
 multiple-versions = "warn"

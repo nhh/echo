@@ -1,0 +1,486 @@
+//! Der Einstellungsdialog (wie `SettingsDialog.cs`): links Ton (Senden,
+//! Geraete, Pegel, Schwelle, Rauschunterdrueckung), rechts Allgemein (Name,
+//! Darstellung, Toene). Er wirkt sofort: was im Entwurf steht, gilt fuer
+//! Ton und Aussehen; gespeichert wird erst mit "Übernehmen", "Abbrechen"
+//! und Escape stellen den Stand von vorher wieder her.
+
+use echo_devices::hotkey::CHOICES;
+use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::form::{Field, Form};
+use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::radio::RadioGroup;
+use gpui_kit::component::select::{Select, SelectEvent, SelectState};
+use gpui_kit::component::slider::{Slider, SliderEvent, SliderState};
+use gpui_kit::component::switch::Switch;
+use gpui_kit::component::{ActiveTheme as _, IndexPath, StyledExt as _, WindowExt as _};
+use gpui_kit::component::{h_flex, v_flex};
+use gpui_kit::{
+    App, AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render, SharedString,
+    Styled as _, Subscription, Window, div, px,
+};
+
+use super::ClientView;
+use crate::settings::{Appearance, Settings, Transmit};
+use crate::voice::{AudioDevice, Direction};
+
+const DIALOG_W: f32 = 720.0;
+const DEFAULT_DEVICE: &str = "Standard des Systems";
+const TRANSMIT_MODES: [Transmit; 3] = [
+    Transmit::VoiceActivation,
+    Transmit::PushToTalk,
+    Transmit::Continuous,
+];
+const APPEARANCES: [Appearance; 3] = [Appearance::System, Appearance::Light, Appearance::Dark];
+const APPEARANCE_LABELS: [&str; 3] = ["Wie das System", "Hell", "Dunkel"];
+const ACTIVATION_MIN_DB: f32 = -60.0;
+const ACTIVATION_MAX_DB: f32 = 0.0;
+/// Verstaerkung und Lautstaerke gehen bis 200 %.
+const MAX_PERCENT: f32 = 200.0;
+const PERCENT: f32 = 100.0;
+
+/// Die Namen fuer ein Auswahlfeld: zuerst das Standardgeraet, das des
+/// Systems mit Stern.
+fn device_names(devices: &[AudioDevice]) -> Vec<SharedString> {
+    std::iter::once(SharedString::from(DEFAULT_DEVICE))
+        .chain(devices.iter().map(|d| {
+            SharedString::from(if d.is_default {
+                format!("{} ★", d.name)
+            } else {
+                d.name.clone()
+            })
+        }))
+        .collect()
+}
+
+/// Index im Auswahlfeld; ein unbekanntes Geraet steht als "Standard" da.
+fn device_index(devices: &[AudioDevice], id: Option<&str>) -> usize {
+    id.and_then(|id| devices.iter().position(|d| d.id == id))
+        .map_or(0, |i| i + 1)
+}
+
+/// Die Wahl aus dem Auswahlfeld zurueck in eine Geraete-ID.
+fn device_at(devices: &[AudioDevice], index: usize) -> Option<String> {
+    index
+        .checked_sub(1)
+        .and_then(|i| devices.get(i))
+        .map(|d| d.id.clone())
+}
+
+/// Ein Schieber schreibt seinen Wert mit `set` in den Entwurf.
+fn on_slider(
+    slider: &Entity<SliderState>,
+    cx: &mut Context<SettingsForm>,
+    set: fn(&mut Settings, f32),
+) -> Subscription {
+    cx.subscribe(slider, move |this, _, event: &SliderEvent, cx| {
+        if let SliderEvent::Change(v) = event {
+            set(&mut this.draft, v.start());
+            this.preview(cx);
+        }
+    })
+}
+
+/// Der Entwurf mit seinen Feldern. `subscriptions` haelt die Abos am
+/// Leben, gelesen wird es nie.
+pub(crate) struct SettingsForm {
+    view: Entity<ClientView>,
+    original: Settings,
+    draft: Settings,
+    applied: bool,
+    inputs: Vec<AudioDevice>,
+    outputs: Vec<AudioDevice>,
+    nickname: Entity<InputState>,
+    input_device: Entity<SelectState<Vec<SharedString>>>,
+    output_device: Entity<SelectState<Vec<SharedString>>>,
+    key: Entity<SelectState<Vec<SharedString>>>,
+    gain: Entity<SliderState>,
+    volume: Entity<SliderState>,
+    threshold: Entity<SliderState>,
+    subscriptions: Vec<Subscription>,
+}
+
+impl SettingsForm {
+    fn new(
+        view: Entity<ClientView>,
+        start: Start,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let Start {
+            settings: original,
+            inputs,
+            outputs,
+        } = start;
+        let draft = original.clone();
+        let nickname = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder("Dein Name")
+                .default_value(draft.nickname.clone())
+        });
+        let select =
+            |names: Vec<SharedString>, at: usize, window: &mut Window, cx: &mut Context<Self>| {
+                cx.new(|cx| SelectState::new(names, Some(IndexPath::new(at)), window, cx))
+            };
+        let input_device = select(
+            device_names(&inputs),
+            device_index(&inputs, draft.input_device_id.as_deref()),
+            window,
+            cx,
+        );
+        let output_device = select(
+            device_names(&outputs),
+            device_index(&outputs, draft.output_device_id.as_deref()),
+            window,
+            cx,
+        );
+        let keys = CHOICES.iter().map(|k| SharedString::from(k.name)).collect();
+        let key_at = CHOICES
+            .iter()
+            .position(|k| k.virtual_key == draft.push_to_talk_key)
+            .unwrap_or(0);
+        let key = select(keys, key_at, window, cx);
+        let slider = |min: f32, max: f32, value: f32, cx: &mut Context<Self>| {
+            cx.new(|_| {
+                SliderState::new()
+                    .min(min)
+                    .max(max)
+                    .step(1.)
+                    .default_value(value.clamp(min, max))
+            })
+        };
+        let gain = slider(0., MAX_PERCENT, draft.input_gain * PERCENT, cx);
+        let volume = slider(0., MAX_PERCENT, draft.output_volume * PERCENT, cx);
+        let threshold = slider(
+            ACTIVATION_MIN_DB,
+            ACTIVATION_MAX_DB,
+            draft.voice_activation_db,
+            cx,
+        );
+        let mut form = Self {
+            view,
+            original,
+            draft,
+            applied: false,
+            inputs,
+            outputs,
+            nickname,
+            input_device,
+            output_device,
+            key,
+            gain,
+            volume,
+            threshold,
+            subscriptions: Vec::new(),
+        };
+        form.subscriptions = form.subscribe(cx);
+        form
+    }
+
+    /// Jede Aenderung eines Feldes geht sofort in den Entwurf.
+    fn subscribe(&self, cx: &mut Context<Self>) -> Vec<Subscription> {
+        vec![
+            cx.subscribe(&self.nickname, |this, state, event: &InputEvent, cx| {
+                if matches!(event, InputEvent::Change) {
+                    state
+                        .read(cx)
+                        .value()
+                        .trim()
+                        .clone_into(&mut this.draft.nickname);
+                    this.preview(cx);
+                }
+            }),
+            cx.subscribe(&self.input_device, |this, _, event: &SelectEvent<_>, cx| {
+                let SelectEvent::Confirm(value) = event;
+                let at = this.position(value.as_ref(), Direction::Capture);
+                this.draft.input_device_id = device_at(&this.inputs, at);
+                this.preview(cx);
+            }),
+            cx.subscribe(
+                &self.output_device,
+                |this, _, event: &SelectEvent<_>, cx| {
+                    let SelectEvent::Confirm(value) = event;
+                    let at = this.position(value.as_ref(), Direction::Render);
+                    this.draft.output_device_id = device_at(&this.outputs, at);
+                    this.preview(cx);
+                },
+            ),
+            cx.subscribe(&self.key, |this, _, event: &SelectEvent<_>, cx| {
+                let SelectEvent::Confirm(Some(name)) = event else {
+                    return;
+                };
+                if let Some(k) = CHOICES.iter().find(|k| k.name == name.as_ref()) {
+                    this.draft.push_to_talk_key = k.virtual_key;
+                    this.preview(cx);
+                }
+            }),
+            on_slider(&self.gain, cx, |d, v| d.input_gain = v / PERCENT),
+            on_slider(&self.volume, cx, |d, v| d.output_volume = v / PERCENT),
+            on_slider(&self.threshold, cx, |d, v| d.voice_activation_db = v),
+        ]
+    }
+
+    /// Wo ein gewaehlter Name in der Liste steht.
+    fn position(&self, value: Option<&SharedString>, direction: Direction) -> usize {
+        let devices = match direction {
+            Direction::Capture => &self.inputs,
+            Direction::Render => &self.outputs,
+        };
+        value
+            .and_then(|v| device_names(devices).iter().position(|n| n == v))
+            .unwrap_or(0)
+    }
+
+    fn preview(&mut self, cx: &mut Context<Self>) {
+        let draft = self.draft.clone();
+        self.view
+            .update(cx, |v, _| v.client_mut().preview_settings(&draft));
+        cx.notify();
+    }
+
+    fn apply(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.applied = true;
+        let draft = self.draft.clone();
+        self.view.update(cx, |v, cx| {
+            v.client_mut().apply_settings(&draft);
+            v.after_change(window, cx);
+        });
+    }
+
+    /// Escape, "Abbrechen" oder das Kreuz: der alte Stand gilt wieder.
+    fn restore(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.applied {
+            return;
+        }
+        let original = self.original.clone();
+        self.view.update(cx, |v, cx| {
+            v.client_mut().preview_settings(&original);
+            v.after_change(window, cx);
+        });
+    }
+
+    fn set_appearance(&mut self, at: usize, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(a) = APPEARANCES.get(at) {
+            self.draft.appearance = *a;
+            self.preview(cx);
+            self.view.update(cx, |v, cx| v.apply_theme(window, cx));
+        }
+    }
+}
+
+impl SettingsForm {
+    fn sound(&self, cx: &mut Context<Self>) -> Form {
+        let d = &self.draft;
+        let transmit_at = TRANSMIT_MODES.iter().position(|m| *m == d.transmit_mode);
+        Form::new()
+            .child(
+                Field::new().label("Senden").child(
+                    RadioGroup::vertical("transmit")
+                        .children(TRANSMIT_MODES.map(Transmit::label))
+                        .selected_index(transmit_at)
+                        .on_click(cx.listener(|this, at: &usize, _, cx| {
+                            if let Some(m) = TRANSMIT_MODES.get(*at) {
+                                this.draft.transmit_mode = *m;
+                                this.preview(cx);
+                            }
+                        })),
+                ),
+            )
+            .child(
+                Field::new()
+                    .label("Taste für Push-to-Talk")
+                    .child(Select::new(&self.key)),
+            )
+            .child(
+                Field::new()
+                    .label("Mikrofon")
+                    .child(Select::new(&self.input_device)),
+            )
+            .child(
+                Field::new()
+                    .label("Lautsprecher")
+                    .child(Select::new(&self.output_device)),
+            )
+            .child(
+                Field::new()
+                    .label(format!(
+                        "Mikrofon verstärken · {:.0} %",
+                        d.input_gain * PERCENT
+                    ))
+                    .child(Slider::new(&self.gain)),
+            )
+            .child(
+                Field::new()
+                    .label(format!("Lautstärke · {:.0} %", d.output_volume * PERCENT))
+                    .child(Slider::new(&self.volume)),
+            )
+            .child(
+                Field::new()
+                    .label(format!(
+                        "Schwelle der Sprachaktivierung · {:.0} dB",
+                        d.voice_activation_db
+                    ))
+                    .child(Slider::new(&self.threshold)),
+            )
+            .child(
+                Field::new().label_indent(false).child(
+                    Switch::new("noise")
+                        .label("Rauschen unterdrücken")
+                        .checked(d.noise_suppression)
+                        .on_click(cx.listener(|this, on: &bool, _, cx| {
+                            this.draft.noise_suppression = *on;
+                            this.preview(cx);
+                        })),
+                ),
+            )
+    }
+
+    fn general(&self, cx: &mut Context<Self>) -> Form {
+        let d = &self.draft;
+        let appearance_at = APPEARANCES.iter().position(|a| *a == d.appearance);
+        Form::new()
+            .child(
+                Field::new()
+                    .label("Dein Name")
+                    .child(Input::new(&self.nickname)),
+            )
+            .child(
+                Field::new().label("Darstellung").child(
+                    RadioGroup::vertical("appearance")
+                        .children(APPEARANCE_LABELS)
+                        .selected_index(appearance_at)
+                        .on_click(cx.listener(|this, at: &usize, window, cx| {
+                            this.set_appearance(*at, window, cx);
+                        })),
+                ),
+            )
+            .child(
+                Field::new().label_indent(false).child(
+                    Switch::new("join-sounds")
+                        .label("Töne beim Betreten und Verlassen")
+                        .checked(d.sounds.join_leave)
+                        .on_click(cx.listener(|this, on: &bool, _, cx| {
+                            this.draft.sounds.join_leave = *on;
+                            this.preview(cx);
+                        })),
+                ),
+            )
+            .child(
+                Field::new().label_indent(false).child(
+                    Switch::new("chat-sounds")
+                        .label("Ton bei neuen Nachrichten")
+                        .checked(d.sounds.chat)
+                        .on_click(cx.listener(|this, on: &bool, _, cx| {
+                            this.draft.sounds.chat = *on;
+                            this.preview(cx);
+                        })),
+                ),
+            )
+            .child(
+                Field::new().label_indent(false).child(
+                    div()
+                        .text_xs()
+                        .text_color(cx.theme().muted_foreground)
+                        .child("Änderungen gelten sofort; gespeichert wird mit „Übernehmen“."),
+                ),
+            )
+    }
+}
+
+impl Render for SettingsForm {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let heading = |text: &'static str| div().font_semibold().text_lg().child(text);
+        let sound = self.sound(cx);
+        let general = self.general(cx);
+        h_flex()
+            .gap_8()
+            .items_start()
+            .child(v_flex().flex_1().gap_3().child(heading("Ton")).child(sound))
+            .child(
+                v_flex()
+                    .flex_1()
+                    .gap_3()
+                    .child(heading("Allgemein"))
+                    .child(general),
+            )
+    }
+}
+
+/// Womit der Dialog aufgeht: der Stand und die Geraete zur Wahl.
+pub(super) struct Start {
+    pub(super) settings: Settings,
+    pub(super) inputs: Vec<AudioDevice>,
+    pub(super) outputs: Vec<AudioDevice>,
+}
+
+pub(super) fn open(view: Entity<ClientView>, start: Start, window: &mut Window, cx: &mut App) {
+    let form = cx.new(|cx| SettingsForm::new(view, start, window, cx));
+    window.open_dialog(cx, move |dialog, _, _| {
+        let (cancel, apply, closed) = (form.clone(), form.clone(), form.clone());
+        dialog
+            .title("Einstellungen")
+            .w(px(DIALOG_W))
+            .child(form.clone())
+            .on_close(move |_, window, cx| {
+                closed.update(cx, |f, cx| f.restore(window, cx));
+            })
+            .footer(
+                h_flex()
+                    .gap_2()
+                    .justify_end()
+                    .child(Button::new("settings-cancel").label("Abbrechen").on_click(
+                        move |_, window, cx| {
+                            cancel.update(cx, |f, cx| f.restore(window, cx));
+                            window.close_dialog(cx);
+                        },
+                    ))
+                    .child(
+                        Button::new("settings-apply")
+                            .primary()
+                            .label("Übernehmen")
+                            .on_click(move |_, window, cx| {
+                                apply.update(cx, |f, cx| f.apply(window, cx));
+                                window.close_dialog(cx);
+                            }),
+                    ),
+            )
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn devices() -> Vec<AudioDevice> {
+        vec![
+            AudioDevice {
+                id: "a".into(),
+                name: "Headset".into(),
+                is_default: true,
+            },
+            AudioDevice {
+                id: "b".into(),
+                name: "Kamera".into(),
+                is_default: false,
+            },
+        ]
+    }
+
+    #[test]
+    fn device_choices_map_to_ids_and_back() {
+        let d = devices();
+        assert_eq!(
+            device_names(&d),
+            [
+                SharedString::from(DEFAULT_DEVICE),
+                "Headset ★".into(),
+                "Kamera".into()
+            ]
+        );
+        assert_eq!(device_index(&d, None), 0);
+        assert_eq!(device_index(&d, Some("b")), 2);
+        assert_eq!(device_index(&d, Some("weg")), 0, "unbekannt ist Standard");
+        assert_eq!(device_at(&d, 0), None);
+        assert_eq!(device_at(&d, 1).as_deref(), Some("a"));
+        assert_eq!(device_at(&d, 9), None);
+    }
+}

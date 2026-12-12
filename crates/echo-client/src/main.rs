@@ -1,6 +1,6 @@
-//! echo-client: der Sprachchat-Client als eine Exe.
+//! echo-client: der Sprachchat-Client fuer Windows, Linux und macOS.
 //!
-//! `echo-client [--data <ordner>] [--shot bild.png [--view chat|getrennt|verbinden|hostschluessel|einstellungen]]`
+//! `echo-client [--data <ordner>] [--shot bild.png [--view chat|getrennt|verbinden|hostschluessel|einstellungen] [--dark] [--size BxH]]`
 
 // Ohne Konsolenfenster, ausser im Debug-Build (Meldungen beim Entwickeln).
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
@@ -11,13 +11,18 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::Arc;
 
-use anyhow::{Context, anyhow};
+use anyhow::{Context as _, anyhow};
 use clap::Parser;
 use echo_client::paths::ClientPaths;
-use echo_client::shot::{self, View};
+use echo_client::shot::{self, Shot, View};
+use echo_client::ui::ClientView;
 use echo_client::voice::{LiveVoice, WakeCell};
-use echo_client::{host, selftest, start};
-use kurbo::Size;
+use echo_client::{selftest, start};
+use gpui_kit::{
+    App, AppContext as _, Bounds, TaskExt as _, TitlebarOptions, WindowBounds, WindowOptions, px,
+    size,
+};
+use tokio::sync::Notify;
 
 #[derive(Debug, Parser)]
 #[command(
@@ -30,7 +35,7 @@ struct Args {
     #[arg(long)]
     data: Option<PathBuf>,
 
-    /// Ohne Fenster mit erfundenen Daten als PNG zeichnen und beenden.
+    /// Mit erfundenen Daten als PNG zeichnen und beenden.
     #[arg(long)]
     shot: Option<PathBuf>,
 
@@ -44,11 +49,7 @@ struct Args {
 
     /// Logische Groesse fuer --shot, etwa 1280x800.
     #[arg(long, default_value = "1280x800", value_parser = parse_size)]
-    size: Size,
-
-    /// Skalierung fuer --shot.
-    #[arg(long, default_value_t = 1.0)]
-    scale: f64,
+    size: (f32, f32),
 
     /// Mikrofon, Lautsprecher und Bildschirmaufnahme pruefen und beenden.
     #[arg(long)]
@@ -63,16 +64,16 @@ fn parse_view(value: &str) -> Result<View, String> {
 }
 
 /// „1280x800“; beide Kanten zwischen 200 und 8000.
-fn parse_size(value: &str) -> Result<Size, String> {
+fn parse_size(value: &str) -> Result<(f32, f32), String> {
     let edge = |v: &str| {
         v.trim()
-            .parse::<f64>()
+            .parse::<f32>()
             .ok()
             .filter(|v| (200.0..=8000.0).contains(v))
     };
     value
         .split_once(['x', '×'])
-        .and_then(|(w, h)| Some(Size::new(edge(w)?, edge(h)?)))
+        .and_then(|(w, h)| Some((edge(w)?, edge(h)?)))
         .ok_or_else(|| format!("BxH erwartet, nicht „{value}“"))
 }
 
@@ -98,8 +99,13 @@ fn run(args: &Args) -> anyhow::Result<ExitCode> {
         });
     }
     if let Some(path) = &args.shot {
-        shot::write(path, args.view, args.dark, args.size, args.scale, None)
-            .with_context(|| format!("{} nicht schreibbar", path.display()))?;
+        shot::run(Shot {
+            path: path.clone(),
+            view: args.view,
+            dark: args.dark,
+            size: args.size,
+        })
+        .with_context(|| format!("{} nicht schreibbar", path.display()))?;
         return Ok(ExitCode::SUCCESS);
     }
     let paths = match &args.data {
@@ -109,13 +115,37 @@ fn run(args: &Args) -> anyhow::Result<ExitCode> {
         }
     };
     let runtime = tokio::runtime::Runtime::new().context("tokio")?;
-    // Session und Ton wecken das Fenster; den Wecker gibt es erst mit ihm.
+    // Session und Ton wecken die Ansicht ueber denselben Wecker.
+    let notify = Arc::new(Notify::new());
     let wake = WakeCell::new();
-    let mut started = start::open(&paths, runtime.handle().clone(), false, |session| {
+    let to_notify = Arc::clone(&notify);
+    wake.set(Box::new(move || to_notify.notify_one()));
+    let started = start::open(&paths, runtime.handle().clone(), |session| {
         Box::new(LiveVoice::new(session.clone(), Arc::clone(&wake)))
     })?;
     let session_wake = Arc::clone(&wake);
     started.session.on_change(move || session_wake.wake());
-    host::run(&mut started.app, |waker| wake.set(waker))?;
+    let client = started.client;
+    gpui_kit::application()
+        .with_assets(gpui_kit::assets::AllAssets)
+        .run(move |cx: &mut App| {
+            gpui_kit::init(cx);
+            let bounds = Bounds::centered(None, size(px(shot::SIZE.0), px(shot::SIZE.1)), cx);
+            let options = WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(bounds)),
+                titlebar: Some(TitlebarOptions {
+                    title: Some("echo".into()),
+                    ..TitlebarOptions::default()
+                }),
+                ..WindowOptions::default()
+            };
+            gpui_kit::open_window(options, cx, move |window, cx| {
+                let view = cx.new(|cx| ClientView::new(client, window, cx));
+                view.update(cx, |v, cx| v.watch(notify, window, cx));
+                view
+            })
+            .detach_and_log_err(cx);
+        });
+    drop(runtime);
     Ok(ExitCode::SUCCESS)
 }

@@ -1,17 +1,18 @@
-//! Der Client von echo als Bibliothek: Oberflaeche (`app`), Verbindung
-//! (`link`), Fenster (`host`) und `--shot`. Die Exe in `main.rs` liest nur
-//! die Kommandozeile und ruft [`start`].
+//! Der Client von echo als Bibliothek: der Kern ohne Oberflaeche
+//! (`client`), die Ansichten auf gpui-kit (`ui`), die Verbindung (`link`)
+//! und `--shot`. Die Exe in `main.rs` liest nur die Kommandozeile.
 
 #![forbid(unsafe_code)]
 
-pub mod app;
+pub mod chat;
+pub mod client;
 pub mod demo;
-pub mod host;
 pub mod link;
 pub mod paths;
 pub mod selftest;
 pub mod settings;
 pub mod shot;
 pub mod start;
-mod units;
+pub mod tree;
+pub mod ui;
 pub mod voice;

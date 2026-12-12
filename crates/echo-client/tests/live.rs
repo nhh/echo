@@ -13,7 +13,6 @@ use echo_client::start;
 use echo_client::voice::Silent;
 use echo_core::{ConnectOptions, ConnectionState, EventKind, ServerSnapshot};
 use echo_server::{EchoServer, ServerOptions, ServerPaths, ServerSettings};
-use kurbo::Size;
 use tempfile::TempDir;
 use tokio::runtime::Runtime;
 
@@ -58,10 +57,8 @@ impl Setup {
     fn client(&self) -> (start::Started, TempDir) {
         let dir = TempDir::new().unwrap();
         let paths = ClientPaths::in_folder(dir.path());
-        let started = start::open(&paths, self.runtime.handle().clone(), false, |_| {
-            Box::new(Silent)
-        })
-        .unwrap();
+        let started =
+            start::open(&paths, self.runtime.handle().clone(), |_| Box::new(Silent)).unwrap();
         (started, dir)
     }
 
@@ -185,13 +182,18 @@ fn trusting_a_key_connects() {
 }
 
 #[test]
-fn the_app_draws_frames_on_a_live_session() {
+fn the_client_pumps_a_live_session() {
     let setup = Setup::new();
     let (mut started, _dir) = setup.client();
-    let _ = started
-        .app
-        .frame(Size::new(1280.0, 800.0), Duration::from_millis(16));
-    assert!(!started.app.ui.draw.is_empty());
+    started.client.pump();
+    assert!(!started.client.connected());
+    assert_eq!(
+        started
+            .client
+            .server_info(&started.client.snapshot())
+            .status(),
+        "Nicht verbunden"
+    );
 }
 
 fn until_present(link: &LiveLink, name: &str) -> u16 {

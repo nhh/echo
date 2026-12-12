@@ -1,0 +1,215 @@
+//! Die Seitenleiste: oben der Server mit Status und Menue, in der Mitte der
+//! Baum, unten die Eigenleiste mit Pegel und den Knoepfen fuer Mikrofon,
+//! Ton, Abwesend und Einstellungen.
+
+use echo_core::{ConnectionState, ServerSnapshot};
+use gpui_kit::assets::IconName;
+use gpui_kit::component::avatar::Avatar;
+use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
+use gpui_kit::component::progress::Progress;
+use gpui_kit::component::spinner::Spinner;
+use gpui_kit::component::{
+    ActiveTheme as _, Disableable as _, Selectable as _, Sizable as _, StyledExt as _,
+};
+use gpui_kit::component::{h_flex, v_flex};
+use gpui_kit::{
+    AnyElement, Context, IntoElement, ParentElement as _, Styled as _, Window, div,
+    prelude::FluentBuilder as _, px,
+};
+
+use super::ClientView;
+use crate::client::{Me, Presence, ServerInfo};
+
+const HEADER_H: f32 = 64.0;
+const SELF_BAR_H: f32 = 72.0;
+const METER_W: f32 = 88.0;
+const METER_H: f32 = 4.0;
+const PERCENT: f32 = 100.0;
+
+pub(super) fn render(
+    view: &mut ClientView,
+    snapshot: &ServerSnapshot,
+    window: &mut Window,
+    cx: &mut Context<ClientView>,
+) -> AnyElement {
+    let info = view.client.server_info(snapshot);
+    let me = view.client.me(snapshot);
+    v_flex()
+        .size_full()
+        .bg(cx.theme().sidebar)
+        .text_color(cx.theme().sidebar_foreground)
+        .border_r_1()
+        .border_color(cx.theme().sidebar_border)
+        .child(header(&info, cx))
+        .child(
+            div()
+                .flex_1()
+                .min_h_0()
+                .child(super::tree::render(view, snapshot, window, cx)),
+        )
+        .child(self_bar(&me, cx))
+        .into_any_element()
+}
+
+fn header(info: &ServerInfo, cx: &mut Context<ClientView>) -> impl IntoElement {
+    let connected = info.state != ConnectionState::Disconnected;
+    let name = if info.name.is_empty() {
+        "echo".to_owned()
+    } else {
+        info.name.clone()
+    };
+    let view = cx.entity();
+    let menu = Button::new("server-menu")
+        .ghost()
+        .small()
+        .icon(IconName::Ellipsis)
+        .tooltip("Menü")
+        .dropdown_menu(move |menu, _, _| {
+            let (connect, settings, disconnect) = (view.clone(), view.clone(), view.clone());
+            menu.item(
+                PopupMenuItem::new("Verbinden …").on_click(move |_, window, cx| {
+                    connect.update(cx, |v, cx| v.open_connect(window, cx));
+                }),
+            )
+            .item(
+                PopupMenuItem::new("Einstellungen …").on_click(move |_, window, cx| {
+                    settings.update(cx, |v, cx| v.open_settings(window, cx));
+                }),
+            )
+            .separator()
+            .item(PopupMenuItem::new("Trennen").disabled(!connected).on_click(
+                move |_, window, cx| {
+                    disconnect.update(cx, |v, cx| {
+                        v.client.disconnect();
+                        v.after_change(window, cx);
+                    });
+                },
+            ))
+        });
+    h_flex()
+        .h(px(HEADER_H))
+        .px_3()
+        .gap_3()
+        .border_b_1()
+        .border_color(cx.theme().sidebar_border)
+        .child(Avatar::new().name(name.clone()))
+        .child(
+            v_flex()
+                .flex_1()
+                .min_w_0()
+                .child(div().font_semibold().truncate().child(name))
+                .child(
+                    h_flex()
+                        .gap_1()
+                        .text_xs()
+                        .text_color(cx.theme().muted_foreground)
+                        .when(info.state == ConnectionState::Connecting, |row| {
+                            row.child(Spinner::new().xsmall())
+                        })
+                        .child(info.status()),
+                ),
+        )
+        .child(menu)
+}
+
+fn self_bar(me: &Me, cx: &mut Context<ClientView>) -> impl IntoElement {
+    let presence = match me.presence {
+        Presence::Offline => "Nicht verbunden",
+        Presence::Online => me.mode,
+        Presence::Away => "Abwesend",
+    };
+    let meter_color = if me.transmitting {
+        cx.theme().success
+    } else {
+        cx.theme().muted_foreground
+    };
+    h_flex()
+        .h(px(SELF_BAR_H))
+        .px_3()
+        .gap_2()
+        .border_t_1()
+        .border_color(cx.theme().sidebar_border)
+        .child(Avatar::new().name(me.name.clone()).small())
+        .child(
+            v_flex()
+                .flex_1()
+                .min_w_0()
+                .gap_1()
+                .child(div().font_semibold().truncate().child(me.name.clone()))
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(cx.theme().muted_foreground)
+                        .child(presence),
+                )
+                .child(
+                    div().w(px(METER_W)).h(px(METER_H)).child(
+                        Progress::new("level")
+                            .value(me.level * PERCENT)
+                            .color(meter_color),
+                    ),
+                ),
+        )
+        .child(
+            Button::new("mic")
+                .ghost()
+                .small()
+                .icon(if me.mic_muted {
+                    IconName::MicOff
+                } else {
+                    IconName::Mic
+                })
+                .selected(me.mic_muted)
+                .tooltip(if me.mic_muted {
+                    "Mikrofon an"
+                } else {
+                    "Mikrofon aus"
+                })
+                .on_click(cx.listener(|v, _, window, cx| {
+                    v.client.toggle_mic();
+                    v.after_change(window, cx);
+                })),
+        )
+        .child(
+            Button::new("speaker")
+                .ghost()
+                .small()
+                .icon(if me.speaker_muted {
+                    IconName::HeadphoneOff
+                } else {
+                    IconName::Headphones
+                })
+                .selected(me.speaker_muted)
+                .tooltip(if me.speaker_muted {
+                    "Ton an"
+                } else {
+                    "Ton aus"
+                })
+                .on_click(cx.listener(|v, _, window, cx| {
+                    v.client.toggle_speaker();
+                    v.after_change(window, cx);
+                })),
+        )
+        .child(
+            Button::new("away")
+                .ghost()
+                .small()
+                .icon(IconName::Moon)
+                .selected(me.presence == Presence::Away)
+                .disabled(me.presence == Presence::Offline)
+                .tooltip("Abwesend")
+                .on_click(cx.listener(|v, _, window, cx| {
+                    v.client.toggle_away();
+                    v.after_change(window, cx);
+                })),
+        )
+        .child(
+            Button::new("settings")
+                .ghost()
+                .small()
+                .icon(IconName::Settings)
+                .tooltip("Einstellungen")
+                .on_click(cx.listener(|v, _, window, cx| v.open_settings(window, cx))),
+        )
+}

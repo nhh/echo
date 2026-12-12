@@ -9,21 +9,21 @@ use std::collections::HashSet;
 use echo_core::{ChatArchive, ChatLine, ChatScope, SystemKind};
 
 /// So viele Zeilen behaelt der Chat; aeltere fallen vorne heraus.
-pub(crate) const MAX_LINES: usize = 2000;
+pub const MAX_LINES: usize = 2000;
 
 /// Ein Gespraech in der Leiste ueber dem Verlauf.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Conversation {
-    pub(crate) kind: ConversationKind,
-    pub(crate) name: String,
-    pub(crate) unread: u32,
+pub struct Conversation {
+    pub kind: ConversationKind,
+    pub name: String,
+    pub unread: u32,
     /// Die erste Nachricht, die ungelesen ankam; beim Oeffnen steht davor
     /// die Linie "Neu" (echo-109).
     first_unread: Option<LineKey>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum ConversationKind {
+pub enum ConversationKind {
     Channel,
     Server,
     /// Mit dem Fingerabdruck des Gegenuebers.
@@ -33,14 +33,14 @@ pub(crate) enum ConversationKind {
 /// Woran eine Zeile wiedererkannt wird: Archiv und Nummer, bei
 /// Systemzeilen ihre Stelle beim Ankommen.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub(crate) enum LineKey {
+pub enum LineKey {
     Archived(ChatArchive, i64),
     Local(u64),
 }
 
 /// Der Stand des Chats.
 #[derive(Debug)]
-pub(crate) struct ChatModel {
+pub struct ChatModel {
     lines: Vec<(LineKey, ChatLine)>,
     known: HashSet<(ChatArchive, i64)>,
     conversations: Vec<Conversation>,
@@ -88,39 +88,34 @@ impl Conversation {
 }
 
 impl ChatModel {
-    pub(crate) fn conversations(&self) -> &[Conversation] {
+    #[must_use]
+    pub fn conversations(&self) -> &[Conversation] {
         &self.conversations
     }
 
-    pub(crate) fn active(&self) -> usize {
+    #[must_use]
+    pub fn active(&self) -> usize {
         self.active
     }
 
-    pub(crate) fn active_kind(&self) -> &ConversationKind {
+    #[must_use]
+    pub fn active_kind(&self) -> &ConversationKind {
         &self.conversations[self.active].kind
     }
 
-    pub(crate) fn revision(&self) -> u64 {
+    #[must_use]
+    pub fn revision(&self) -> u64 {
         self.revision
     }
 
     /// Wo im offenen Gespraech die Linie "Neu" steht.
-    pub(crate) fn new_since(&self) -> Option<&LineKey> {
+    #[must_use]
+    pub fn new_since(&self) -> Option<&LineKey> {
         self.new_since.as_ref()
     }
 
-    /// Ungelesen in allen Gespraechen ausser dem offenen.
-    pub(crate) fn unread_elsewhere(&self) -> u32 {
-        self.conversations
-            .iter()
-            .enumerate()
-            .filter(|(i, _)| *i != self.active)
-            .map(|(_, c)| c.unread)
-            .sum()
-    }
-
     /// Der Kanal, in dem man ist: "Kanal" zeigt nur dessen Verlauf.
-    pub(crate) fn set_current_channel(&mut self, channel: u64) {
+    pub fn set_current_channel(&mut self, channel: u64) {
         if self.current_channel != channel {
             self.current_channel = channel;
             self.revision += 1;
@@ -128,7 +123,7 @@ impl ChatModel {
     }
 
     /// Oeffnet ein Gespraech; es gilt als gelesen.
-    pub(crate) fn activate(&mut self, index: usize) {
+    pub fn activate(&mut self, index: usize) {
         if index >= self.conversations.len() || index == self.active {
             return;
         }
@@ -137,13 +132,13 @@ impl ChatModel {
     }
 
     /// Oeffnet das private Gespraech mit `peer` (und legt es an).
-    pub(crate) fn open_private(&mut self, peer: &str, name: &str) {
+    pub fn open_private(&mut self, peer: &str, name: &str) {
         let index = self.private_index(peer, name);
         self.activate(index);
     }
 
     /// Vergisst alle Zeilen, etwa beim neuen Verbinden; die Gespraeche bleiben.
-    pub(crate) fn clear(&mut self) {
+    pub fn clear(&mut self) {
         self.lines.clear();
         self.known.clear();
         self.new_since = None;
@@ -155,24 +150,24 @@ impl ChatModel {
     }
 
     /// Der Verlauf beim Verbinden: zaehlt nicht als ungelesen.
-    pub(crate) fn load(&mut self, history: Vec<ChatLine>) {
+    pub fn load(&mut self, history: Vec<ChatLine>) {
         for line in history {
             self.insert(line, true);
         }
     }
 
     /// Eine neue Zeile; liefert false, wenn sie schon da war.
-    pub(crate) fn add(&mut self, line: ChatLine) -> bool {
+    pub fn add(&mut self, line: ChatLine) -> bool {
         self.insert(line, false)
     }
 
     /// Eine Meldung des Clients selbst.
-    pub(crate) fn system(&mut self, kind: SystemKind, text: &str) {
+    pub fn system(&mut self, kind: SystemKind, text: &str) {
         self.add(ChatLine::system(kind, text));
     }
 
     /// Die Zeilen des offenen Gespraechs in ihrer Reihenfolge.
-    pub(crate) fn visible(&self) -> impl Iterator<Item = &(LineKey, ChatLine)> {
+    pub fn visible(&self) -> impl Iterator<Item = &(LineKey, ChatLine)> {
         let kind = &self.conversations[self.active].kind;
         self.lines
             .iter()
@@ -282,6 +277,10 @@ mod tests {
 
     use super::*;
 
+    fn unread(chat: &ChatModel) -> u32 {
+        chat.conversations().iter().map(|c| c.unread).sum()
+    }
+
     fn line(archive: ChatArchive, from: &str, text: &str, seq: i64) -> ChatLine {
         ChatLine {
             time: SystemTime::UNIX_EPOCH + Duration::from_secs(u64::try_from(seq).unwrap() * 60),
@@ -333,7 +332,7 @@ mod tests {
         chat.add(first);
         chat.add(line(ChatArchive::server(), "Anduin", "b", 2));
         assert_eq!(chat.conversations()[SERVER].unread, 2);
-        assert_eq!(chat.unread_elsewhere(), 2);
+        assert_eq!(unread(&chat), 2);
         chat.activate(SERVER);
         assert_eq!(chat.conversations()[SERVER].unread, 0);
         assert_eq!(
@@ -343,7 +342,7 @@ mod tests {
         let mut own = line(ChatArchive::channel(0), "Thrall", "selbst", 3);
         own.own = true;
         chat.add(own);
-        assert_eq!(chat.unread_elsewhere(), 0, "eigene Zeilen sind gelesen");
+        assert_eq!(unread(&chat), 0, "eigene Zeilen sind gelesen");
     }
 
     #[test]

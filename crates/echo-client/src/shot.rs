@@ -1,22 +1,24 @@
-//! `--shot`: die Oberflaeche ohne Fenster und ohne GPU mit vello_cpu in ein
-//! PNG, mit dem erfundenen Server aus `demo` (wie `UiHost.Shot`). Zwei
-//! Frames, damit Uebergaenge am Ziel stehen.
+//! `--shot`: die Oberflaeche mit dem erfundenen Server aus `demo` in ein
+//! PNG (wie `UiHost.Shot`). Ein unsichtbares Fenster zeichnet ein Bild,
+//! GPUI liest es ueber `Window::render_to_image` zurueck.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use echo_ui::gfx::cpu::{CpuRenderer, Pixmap, ShotError, write_png};
-use kurbo::{Affine, Point, Size};
+use echo_core::ConnectOptions;
+use gpui_kit::{App, AppContext as _, AsyncApp, Bounds, WindowBounds, WindowOptions, px, size};
 
-use crate::app::{ClientApp, Scene};
+use crate::client::{Client, HostKeyPrompt, Prompt};
 use crate::demo::{DemoLink, DemoVoice};
-use crate::units::px_of;
+use crate::settings::Appearance;
+use crate::ui::{ClientView, Scene};
 use crate::voice::{Silent, Voice};
 
 /// Standardgroesse wie im C#-Client.
-pub const SIZE: Size = Size::new(1280.0, 800.0);
-/// Der zweite Frame liegt hinter allen Uebergaengen.
-const SETTLED: Duration = Duration::from_secs(1);
+pub const SIZE: (f32, f32) = (1280.0, 800.0);
+/// So lange laufen Einblenden von Dialogen und Meldungen, bevor das Bild
+/// entsteht.
+const SETTLE: Duration = Duration::from_millis(600);
 
 /// Welcher Zustand aufgenommen wird; die Namen wie `--tab` im C#-Client.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -58,93 +60,177 @@ impl View {
         Self::ALL.into_iter().find(|v| v.name() == name)
     }
 
-    fn app(self, dark: bool) -> ClientApp {
-        let (link, scene) = match self {
-            View::Chat => (DemoLink::connected(), Scene::Live),
-            View::Disconnected => (DemoLink::disconnected(), Scene::Live),
-            View::Connect => (DemoLink::disconnected(), Scene::Connect),
-            View::HostKey => (DemoLink::disconnected(), Scene::HostKey),
-            View::Settings => (DemoLink::connected(), Scene::Settings),
+    fn connected(self) -> bool {
+        matches!(self, View::Chat | View::Settings)
+    }
+
+    fn scene(self) -> Scene {
+        match self {
+            View::Chat | View::Disconnected | View::HostKey => Scene::Live,
+            View::Connect => Scene::Connect,
+            View::Settings => Scene::Settings,
+        }
+    }
+
+    fn client(self, dark: bool) -> Client {
+        let link = if self.connected() {
+            DemoLink::connected()
+        } else {
+            DemoLink::disconnected()
         };
         // Ohne Verbindung spricht niemand.
-        let voice: Box<dyn Voice> = if matches!(self, View::Chat | View::Settings) {
+        let voice: Box<dyn Voice> = if self.connected() {
             Box::new(DemoVoice)
         } else {
             Box::new(Silent)
         };
-        ClientApp::demo(Box::new(link), voice, dark, scene)
+        let mut client = Client::demo(Box::new(link), voice);
+        let mut settings = client.settings().clone();
+        settings.appearance = if dark {
+            Appearance::Dark
+        } else {
+            Appearance::Light
+        };
+        client.preview_settings(&settings);
+        client
+    }
+
+    fn prompt(self) -> Option<Prompt> {
+        (self == View::HostKey).then(|| {
+            Prompt::HostKey(Box::new(HostKeyPrompt {
+                host: "voice.azeroth.example:9988".into(),
+                known: "SHA256:4c1f9a…d27e".into(),
+                offered: "SHA256:b80e33…91fa".into(),
+                options: ConnectOptions::new("voice.azeroth.example", "Thrall"),
+            }))
+        })
     }
 }
 
-/// Zeichnet `view` hell oder dunkel, logisch `size` gross, mit Faktor `scale`;
-/// `mouse` steht, wo der Zeiger ruht (Hover), sonst ausserhalb.
-#[must_use]
-pub fn render(view: View, dark: bool, size: Size, scale: f64, mouse: Option<Point>) -> Pixmap {
-    let mut app = view.app(dark);
-    for now in [Duration::ZERO, SETTLED] {
-        if let Some(at) = mouse {
-            app.ui.input.move_mouse(at);
-        }
-        let _ = app.frame(size, now);
-    }
-    let (w, h) = (px_of(size.width * scale), px_of(size.height * scale));
-    CpuRenderer::new().render(
-        &app.ui.draw,
-        w,
-        h,
-        Affine::scale(scale),
-        app.ui.theme.neutral_bg2,
-    )
+/// Was aufgenommen wird.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Shot {
+    pub path: PathBuf,
+    pub view: View,
+    pub dark: bool,
+    /// Logische Groesse in Pixeln.
+    pub size: (f32, f32),
 }
 
-/// Wie [`render`], als PNG nach `path`.
-pub fn write(
-    path: &Path,
-    view: View,
-    dark: bool,
-    size: Size,
-    scale: f64,
-    mouse: Option<Point>,
-) -> Result<(), ShotError> {
-    write_png(path, &render(view, dark, size, scale, mouse))
+#[derive(Debug, thiserror::Error)]
+pub enum ShotError {
+    #[error("Fenster: {0}")]
+    Window(String),
+    #[error("PNG: {0}")]
+    Png(#[from] png::EncodingError),
+    #[error("Datei: {0}")]
+    File(#[from] std::io::Error),
+}
+
+/// Startet GPUI, zeichnet `shot` und beendet die Anwendung wieder.
+pub fn run(shot: Shot) -> Result<(), ShotError> {
+    let result = std::rc::Rc::new(std::cell::RefCell::new(None));
+    let out = std::rc::Rc::clone(&result);
+    gpui_kit::application()
+        .with_assets(gpui_kit::assets::AllAssets)
+        .run(move |cx: &mut App| {
+            gpui_kit::init(cx);
+            cx.spawn(async move |cx| {
+                let done = capture(&shot, cx).await;
+                *out.borrow_mut() = Some(done);
+                // Ohne Fenster laeuft nichts mehr; die Anwendung endet.
+                cx.update(|cx| cx.quit());
+            })
+            .detach();
+        });
+    result
+        .borrow_mut()
+        .take()
+        .unwrap_or_else(|| Err(ShotError::Window("GPUI hat nicht gezeichnet".into())))
+}
+
+async fn capture(shot: &Shot, cx: &mut AsyncApp) -> Result<(), ShotError> {
+    let view = shot.view;
+    let client = view.client(shot.dark);
+    let (width, height) = shot.size;
+    let opened = cx.update(|cx| {
+        let bounds = Bounds::centered(None, size(px(width), px(height)), cx);
+        let options = WindowOptions {
+            window_bounds: Some(WindowBounds::Windowed(bounds)),
+            focus: false,
+            ..WindowOptions::default()
+        };
+        gpui_kit::open_window(options, cx, move |window, cx| {
+            cx.new(|cx| ClientView::new(client, window, cx))
+        })
+    });
+    let (handle, entity) = opened.await.map_err(window_error)?;
+    cx.update_window(handle, |_, window, cx| {
+        entity.update(cx, |v, cx| {
+            v.pump(window, cx);
+            v.open_scene(view.scene(), window, cx);
+            if let Some(prompt) = view.prompt() {
+                v.open_prompt(prompt, window, cx);
+            }
+        });
+    })
+    .map_err(window_error)?;
+    cx.background_executor().timer(SETTLE).await;
+    let image = cx
+        .update_window(handle, |_, window, cx| {
+            window.refresh();
+            window.draw(cx).clear(cx);
+            window.render_to_image()
+        })
+        .map_err(window_error)?
+        .map_err(window_error)?;
+    write_png(&shot.path, image.width(), image.height(), image.as_raw())
+}
+
+fn window_error(e: impl std::fmt::Display) -> ShotError {
+    ShotError::Window(e.to_string())
+}
+
+fn write_png(path: &Path, width: u32, height: u32, rgba: &[u8]) -> Result<(), ShotError> {
+    let file = std::io::BufWriter::new(std::fs::File::create(path)?);
+    let mut encoder = png::Encoder::new(file, width, height);
+    encoder.set_color(png::ColorType::Rgba);
+    encoder.set_depth(png::BitDepth::Eight);
+    encoder.write_header()?.write_image_data(rgba)?;
+    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
-    use echo_ui::gfx::cpu::pixel;
-
     use super::*;
 
     #[test]
-    fn views_have_names() {
+    fn views_have_names_and_scenes() {
         for v in View::ALL {
             assert_eq!(View::parse(v.name()), Some(v));
         }
         assert_eq!(View::parse("kino"), None);
+        assert_eq!(View::Settings.scene(), Scene::Settings);
+        assert_eq!(View::Connect.scene(), Scene::Connect);
+        assert!(View::HostKey.prompt().is_some());
+        assert!(View::Chat.prompt().is_none());
     }
 
     #[test]
-    fn every_view_renders_in_both_themes() {
-        for view in View::ALL {
-            for dark in [false, true] {
-                let shot = render(view, dark, SIZE, 0.25, Some(Point::new(400.0, 300.0)));
-                assert_eq!(shot.width(), px_of(SIZE.width * 0.25));
-                let bg = pixel(&shot, 0, 0);
-                let differs = (0..shot.height()).step_by(4).any(|y| {
-                    (0..shot.width())
-                        .step_by(4)
-                        .any(|x| pixel(&shot, x, y) != bg)
-                });
-                assert!(differs, "{} ohne Inhalt", view.name());
-            }
-        }
+    fn demo_clients_follow_the_view() {
+        let chat = View::Chat.client(true);
+        assert!(chat.connected());
+        assert_eq!(chat.settings().appearance, Appearance::Dark);
+        let away = View::Disconnected.client(false);
+        assert!(!away.connected());
+        assert_eq!(away.settings().appearance, Appearance::Light);
     }
 
     #[test]
     fn writes_a_png() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("chat.png");
-        write(&path, View::Chat, false, SIZE, 0.5, None).unwrap();
+        let path = dir.path().join("x.png");
+        write_png(&path, 2, 1, &[255, 0, 0, 255, 0, 255, 0, 255]).unwrap();
         let bytes = std::fs::read(&path).unwrap();
         assert_eq!(&bytes[1..4], b"PNG");
     }

@@ -1,0 +1,695 @@
+//! Der Client ohne Oberflaeche (wie `ClientApp.cs` ohne Zeichnen): leert
+//! die Ereignisse der Verbindung ([`Link`]), haelt Einstellungen, Favoriten
+//! und Chat und setzt um, was der Nutzer will. Was die Oberflaeche zeigen
+//! soll, aber nicht selbst haelt, liefert er als Daten: Meldungen
+//! ([`Notice`]) und Rueckfragen ([`Prompt`]). So laesst sich alles ohne
+//! Fenster pruefen; die GPUI-Ansichten in `ui` lesen nur und rufen Methoden.
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use echo_core::{
+    ChatLine, ChatScope, ConnectOptions, ConnectionState, EventKind, ServerSnapshot, SystemKind,
+};
+use echo_storage::{ClientDatabase, Favorite};
+use time::UtcOffset;
+
+use crate::chat::{ChatModel, ConversationKind};
+use crate::link::{Action, ChatTarget, Link};
+use crate::settings::Settings;
+use crate::tree::avatar_key;
+use crate::voice::{AudioDevice, ChannelCues, Cue, Direction, Voice};
+
+/// Wie lange Meldungen stehen (wie im C#-Client).
+const ERROR_NOTICE: Duration = Duration::from_secs(6);
+const POKE_NOTICE: Duration = Duration::from_secs(8);
+const LEAVE_NOTICE: Duration = Duration::from_secs(4);
+const INFO_NOTICE: Duration = Duration::from_secs(4);
+/// Darunter gilt das Mikrofon als still; die Anzeige muss nicht nachlaufen.
+const SILENT_LEVEL: f32 = 0.001;
+/// Grenzen fuer den Anteil der Seitenleiste am Fenster.
+pub const MIN_TREE_SHARE: f64 = 0.1;
+pub const MAX_TREE_SHARE: f64 = 0.7;
+
+/// Was der Client zwischen Starts behaelt: Einstellungen und Favoriten.
+/// Ohne Datei (`--shot`) bleibt alles im Speicher.
+#[derive(Debug, Default)]
+pub struct Store {
+    db: Option<Arc<ClientDatabase>>,
+}
+
+impl Store {
+    #[must_use]
+    pub fn new(db: Arc<ClientDatabase>) -> Self {
+        Self { db: Some(db) }
+    }
+
+    /// Nichts wird gespeichert.
+    #[must_use]
+    pub fn memory() -> Self {
+        Self::default()
+    }
+}
+
+/// Wie dringend eine Meldung ist; bestimmt Farbe und Symbol.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Intent {
+    Info,
+    Success,
+    Warning,
+    Error,
+}
+
+/// Eine Meldung am Rand des Fensters.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Notice {
+    pub intent: Intent,
+    pub title: String,
+    pub body: String,
+    /// `None`: bleibt, bis der Nutzer sie schliesst.
+    pub duration: Option<Duration>,
+}
+
+impl Notice {
+    fn timed(intent: Intent, title: &str, body: &str, duration: Duration) -> Self {
+        Self {
+            intent,
+            title: title.to_owned(),
+            body: body.to_owned(),
+            duration: Some(duration),
+        }
+    }
+}
+
+/// Ein Server zeigt einen anderen Schluessel als beim letzten Mal (echo-2).
+#[derive(Debug, Clone, PartialEq)]
+pub struct HostKeyPrompt {
+    pub host: String,
+    pub known: String,
+    pub offered: String,
+    pub options: ConnectOptions,
+}
+
+/// Eine Rueckfrage, die die Oberflaeche als Dialog zeigt.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Prompt {
+    HostKey(Box<HostKeyPrompt>),
+    /// Der Kanal will ein Passwort.
+    ChannelPassword {
+        channel: u64,
+        name: String,
+    },
+}
+
+/// Was der Kopf der Seitenleiste zeigt.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ServerInfo {
+    pub state: ConnectionState,
+    pub name: String,
+    pub online: usize,
+    pub round_trip: Option<Duration>,
+}
+
+impl ServerInfo {
+    /// Die Zeile unter dem Namen des Servers.
+    #[must_use]
+    pub fn status(&self) -> String {
+        match self.state {
+            ConnectionState::Connecting => "Verbinde …".to_owned(),
+            ConnectionState::Connected => match self.round_trip {
+                Some(rtt) => {
+                    let ms = rtt.as_millis().max(1);
+                    format!("Verbunden · {} online · {ms} ms", self.online)
+                }
+                None => format!("Verbunden · {} online", self.online),
+            },
+            ConnectionState::Disconnected => "Nicht verbunden".to_owned(),
+        }
+    }
+}
+
+/// Ob man da ist; "abwesend" geht nur verbunden.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Presence {
+    Offline,
+    Online,
+    Away,
+}
+
+/// Wer man selbst ist und wie man klingt, fuer die Eigenleiste.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Me {
+    /// Woran die Farbe des Kreises haengt.
+    pub key: String,
+    pub name: String,
+    pub mode: &'static str,
+    /// Pegel des Mikrofons 0 bis 1.
+    pub level: f32,
+    pub transmitting: bool,
+    pub mic_muted: bool,
+    pub speaker_muted: bool,
+    pub presence: Presence,
+}
+
+/// Der Client mit allem, was er zwischen zwei Bildern behaelt.
+pub struct Client {
+    link: Box<dyn Link>,
+    voice: Box<dyn Voice>,
+    channel_cues: ChannelCues,
+    store: Store,
+    settings: Settings,
+    favorites: Vec<Favorite>,
+    chat: ChatModel,
+    offset: UtcOffset,
+    away: bool,
+    was_connected: bool,
+    notices: Vec<Notice>,
+    prompts: Vec<Prompt>,
+}
+
+impl std::fmt::Debug for Client {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Client")
+            .field("state", &self.link.state())
+            .finish_non_exhaustive()
+    }
+}
+
+impl Client {
+    #[must_use]
+    pub fn new(
+        link: Box<dyn Link>,
+        voice: Box<dyn Voice>,
+        store: Store,
+        offset: UtcOffset,
+    ) -> Self {
+        let mut client = Self {
+            link,
+            voice,
+            channel_cues: ChannelCues::default(),
+            store,
+            settings: Settings::default(),
+            favorites: Vec::new(),
+            chat: ChatModel::default(),
+            offset,
+            away: false,
+            was_connected: false,
+            notices: Vec::new(),
+            prompts: Vec::new(),
+        };
+        client.load_store();
+        client.voice.apply(&client.settings);
+        client
+    }
+
+    /// Fuer `--shot`: Favoriten und Name aus den Demodaten.
+    #[must_use]
+    pub fn demo(link: Box<dyn Link>, voice: Box<dyn Voice>) -> Self {
+        let mut client = Self::new(link, voice, Store::memory(), UtcOffset::UTC);
+        client.favorites = crate::demo::favorites();
+        client.settings.nickname = "Thrall".into();
+        client
+    }
+
+    // --- Lesen ----------------------------------------------------------------------
+
+    #[must_use]
+    pub fn settings(&self) -> &Settings {
+        &self.settings
+    }
+
+    #[must_use]
+    pub fn favorites(&self) -> &[Favorite] {
+        &self.favorites
+    }
+
+    #[must_use]
+    pub fn chat(&self) -> &ChatModel {
+        &self.chat
+    }
+
+    #[must_use]
+    pub fn offset(&self) -> UtcOffset {
+        self.offset
+    }
+
+    #[must_use]
+    pub fn snapshot(&self) -> Arc<ServerSnapshot> {
+        self.link.snapshot()
+    }
+
+    #[must_use]
+    pub fn state(&self) -> ConnectionState {
+        self.link.state()
+    }
+
+    #[must_use]
+    pub fn connected(&self) -> bool {
+        self.link.state() == ConnectionState::Connected
+    }
+
+    #[must_use]
+    pub fn voice(&self) -> &dyn Voice {
+        self.voice.as_ref()
+    }
+
+    #[must_use]
+    pub fn devices(&self, direction: Direction) -> Vec<AudioDevice> {
+        self.voice.devices(direction)
+    }
+
+    /// Spricht jemand oder ist das Mikrofon laut? Dann laufen Pegel und
+    /// Sprechringe ohne Ereignis weiter, und die Oberflaeche zeichnet nach.
+    #[must_use]
+    pub fn sound_running(&self) -> bool {
+        self.voice.input_level() > SILENT_LEVEL
+            || self.voice.transmitting()
+            || self.voice.anyone_talking()
+    }
+
+    /// Spricht `client` gerade? Bei einem selbst zaehlt das Senden.
+    #[must_use]
+    pub fn talking(&self, client: u16, snapshot: &ServerSnapshot) -> bool {
+        if snapshot.me().is_some_and(|me| me.id == client) {
+            self.voice.transmitting()
+        } else {
+            self.voice.talking(client)
+        }
+    }
+
+    #[must_use]
+    pub fn server_info(&self, snapshot: &ServerSnapshot) -> ServerInfo {
+        ServerInfo {
+            state: self.link.state(),
+            name: snapshot.server_name.clone(),
+            online: snapshot.clients.len(),
+            round_trip: self.link.round_trip(),
+        }
+    }
+
+    #[must_use]
+    pub fn me(&self, snapshot: &ServerSnapshot) -> Me {
+        let me = snapshot.me();
+        let name = me.map_or_else(|| self.settings.nickname.clone(), |c| c.name.clone());
+        let key = me
+            .map(avatar_key)
+            .map_or_else(|| name.clone(), str::to_owned);
+        Me {
+            key,
+            name,
+            mode: self.settings.transmit_mode.label(),
+            level: self.voice.input_level(),
+            transmitting: self.voice.transmitting(),
+            mic_muted: self.settings.mic_muted,
+            speaker_muted: self.settings.speaker_muted,
+            presence: match (self.connected(), self.away) {
+                (false, _) => Presence::Offline,
+                (true, false) => Presence::Online,
+                (true, true) => Presence::Away,
+            },
+        }
+    }
+
+    /// Die Meldungen seit dem letzten Aufruf.
+    pub fn take_notices(&mut self) -> Vec<Notice> {
+        std::mem::take(&mut self.notices)
+    }
+
+    /// Die Rueckfragen seit dem letzten Aufruf.
+    pub fn take_prompts(&mut self) -> Vec<Prompt> {
+        std::mem::take(&mut self.prompts)
+    }
+
+    // --- Ereignisse -----------------------------------------------------------------
+
+    /// Leert Ton und Verbindung und passt Chat und Toene an den Baum an.
+    pub fn pump(&mut self) {
+        while let Some(error) = self.voice.poll() {
+            self.error("Ton", &error);
+        }
+        while let Some(event) = self.link.next_event() {
+            self.handle(event);
+        }
+        let connected = self.connected();
+        if connected && !self.was_connected {
+            // Stumm aus den Einstellungen dem Server melden.
+            if self.settings.mic_muted {
+                self.link.perform(Action::SetInputMuted(true));
+            }
+            if self.settings.speaker_muted {
+                self.link.perform(Action::SetOutputMuted(true));
+            }
+        }
+        self.was_connected = connected;
+        let snapshot = self.link.snapshot();
+        self.chat
+            .set_current_channel(snapshot.own_channel().map_or(0, |c| c.id));
+        if let Some(cue) = self.channel_cues.update(&snapshot)
+            && self.settings.sounds.join_leave
+        {
+            self.voice.play(cue);
+        }
+    }
+
+    fn handle(&mut self, event: EventKind) {
+        match event {
+            EventKind::Connected { server_name } => {
+                self.voice.reset();
+                self.chat.clear();
+                self.chat.load(self.link.history());
+                self.chat
+                    .system(SystemKind::Info, &format!("Verbunden mit {server_name}."));
+                self.notices.push(Notice::timed(
+                    Intent::Success,
+                    "Verbunden",
+                    &server_name,
+                    INFO_NOTICE,
+                ));
+                self.away = false;
+            }
+            EventKind::Disconnected { reason, was_error } => {
+                self.voice.reset();
+                let kind = if was_error {
+                    SystemKind::Error
+                } else {
+                    SystemKind::Leave
+                };
+                self.chat.system(kind, &reason);
+                self.notices.push(if was_error {
+                    Notice {
+                        duration: None,
+                        ..Notice::timed(Intent::Error, "Getrennt", &reason, ERROR_NOTICE)
+                    }
+                } else {
+                    Notice::timed(Intent::Info, "Getrennt", &reason, LEAVE_NOTICE)
+                });
+            }
+            EventKind::HostKeyChanged {
+                host,
+                known,
+                offered,
+                options,
+            } => {
+                self.prompts.push(Prompt::HostKey(Box::new(HostKeyPrompt {
+                    host,
+                    known,
+                    offered,
+                    options: *options,
+                })));
+            }
+            EventKind::Chat(line) => self.chat_line(line),
+            EventKind::ClientMoved {
+                to,
+                invoker: Some(invoker),
+                is_self: true,
+                ..
+            } => {
+                // Kanalwechsel sieht man im Baum; im Chat steht nur, wenn
+                // einen jemand verschoben hat (echo-24).
+                let text = format!("{invoker} hat dich nach „{to}“ verschoben.");
+                self.chat.system(SystemKind::Info, &text);
+            }
+            EventKind::OlderHistory { .. }
+            | EventKind::ClientMoved { .. }
+            | EventKind::ClientJoined { .. }
+            | EventKind::ClientLeft { .. }
+            | EventKind::ApprovalsChanged { .. }
+            | EventKind::FilesChanged { .. }
+            | EventKind::BoardsChanged { .. }
+            | EventKind::BoardOpened { .. }
+            | EventKind::BoardEdited { .. }
+            | EventKind::BoardPresence { .. }
+            | EventKind::BoardPointer { .. }
+            | EventKind::KeyframeRequested { .. } => {}
+            EventKind::Poke { from, text, .. } => {
+                let line = ChatLine {
+                    from: from.clone(),
+                    ..ChatLine::system(SystemKind::Poke, &poke_text(&text))
+                };
+                self.chat.add(line);
+                self.notices.push(Notice::timed(
+                    Intent::Warning,
+                    &format!("{from} stupst dich an"),
+                    &text,
+                    POKE_NOTICE,
+                ));
+            }
+            EventKind::Error(message) => {
+                self.chat.system(SystemKind::Error, &message);
+                self.error("Fehler", &message);
+            }
+            EventKind::Info(message) => self.chat.system(SystemKind::Info, &message),
+        }
+    }
+
+    fn chat_line(&mut self, line: ChatLine) {
+        let private_elsewhere = line.archive.scope == ChatScope::Private
+            && !line.own
+            && *self.chat.active_kind() != ConversationKind::Private(line.archive.peer.clone());
+        let (from, text) = (line.from.clone(), line.text.clone());
+        let theirs = !line.own && line.kind.is_none();
+        let added = self.chat.add(line);
+        if added && theirs && self.settings.sounds.chat {
+            self.voice.play(Cue::Message);
+        }
+        if added && private_elsewhere {
+            self.notices.push(Notice::timed(
+                Intent::Info,
+                &format!("Nachricht von {from}"),
+                &text,
+                ERROR_NOTICE,
+            ));
+        }
+    }
+
+    fn error(&mut self, title: &str, body: &str) {
+        self.notices
+            .push(Notice::timed(Intent::Error, title, body, ERROR_NOTICE));
+    }
+
+    // --- Speichern ------------------------------------------------------------------
+
+    fn load_store(&mut self) {
+        let Some(db) = self.store.db.clone() else {
+            return;
+        };
+        match Settings::load(&db) {
+            Ok(s) => self.settings = s,
+            Err(e) => self.error("Einstellungen", &e.to_string()),
+        }
+        match db.favorites() {
+            Ok(f) => self.favorites = f,
+            Err(e) => self.error("Favoriten", &e.to_string()),
+        }
+    }
+
+    fn save_settings(&mut self) {
+        let Some(db) = &self.store.db else {
+            return;
+        };
+        if let Err(e) = self.settings.save(db) {
+            self.error("Einstellungen", &e.to_string());
+        }
+    }
+
+    // --- Was der Nutzer will --------------------------------------------------------
+
+    /// Adresse und Name, mit denen der Dialog "Verbinden" aufgeht.
+    #[must_use]
+    pub fn connect_defaults(&self) -> (String, String) {
+        let nickname = if self.settings.nickname.is_empty() {
+            std::env::var("USERNAME")
+                .or_else(|_| std::env::var("USER"))
+                .unwrap_or_default()
+        } else {
+            self.settings.nickname.clone()
+        };
+        (self.settings.last_address.clone(), nickname)
+    }
+
+    pub fn connect(&mut self, target: &Favorite) {
+        self.settings.last_address.clone_from(&target.address);
+        self.settings.nickname.clone_from(&target.nickname);
+        self.save_settings();
+        let options = ConnectOptions {
+            server_password: target.server_password.clone(),
+            ..ConnectOptions::new(&target.address, &target.nickname)
+        };
+        self.link.perform(Action::Connect(options));
+    }
+
+    pub fn disconnect(&mut self) {
+        self.link.perform(Action::Disconnect);
+    }
+
+    pub fn trust_host_key(&mut self, prompt: HostKeyPrompt) {
+        let HostKeyPrompt {
+            host,
+            offered,
+            options,
+            ..
+        } = prompt;
+        self.link.perform(Action::TrustHostKey {
+            host,
+            offered,
+            options,
+        });
+    }
+
+    pub fn save_favorite(&mut self, favorite: Favorite) {
+        if let Some(db) = &self.store.db
+            && let Err(e) = db.save_favorite(&favorite)
+        {
+            self.error("Favoriten", &e.to_string());
+            return;
+        }
+        self.favorites.retain(|f| f.address != favorite.address);
+        let name = favorite.name.clone();
+        self.favorites.push(favorite);
+        self.notices.push(Notice::timed(
+            Intent::Success,
+            "Favorit gespeichert",
+            &name,
+            INFO_NOTICE,
+        ));
+    }
+
+    pub fn remove_favorite(&mut self, address: &str) {
+        if let Some(db) = &self.store.db
+            && let Err(e) = db.remove_favorite(address)
+        {
+            self.error("Favoriten", &e.to_string());
+            return;
+        }
+        self.favorites.retain(|f| f.address != address);
+    }
+
+    /// Betritt `channel`; mit Passwort fragt die Oberflaeche erst nach.
+    pub fn join(&mut self, channel: u64) {
+        let snapshot = self.link.snapshot();
+        let Some(info) = snapshot.channel(channel) else {
+            return;
+        };
+        if info.is_spacer() || snapshot.own_channel().is_some_and(|c| c.id == channel) {
+            return;
+        }
+        if info.has_password {
+            self.prompts.push(Prompt::ChannelPassword {
+                channel,
+                name: info.display_name().to_owned(),
+            });
+        } else {
+            self.link.perform(Action::JoinChannel {
+                channel,
+                password: None,
+            });
+        }
+    }
+
+    pub fn join_with_password(&mut self, channel: u64, password: String) {
+        if self.link.snapshot().channel(channel).is_some() {
+            self.link.perform(Action::JoinChannel {
+                channel,
+                password: Some(password),
+            });
+        }
+    }
+
+    /// Oeffnet das private Gespraech mit `client`.
+    pub fn open_private(&mut self, client: u16) {
+        let snapshot = self.link.snapshot();
+        if let Some(c) = snapshot.client(client) {
+            self.chat.open_private(&c.fingerprint, &c.name);
+        }
+    }
+
+    pub fn activate_conversation(&mut self, index: usize) {
+        self.chat.activate(index);
+    }
+
+    /// Schickt `text` ins offene Gespraech.
+    pub fn send(&mut self, text: String) {
+        let target = match self.chat.active_kind() {
+            ConversationKind::Channel => ChatTarget::Channel,
+            ConversationKind::Server => ChatTarget::Server,
+            ConversationKind::Private(peer) => {
+                let snapshot = self.link.snapshot();
+                let Some(c) = snapshot.clients.iter().find(|c| &c.fingerprint == peer) else {
+                    self.chat.system(
+                        SystemKind::Info,
+                        "Der Gesprächspartner ist nicht mehr online.",
+                    );
+                    return;
+                };
+                ChatTarget::Client(c.id)
+            }
+        };
+        self.link.perform(Action::SendChat { target, text });
+    }
+
+    pub fn toggle_mic(&mut self) {
+        self.settings.mic_muted = !self.settings.mic_muted;
+        self.save_settings();
+        self.voice.apply(&self.settings);
+        if self.connected() {
+            self.link
+                .perform(Action::SetInputMuted(self.settings.mic_muted));
+        }
+    }
+
+    pub fn toggle_speaker(&mut self) {
+        self.settings.speaker_muted = !self.settings.speaker_muted;
+        self.save_settings();
+        self.voice.apply(&self.settings);
+        if self.connected() {
+            self.link
+                .perform(Action::SetOutputMuted(self.settings.speaker_muted));
+        }
+    }
+
+    pub fn toggle_away(&mut self) {
+        if self.connected() {
+            self.away = !self.away;
+            self.link.perform(Action::SetAway {
+                away: self.away,
+                message: String::new(),
+            });
+        }
+    }
+
+    /// Die Seitenleiste wurde gezogen; gespeichert wird der Anteil.
+    pub fn set_tree_share(&mut self, share: f64) {
+        let share = share.clamp(MIN_TREE_SHARE, MAX_TREE_SHARE);
+        if (self.settings.tree_share - share).abs() > f64::EPSILON {
+            self.settings.tree_share = share;
+            self.save_settings();
+        }
+    }
+
+    /// Der Einstellungsdialog wirkt sofort: was im Entwurf steht, gilt fuer
+    /// Ton und Aussehen; gespeichert wird erst mit [`Self::apply_settings`].
+    pub fn preview_settings(&mut self, settings: &Settings) {
+        if *settings != self.settings {
+            self.settings = settings.clone();
+            self.voice.apply(&self.settings);
+        }
+    }
+
+    pub fn apply_settings(&mut self, settings: &Settings) {
+        self.preview_settings(settings);
+        self.save_settings();
+    }
+}
+
+/// Wie das Anstupsen im Chat steht: "stupst dich an: „Text“".
+fn poke_text(text: &str) -> String {
+    if text.is_empty() {
+        "stupst dich an".to_owned()
+    } else {
+        format!("stupst dich an: „{text}“")
+    }
+}
+
+#[cfg(test)]
+#[path = "client_tests.rs"]
+mod tests;

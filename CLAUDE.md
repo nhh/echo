@@ -50,7 +50,7 @@ idiomatischem Rust neu gebaut.
 ## 3. Clean Code
 
 - **Eine Verantwortung je Typ und je Crate.** `echo-core` kennt weder Skia
-  noch Fenster; `echo-ui` kennt kein QUIC; `echo-protocol` macht keine IO.
+  noch Fenster; die Ansichten in `echo-client/src/ui` kennen kein QUIC; `echo-protocol` macht keine IO.
 - **Kleine Funktionen mit sprechendem Namen.** Wenn ein Kommentar einen Block
   erklaert, wird der Block eine Funktion mit dem Kommentar als Namen.
 - **Keine Magie.** Jede Zahl im Layout ist ein benanntes Token, jeder Timeout

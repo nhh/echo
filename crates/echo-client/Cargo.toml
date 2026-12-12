@@ -1,6 +1,6 @@
 [package]
 name = "echo-client"
-description = "Der Client von echo: eine Exe mit Fenster, Serverbaum, Chat und Sprache"
+description = "Der Client von echo fuer Windows, Linux und macOS: Serverbaum, Chat und Sprache auf gpui-kit"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -15,7 +15,6 @@ path = "src/main.rs"
 
 [dependencies]
 anyhow.workspace = true
-arboard.workspace = true
 clap.workspace = true
 dirs.workspace = true
 echo-core.workspace = true
@@ -23,16 +22,14 @@ echo-devices.workspace = true
 echo-media.workspace = true
 echo-protocol.workspace = true
 echo-storage.workspace = true
-echo-ui.workspace = true
-kurbo.workspace = true
+gpui-kit.workspace = true
+png.workspace = true
 parking_lot.workspace = true
-pollster.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 time = { workspace = true, features = ["local-offset"] }
 tokio = { workspace = true, features = ["rt-multi-thread", "time", "sync"] }
-winit.workspace = true
 
 [dev-dependencies]
 echo-server.workspace = true
