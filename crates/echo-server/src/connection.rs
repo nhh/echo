@@ -697,7 +697,7 @@ fn on_datagram(state: &ServerState, client: &Client, sound: &mut SoundStreams, p
         Ok(frame) if frame.kind == FrameKind::Music => {
             media::forward_sound_datagram(state, client, sound, frame.sender, packet);
         }
-        Ok(_) => forward_voice(state, client, packet),
+        Ok(frame) => forward_voice(state, client, frame.kind, packet),
         Err(_) => {}
     }
 }
@@ -713,8 +713,11 @@ async fn voice_stream_loop(
         let client = Arc::clone(client);
         tokio::spawn(async move {
             // Ein abgebrochener Frame ist ein verlorener Frame, mehr nicht.
-            if let Ok(bytes) = stream.read_to_end(MAX_VOICE_PACKET).await {
-                forward_voice(&state, &client, &Bytes::from(bytes));
+            if let Ok(bytes) = stream.read_to_end(MAX_VOICE_PACKET).await
+                && let Ok(frame) = VoiceFrame::parse(&bytes)
+            {
+                let kind = frame.kind;
+                forward_voice(&state, &client, kind, &Bytes::from(bytes));
             }
         });
     }
@@ -723,15 +726,10 @@ async fn voice_stream_loop(
 /// An alle im selben Kanal, ohne Sperre aus dem Schnappschuss; der Sender
 /// bleibt aussen vor, seine eigene Stimme waere ein Echo (echo-47). Nur
 /// Sprache und nur mit offenem Mikrofon; Musik kommt ueber ihre eigenen
-/// Wege, nie als Sprachstream (echo-16, echo-146).
-fn forward_voice(state: &ServerState, client: &Client, packet: &Bytes) {
-    if packet.len() > MAX_VOICE_PACKET || client.input_muted() {
-        return;
-    }
-    let Ok(frame) = VoiceFrame::parse(packet) else {
-        return;
-    };
-    if frame.kind != FrameKind::Voice {
+/// Wege, nie als Sprachstream (echo-16, echo-146). `packet` ist schon
+/// gelesen und hoechstens [`MAX_VOICE_PACKET`] gross; `kind` steht darin.
+fn forward_voice(state: &ServerState, client: &Client, kind: FrameKind, packet: &Bytes) {
+    if kind != FrameKind::Voice || client.input_muted() {
         return;
     }
 
