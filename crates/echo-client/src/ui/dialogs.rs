@@ -8,7 +8,7 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::form::{Field, Form};
 use gpui_kit::component::input::{Input, InputState};
-use gpui_kit::component::{ActiveTheme as _, Sizable as _, WindowExt as _};
+use gpui_kit::component::{ActiveTheme as _, Sizable as _, StyledExt as _, WindowExt as _};
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::{
     App, AppContext as _, Context, ElementId, Entity, InteractiveElement as _, IntoElement,
@@ -132,7 +132,20 @@ impl Render for ConnectForm {
         let mut list = v_flex()
             .id("favorites")
             .w(px(LIST_W))
+            .h_full()
             .gap_1()
+            .pr_4()
+            .border_r_1()
+            .border_color(cx.theme().border)
+            .child(
+                div()
+                    .px_2()
+                    .pb_1()
+                    .text_xs()
+                    .font_semibold()
+                    .text_color(cx.theme().muted_foreground)
+                    .child("Favoriten"),
+            )
             .overflow_y_scroll();
         if favorites.is_empty() {
             list = list.child(
@@ -154,6 +167,7 @@ impl Render for ConnectForm {
                     .py_1()
                     .gap_2()
                     .rounded_md()
+                    .cursor_pointer()
                     .hover(|d| d.bg(cx.theme().list_hover))
                     .on_click(cx.listener(move |this, _, window, cx| this.fill(&fill, window, cx)))
                     .child(div().flex_1().min_w_0().truncate().child(f.name.clone()))
@@ -179,7 +193,7 @@ impl Render for ConnectForm {
                     ),
             );
         }
-        h_flex().gap_6().items_start().child(list).child(
+        h_flex().gap_4().items_stretch().child(list).child(
             div().flex_1().child(
                 Form::new()
                     .child(Field::new().label("Name").child(Input::new(&self.name)))
@@ -264,11 +278,12 @@ fn open_host_key(
 ) {
     window.open_dialog(cx, move |dialog, _, cx| {
         let muted = cx.theme().muted_foreground;
+        let mono = cx.theme().mono_font_family.clone();
         let (accept, prompt) = (view.clone(), prompt.clone());
         let fingerprint = |label: &str, value: &str| {
             v_flex()
                 .child(div().text_xs().text_color(muted).child(label.to_owned()))
-                .child(div().font_family("monospace").child(value.to_owned()))
+                .child(div().font_family(mono.clone()).text_sm().child(value.to_owned()))
         };
         dialog
             .title("Serverschlüssel geändert")

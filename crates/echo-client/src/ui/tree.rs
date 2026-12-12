@@ -40,7 +40,7 @@ pub(super) fn render(
             .p_4()
             .text_sm()
             .text_color(cx.theme().muted_foreground)
-            .child("Kein Server verbunden.")
+            .child("Wähle rechts einen Server, um seine Kanäle zu sehen.")
             .into_any_element();
     }
     let all = rows(snapshot, &view.tree);

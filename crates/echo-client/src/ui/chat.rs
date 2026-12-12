@@ -25,7 +25,9 @@ use crate::chat::ChatModel;
 use crate::client::Client;
 
 const INPUT_BAR_H: f32 = 72.0;
-const AVATAR_W: f32 = 32.0;
+/// Breite des kleinen Avatars; Text und Systemzeilen fluchten mit dem Namen.
+const AVATAR_W: f32 = 24.0;
+const AVATAR_GAP: f32 = 12.0;
 const GROUP_GAP: f32 = 12.0;
 
 /// Was der Nutzer im Chat will.
@@ -172,7 +174,7 @@ impl ChatPane {
             Entry::New => divider("Neu", cx.theme().danger, cx.theme().danger),
             Entry::System(line) => h_flex()
                 .gap_2()
-                .pl(px(AVATAR_W))
+                .pl(px(AVATAR_W + AVATAR_GAP))
                 .text_xs()
                 .text_color(muted)
                 .child(Icon::new(system_icon(line.kind)).xsmall())
@@ -197,13 +199,13 @@ impl ChatPane {
                 )
                 .into_any_element(),
             Entry::Message { line, head } => {
-                let text = div().pl(px(AVATAR_W + 12.)).child(line.text.clone());
+                let text = div().pl(px(AVATAR_W + AVATAR_GAP)).child(line.text.clone());
                 if *head {
                     v_flex()
                         .mt(px(GROUP_GAP))
                         .child(
                             h_flex()
-                                .gap_3()
+                                .gap(px(AVATAR_GAP))
                                 .child(Avatar::new().name(line.from.clone()).small())
                                 .child(div().font_semibold().child(line.from.clone()))
                                 .child(

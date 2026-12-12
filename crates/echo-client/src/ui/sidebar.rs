@@ -143,13 +143,15 @@ fn self_bar(me: &Me, cx: &mut Context<ClientView>) -> impl IntoElement {
                         .text_color(cx.theme().muted_foreground)
                         .child(presence),
                 )
-                .child(
-                    div().w(px(METER_W)).h(px(METER_H)).child(
-                        Progress::new("level")
-                            .value(me.level * PERCENT)
-                            .color(meter_color),
-                    ),
-                ),
+                .when(me.presence != Presence::Offline, |col| {
+                    col.child(
+                        div().w(px(METER_W)).h(px(METER_H)).child(
+                            Progress::new("level")
+                                .value(me.level * PERCENT)
+                                .color(meter_color),
+                        ),
+                    )
+                }),
         )
         .child(
             Button::new("mic")

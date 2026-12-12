@@ -286,9 +286,9 @@ impl SettingsForm {
                 ),
             )
             .child(
-                Field::new()
-                    .label("Taste für Push-to-Talk")
-                    .child(Select::new(&self.key)),
+                Field::new().label("Taste für Push-to-Talk").child(
+                    Select::new(&self.key).disabled(d.transmit_mode != Transmit::PushToTalk),
+                ),
             )
             .child(
                 Field::new()
@@ -319,7 +319,10 @@ impl SettingsForm {
                         "Schwelle der Sprachaktivierung · {:.0} dB",
                         d.voice_activation_db
                     ))
-                    .child(Slider::new(&self.threshold)),
+                    .child(
+                        Slider::new(&self.threshold)
+                            .disabled(d.transmit_mode != Transmit::VoiceActivation),
+                    ),
             )
             .child(
                 Field::new().label_indent(false).child(
@@ -388,7 +391,15 @@ impl SettingsForm {
 
 impl Render for SettingsForm {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let heading = |text: &'static str| div().font_semibold().text_lg().child(text);
+        // Kleiner als der Dialogtitel, damit die Rangfolge stimmt.
+        let muted = cx.theme().muted_foreground;
+        let heading = move |text: &'static str| {
+            div()
+                .text_sm()
+                .font_semibold()
+                .text_color(muted)
+                .child(text)
+        };
         let sound = self.sound(cx);
         let general = self.general(cx);
         h_flex()

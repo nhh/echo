@@ -38,8 +38,8 @@ pub(super) fn render(favorites: &[Favorite], cx: &mut Context<ClientView>) -> im
                 .rounded_lg()
                 .border_1()
                 .border_color(cx.theme().border)
-                .bg(cx.theme().secondary)
-                .hover(|d| d.bg(cx.theme().secondary_hover))
+                .bg(cx.theme().background)
+                .hover(|d| d.bg(cx.theme().secondary))
                 .cursor_pointer()
                 .on_click(cx.listener(move |v, _, window, cx| {
                     v.client.connect(&target);
