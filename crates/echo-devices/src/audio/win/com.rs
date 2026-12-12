@@ -25,17 +25,6 @@ impl Drop for Com {
     }
 }
 
-/// Startet einen benannten Thread.
-pub(super) fn spawn(
-    name: &str,
-    body: impl FnOnce() + Send + 'static,
-) -> Result<thread::JoinHandle<()>, DeviceError> {
-    thread::Builder::new()
-        .name(name.to_owned())
-        .spawn(body)
-        .map_err(|e| DeviceError::Thread(e.to_string()))
-}
-
 /// Fuehrt `query` auf einem eigenen Thread mit COM aus und wartet darauf.
 pub(super) fn on_com_thread<T: Send + 'static>(
     query: impl FnOnce() -> Result<T, DeviceError> + Send + 'static,

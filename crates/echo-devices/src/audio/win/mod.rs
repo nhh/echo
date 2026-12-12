@@ -6,26 +6,22 @@ mod endpoints;
 mod loopback;
 mod mmcss;
 mod process;
-mod stream;
-mod watcher;
 
-pub use endpoints::{list_devices, list_programs};
+pub use endpoints::list_programs;
 pub use loopback::LoopbackCapture;
-pub use stream::{CaptureStream, RenderStream};
-pub use watcher::DeviceWatcher;
 
 /// Tests mit echten Geraeten. Fehlt ein Geraet (CI), wird der Test
 /// uebersprungen statt rot; ist es da, muss es gehen.
 #[cfg(test)]
 mod tests {
     use std::sync::Arc;
-    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+    use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::mpsc;
     use std::time::Duration;
 
     use super::*;
     use crate::DeviceError;
-    use crate::audio::{CaptureSink, Direction, LoopbackTarget, RenderSource};
+    use crate::audio::{Direction, LoopbackTarget, RenderSource, RenderStream, list_devices};
 
     /// So lange laeuft der Ton im Loopback-Test.
     const TONE: Duration = Duration::from_millis(600);
@@ -50,14 +46,6 @@ mod tests {
         }
     }
 
-    struct Ignore;
-
-    impl CaptureSink for Ignore {
-        fn push(&mut self, _bytes: &[u8]) -> Result<(), DeviceError> {
-            Ok(())
-        }
-    }
-
     fn skip(what: &str, error: &DeviceError) -> bool {
         let missing = matches!(error, DeviceError::NoDevice(_) | DeviceError::Unsupported);
         if missing {
@@ -66,47 +54,6 @@ mod tests {
         missing
     }
 
-    #[test]
-    fn devices_are_listed_with_at_most_one_default() {
-        for direction in [Direction::Capture, Direction::Render] {
-            match list_devices(direction) {
-                Ok(list) => {
-                    assert!(list.iter().filter(|d| d.is_default).count() <= 1);
-                    assert!(list.iter().all(|d| !d.id.is_empty() && !d.name.is_empty()));
-                }
-                Err(error) => assert!(skip("Geraeteliste", &error), "{error}"),
-            }
-        }
-    }
-
-    #[test]
-    fn a_chosen_device_is_opened_by_its_id() {
-        let Some(device) = list_devices(Direction::Capture)
-            .ok()
-            .and_then(|l| l.into_iter().next())
-        else {
-            eprintln!("kein Mikrofon, uebersprungen");
-            return;
-        };
-        let stream = CaptureStream::start(Some(&device.id), |_| Ok(Ignore), |_| {}).unwrap();
-        assert_eq!(stream.device().id, device.id);
-        assert!(stream.is_running());
-        assert!(format!("{stream:?}").contains("CaptureStream"));
-    }
-
-    #[test]
-    fn a_failing_sink_factory_fails_the_start() {
-        let started =
-            CaptureStream::start(None, |_| Err::<Ignore, _>(DeviceError::Timeout), |_| {});
-        match started {
-            Err(DeviceError::Timeout) => {}
-            Err(error) => assert!(skip("Mikrofon", &error), "{error}"),
-            Ok(_) => unreachable!("die Fabrik scheitert immer"),
-        }
-    }
-
-    /// Spielt einen Ton und nimmt den eigenen Prozess per Process Loopback
-    /// auf: der Ton muss ankommen.
     #[test]
     fn process_loopback_hears_our_own_tone() {
         let rendering = RenderStream::start(
@@ -180,16 +127,6 @@ mod tests {
             process::program_name(u32::MAX - 3).is_none(),
             "kein Prozess"
         );
-    }
-
-    #[test]
-    fn the_watcher_starts_and_stops() {
-        let seen = Arc::new(AtomicBool::new(false));
-        let flag = Arc::clone(&seen);
-        match DeviceWatcher::start(move |_| flag.store(true, Ordering::Relaxed)) {
-            Ok(watcher) => drop(watcher),
-            Err(error) => assert!(skip("Geraetewaechter", &error), "{error}"),
-        }
     }
 
     #[test]

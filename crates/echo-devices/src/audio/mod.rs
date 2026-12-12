@@ -1,5 +1,6 @@
-//! Ton vom und zum Geraet ueber WASAPI im Shared Mode, ereignisgesteuert,
-//! je Strom ein eigener Thread mit MMCSS-Prioritaet:
+//! Ton vom und zum Geraet: Mikrofon und Lautsprecher ueber cpal auf allen
+//! Plattformen, der Ton eines Programms ueber Process Loopback (nur
+//! Windows). Je Strom ein eigener Thread:
 //!
 //! ```text
 //! Mikrofon  -> CaptureStream  -> CaptureSink (VoiceCapture -> CapturePipeline)
@@ -11,13 +12,14 @@
 //! (CLAUDE.md 4); was sie melden, geht ueber Rueckrufe, die der Aufrufer
 //! in einen Kanal legt.
 
+mod cpal;
 mod devices;
-mod format;
 mod frames;
 mod loopback;
 mod programs;
 mod sinks;
 mod timing;
+mod worker;
 
 #[cfg(not(windows))]
 mod unsupported;
@@ -27,21 +29,14 @@ mod win;
 pub use devices::{
     AudioDevice, DeviceEvent, Direction, OpenedDevice, choose_device, should_reopen,
 };
-pub use format::{MixFormat, Negotiated, negotiate};
 pub use frames::FrameCollector;
 pub use loopback::{LoopbackTarget, loopback_params};
 pub use programs::{AudioProgram, SessionInfo, collect_programs, session_name};
 pub use sinks::{CaptureSink, RenderSource, VoiceCapture};
-pub use timing::{
-    CAPTURE_BUFFER, LOOPBACK_BUFFER, RENDER_LATENCY, WAKE_UP, frames_in, scratch_bytes,
-    to_hundred_ns,
-};
+pub use timing::{LOOPBACK_BUFFER, WAKE_UP, frames_in, to_hundred_ns};
 
+pub use cpal::{CaptureStream, DeviceWatcher, RenderStream, list_devices};
 #[cfg(not(windows))]
-pub use unsupported::{
-    CaptureStream, DeviceWatcher, LoopbackCapture, RenderStream, list_devices, list_programs,
-};
+pub use unsupported::{LoopbackCapture, list_programs};
 #[cfg(windows)]
-pub use win::{
-    CaptureStream, DeviceWatcher, LoopbackCapture, RenderStream, list_devices, list_programs,
-};
+pub use win::{LoopbackCapture, list_programs};

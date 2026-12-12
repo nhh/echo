@@ -1,6 +1,6 @@
 [package]
 name = "echo-devices"
-description = "Geraete fuer echo unter Windows: WASAPI, Process Loopback, Push-to-Talk, Bildschirmaufnahme"
+description = "Geraete fuer echo: Ton ueber cpal, unter Windows Process Loopback, Push-to-Talk und Bildschirmaufnahme"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -13,7 +13,9 @@ publish.workspace = true
 echo-media.workspace = true
 thiserror.workspace = true
 
-# Unter Linux baut das Crate ohne Geraete und meldet `Unsupported`.
+# Nur Windows: Process Loopback und Bildschirmaufnahme; anderswo `Unsupported`.
+cpal.workspace = true
+
 [target.'cfg(windows)'.dependencies]
 wasapi.workspace = true
 windows.workspace = true

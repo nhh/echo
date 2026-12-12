@@ -16,8 +16,9 @@ use wasapi::{AudioCaptureClient, AudioClient, Handle, SampleType, StreamMode, Wa
 use super::com::Com;
 use super::mmcss::Mmcss;
 use super::process::ProcessWatch;
-use super::stream::{Worker, launch, wake_up_ms};
 use crate::DeviceError;
+use crate::audio::WAKE_UP;
+use crate::audio::worker::{Worker, launch};
 use crate::audio::{
     FrameCollector, LOOPBACK_BUFFER, LoopbackTarget, frames_in, loopback_params, to_hundred_ns,
 };
@@ -173,4 +174,9 @@ fn open(target: LoopbackTarget) -> Result<(AudioClient, AudioCaptureClient), Dev
         .map_err(os)?;
     let capture = client.get_audiocaptureclient().map_err(os)?;
     Ok((client, capture))
+}
+
+/// `WAKE_UP` in Millisekunden fuer `wait_for_event`.
+fn wake_up_ms() -> u32 {
+    u32::try_from(WAKE_UP.as_millis()).unwrap_or(u32::MAX)
 }

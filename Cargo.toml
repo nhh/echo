@@ -93,6 +93,7 @@ png = "0.18"
 
 # Geraete unter Windows (echo-246), alle in reinem Rust ueber das
 # `windows`-Crate: WASAPI fuer Aufnahme, Wiedergabe und Process Loopback.
+cpal = "0.18.2"
 wasapi = "0.26"
 # Windows Graphics Capture: Bildschirm, einzelnes Fenster, Mauszeiger. Das
 # Crate bringt auch einen Kodierer ueber Media Foundation mit; echo ruft ihn
