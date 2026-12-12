@@ -10,6 +10,7 @@ mod dialogs;
 mod dock_dialog;
 mod docking;
 mod edge;
+mod emoji_picker;
 mod files;
 mod people_dialog;
 mod person_menu;
@@ -87,6 +88,8 @@ pub enum Scene {
     Files,
     /// Die Bilder des Chats gross.
     Viewer,
+    /// Der Emoji-Picker an der letzten Textnachricht.
+    React,
 }
 
 /// Was unter dem Kanalkopf steht.
@@ -233,6 +236,19 @@ impl ClientView {
                 let images = self.client.ready_images();
                 self.open_viewer(images, 1, window, cx);
             }
+            Scene::React => {
+                self.narrow_tab = sidebar::NarrowTab::Chat;
+                let last = self
+                    .client
+                    .chat()
+                    .visible()
+                    .filter(|(_, l)| l.image.is_none() && l.seq > 0)
+                    .last()
+                    .map(|(_, l)| (l.archive.clone(), l.seq));
+                if let Some(key) = last {
+                    self.chat.update(cx, |pane, cx| pane.pick(key, window, cx));
+                }
+            }
             Scene::Files => {
                 self.narrow_tab = sidebar::NarrowTab::Chat;
                 self.show_feature(Feature::Files, cx);
@@ -294,6 +310,12 @@ impl ClientView {
             chat::ChatEvent::Close(index) => self.client.close_conversation(*index),
             chat::ChatEvent::SendImages(paths) => self.client.send_images(paths.clone()),
             chat::ChatEvent::LoadOlder => self.client.load_older(),
+            chat::ChatEvent::React {
+                archive,
+                seq,
+                emoji,
+                on,
+            } => self.client.react(archive.clone(), *seq, emoji.clone(), *on),
             // Braucht das Fenster; `new` faengt es vorher ab.
             chat::ChatEvent::View { .. } => {}
         }

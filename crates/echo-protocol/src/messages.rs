@@ -173,6 +173,23 @@ pub struct ChatMessageDto {
     pub author_name: String,
     pub text: String,
     pub image: Option<ChatImageDto>,
+    /// Je Emoji, wer reagiert hat, in der Reihenfolge des ersten Mals.
+    pub reactions: Vec<ReactionDto>,
+}
+
+/// Ein Emoji unter einer Nachricht (echo-283): ein Unicode-Emoji oder
+/// `:name:` fuer ein eigenes des Servers.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReactionDto {
+    pub emoji: String,
+    pub by: Vec<ReactorDto>,
+}
+
+/// Wer reagiert hat: Fingerabdruck und Name zu der Zeit.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReactorDto {
+    pub fingerprint: String,
+    pub name: String,
 }
 
 /// Eine Nachricht mit der Nummer der Anfrage, zu der sie gehoert.
@@ -387,6 +404,19 @@ pub enum Message {
     SyncChat {
         archive: ArchiveRef,
         after_seq: i64,
+    },
+    /// Reaktion setzen (`on`) oder zuruecknehmen (echo-283).
+    React {
+        archive: ArchiveRef,
+        seq: i64,
+        emoji: String,
+        on: bool,
+    },
+    /// Alle Reaktionen einer Nachricht nach einer Aenderung.
+    Reactions {
+        archive: ArchiveRef,
+        seq: i64,
+        reactions: Vec<ReactionDto>,
     },
     /// Die Seite direkt vor `before_seq`, beim Hochscrollen.
     LoadHistory {

@@ -7,7 +7,7 @@ use std::time::{Duration, SystemTime};
 
 use echo_core::{
     ChannelInfo, ChatArchive, ChatImage, ChatImageCache, ChatImageLoader, ChatLine, ClientInfo,
-    ConnectionState, EventKind, FileListing, ServerSnapshot, StreamInfo, SystemKind,
+    ConnectionState, EventKind, FileListing, Reaction, ServerSnapshot, StreamInfo, SystemKind,
 };
 use echo_protocol::{ApprovalDto, ApprovalState, FileEntryDto, Role, StreamKind};
 use echo_storage::Favorite;
@@ -149,6 +149,7 @@ fn line(archive: ChatArchive, from: &str, text: &str, seq: i64, time: SystemTime
         kind: None,
         image: None,
         seq,
+        reactions: Vec::new(),
     }
 }
 
@@ -276,13 +277,27 @@ pub fn unread() -> Vec<ChatLine> {
             4,
             evening(0, 6),
         ),
-        line(
-            raid,
-            "Sylvanas",
-            "Und die Adds in Phase zwei zuerst, Taktik steht hier (https://wowhead.example/guide/lich-king#phase-2).",
-            5,
-            evening(0, 7),
-        ),
+        ChatLine {
+            reactions: vec![
+                Reaction {
+                    emoji: "👍".into(),
+                    by: vec!["Thrall".into(), "Jaina".into(), "Arthas".into()],
+                    mine: true,
+                },
+                Reaction {
+                    emoji: "⚔️".into(),
+                    by: vec!["Arthas".into()],
+                    mine: false,
+                },
+            ],
+            ..line(
+                raid,
+                "Sylvanas",
+                "Und die Adds in Phase zwei zuerst, Taktik steht hier (https://wowhead.example/guide/lich-king#phase-2).",
+                5,
+                evening(0, 7),
+            )
+        },
         ChatLine {
             image: Some(ChatImage {
                 id: DEMO_IMAGE.into(),

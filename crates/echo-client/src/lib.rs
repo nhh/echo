@@ -10,6 +10,7 @@ pub mod chat_images;
 pub mod client;
 pub mod demo;
 pub mod dock;
+pub mod emoji;
 pub mod files;
 pub mod link;
 pub mod paths;

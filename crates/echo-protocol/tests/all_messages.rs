@@ -7,8 +7,8 @@
 
 use echo_protocol::{
     ApprovalDto, ApprovalState, ArchiveRef, BoardDto, ChannelDto, ChatImageDto, ChatMessageDto,
-    ChatScope, ClientDto, DmSummary, Envelope, FileEntryDto, LeaveReason, Message, Role, ShapeDto,
-    StreamDto, StreamKind, decode, encode,
+    ChatScope, ClientDto, DmSummary, Envelope, FileEntryDto, LeaveReason, Message, ReactionDto,
+    ReactorDto, Role, ShapeDto, StreamDto, StreamKind, decode, encode,
 };
 
 fn channel() -> ChannelDto {
@@ -71,6 +71,13 @@ fn chat_message() -> ChatMessageDto {
             height: 480,
             size: 1234,
         }),
+        reactions: vec![ReactionDto {
+            emoji: "👍".into(),
+            by: vec![ReactorDto {
+                fingerprint: "SHA256:bob".into(),
+                name: "Bob".into(),
+            }],
+        }],
     }
 }
 
@@ -250,6 +257,17 @@ fn every_message() -> Vec<Message> {
             archive: archive(),
             before_seq: 40,
         },
+        Message::React {
+            archive: archive(),
+            seq: 41,
+            emoji: ":pog:".into(),
+            on: true,
+        },
+        Message::Reactions {
+            archive: archive(),
+            seq: 41,
+            reactions: chat_message().reactions,
+        },
         Message::ChatHistory {
             archive: archive(),
             messages: vec![chat_message()],
@@ -395,8 +413,8 @@ fn every_message() -> Vec<Message> {
 fn every_message_survives_the_wire() {
     let messages = every_message();
     // 73 Nachrichten im C#-Vorgaenger, ohne DatagramOffer (echo-231), mit
-    // MoveChannel (echo-275).
-    assert_eq!(messages.len(), 73);
+    // MoveChannel (echo-275), React und Reactions (echo-283).
+    assert_eq!(messages.len(), 75);
     for (index, message) in messages.into_iter().enumerate() {
         let envelope = Envelope {
             request_id: u32::try_from(index).unwrap() + 1,

@@ -23,8 +23,8 @@ pub use identity::{Identity, PasswordProof, hello_payload, new_nonce};
 pub use image_formats::ImageFormat;
 pub use messages::{
     ApprovalDto, ApprovalState, ArchiveRef, BoardDto, ChannelDto, ChatImageDto, ChatMessageDto,
-    ChatScope, ClientDto, DmSummary, Envelope, FileEntryDto, LeaveReason, Message, Role, ShapeDto,
-    StreamDto, StreamKind,
+    ChatScope, ClientDto, DmSummary, Envelope, FileEntryDto, LeaveReason, Message, ReactionDto,
+    ReactorDto, Role, ShapeDto, StreamDto, StreamKind,
 };
 pub use rights::Rights;
 pub use video_frame::VideoFrame;

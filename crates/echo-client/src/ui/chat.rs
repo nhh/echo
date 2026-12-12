@@ -9,14 +9,15 @@
 use std::path::PathBuf;
 
 use echo_core::text::{day_label, find_links};
-use echo_core::{ChatImageState, ChatLine, ChatScope, SystemKind, starts_group};
+use echo_core::{ChatArchive, ChatImageState, ChatLine, ChatScope, SystemKind, starts_group};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::avatar::Avatar;
 use gpui_kit::component::badge::Badge;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::input::{Input, InputEvent, InputState, Paste};
 use gpui_kit::component::menu::ContextMenuExt as _;
 use gpui_kit::component::menu::PopupMenuItem;
+use gpui_kit::component::popover::Popover;
 use gpui_kit::component::tab::{Tab, TabBar};
 use gpui_kit::component::{ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _};
 use gpui_kit::component::{h_flex, v_flex};
@@ -29,6 +30,7 @@ use gpui_kit::{
 };
 use time::{Date, OffsetDateTime, UtcOffset};
 
+use super::emoji_picker::{EmojiPicker, Picked};
 use crate::chat::ChatModel;
 use crate::chat_images::viewable_copy;
 use crate::client::Client;
@@ -41,6 +43,9 @@ const GROUP_GAP: f32 = 12.0;
 /// Groesser zeigt der Verlauf kein Bild; kleinere bleiben, wie sie sind.
 const IMAGE_MAX_W: f32 = 360.0;
 const IMAGE_MAX_H: f32 = 280.0;
+/// Gruppe einer Zeile im Verlauf, fuer den Knopf, der beim Darueberfahren
+/// erscheint.
+const LINE_GROUP: &str = "chat-line";
 /// Kacheln einer Galerie; die letzte zeigt "+n".
 const GALLERY_TILES: usize = 4;
 const TILE_H: f32 = 136.0;
@@ -63,6 +68,13 @@ pub(crate) enum ChatEvent {
     View {
         images: Vec<PathBuf>,
         index: usize,
+    },
+    /// Emoji unter einer Nachricht setzen (`on`) oder nehmen.
+    React {
+        archive: ChatArchive,
+        seq: i64,
+        emoji: String,
+        on: bool,
     },
 }
 
@@ -237,6 +249,9 @@ pub(crate) struct ChatPane {
     keep_from_bottom: Option<Pixels>,
     has_older: bool,
     placeholder: String,
+    picker: Entity<EmojiPicker>,
+    /// Fuer welche Nachricht der Picker offen ist.
+    picking: Option<(ChatArchive, i64)>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -249,6 +264,18 @@ impl ChatPane {
             if matches!(event, InputEvent::PressEnter { shift: false, .. }) {
                 this.send(window, cx);
             }
+        });
+        let picker = cx.new(|cx| EmojiPicker::new(window, cx));
+        let on_pick = cx.subscribe(&picker, |this: &mut Self, _, Picked(emoji), cx| {
+            if let Some((archive, seq)) = this.picking.take() {
+                cx.emit(ChatEvent::React {
+                    archive,
+                    seq,
+                    emoji: emoji.clone(),
+                    on: true,
+                });
+            }
+            cx.notify();
         });
         Self {
             input,
@@ -264,7 +291,9 @@ impl ChatPane {
             keep_from_bottom: None,
             has_older: false,
             placeholder: String::new(),
-            _subscriptions: vec![enter],
+            picker,
+            picking: None,
+            _subscriptions: vec![enter, on_pick],
         }
     }
 
@@ -495,16 +524,27 @@ impl ChatPane {
                 let text = with_copy_menu(
                     div()
                         .id(("message", index))
+                        .relative()
+                        .group(LINE_GROUP)
                         .pl(px(AVATAR_W + AVATAR_GAP))
-                        .child(body),
+                        .child(body)
+                        .children(self.reactions(line, cx))
+                        .child(self.react_on_hover(line, cx)),
                     line.text.clone(),
                 );
                 self.with_head(line, *head, text, cx)
             }
             Entry::Gallery { head, items } => {
+                // Reaktionen auf eine Galerie gehoeren ihrem ersten Bild.
+                let first = items.first().map(|(l, _)| l);
                 let body = div()
+                    .id(("gallery-line", index))
+                    .relative()
+                    .group(LINE_GROUP)
                     .pl(px(AVATAR_W + AVATAR_GAP))
                     .child(gallery(index, items, cx))
+                    .children(first.and_then(|l| self.reactions(l, cx)))
+                    .children(first.map(|l| self.react_on_hover(l, cx)))
                     .into_any_element();
                 match items.first() {
                     Some((first, _)) => self.with_head(first, *head, body, cx),
@@ -512,6 +552,115 @@ impl ChatPane {
                 }
             }
         }
+    }
+
+    /// Die Emojis unter einer Nachricht; ein Klick setzt oder nimmt das
+    /// eigene, der letzte Knopf oeffnet den Picker.
+    fn reactions(&self, line: &ChatLine, cx: &Context<Self>) -> Option<AnyElement> {
+        if line.reactions.is_empty() || line.seq <= 0 {
+            return None;
+        }
+        let mut row = h_flex()
+            .id(("reactions", line.seq.unsigned_abs()))
+            .mt_1()
+            .gap_1()
+            .flex_wrap();
+        for (i, reaction) in line.reactions.iter().enumerate() {
+            let (archive, seq, emoji, mine) = (
+                line.archive.clone(),
+                line.seq,
+                reaction.emoji.clone(),
+                reaction.mine,
+            );
+            let pill = Button::new(("reaction", i))
+                .small()
+                .label(format!("{} {}", reaction.emoji, reaction.by.len()))
+                .tooltip(reaction.by.join(", "))
+                .when(mine, ButtonVariants::primary)
+                .when(!mine, Button::outline)
+                .on_click(cx.listener(move |_, _, _, cx| {
+                    cx.emit(ChatEvent::React {
+                        archive: archive.clone(),
+                        seq,
+                        emoji: emoji.clone(),
+                        on: !mine,
+                    });
+                }));
+            row = row.child(pill);
+        }
+        Some(
+            row.child(self.react_button(line, "react-more", cx))
+                .into_any_element(),
+        )
+    }
+
+    /// Der Knopf zum Reagieren, oben rechts an der Nachricht, solange die
+    /// Maus darueber ist (oder der Picker dafuer offen).
+    fn react_on_hover(&self, line: &ChatLine, cx: &Context<Self>) -> AnyElement {
+        // Mit Reaktionen sitzt der Knopf schon in deren Zeile.
+        if line.seq <= 0 || !line.reactions.is_empty() {
+            return div().into_any_element();
+        }
+        let open = self.is_picking(line);
+        div()
+            .absolute()
+            .top_0()
+            .right_0()
+            .when(!open, |d| {
+                d.invisible()
+                    .group_hover(LINE_GROUP, gpui_kit::Styled::visible)
+            })
+            .child(self.react_button(line, "react", cx))
+            .into_any_element()
+    }
+
+    /// Oeffnet den Picker fuer eine Nachricht.
+    pub(crate) fn pick(
+        &mut self,
+        key: (ChatArchive, i64),
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.picker.update(cx, |p, cx| p.reset(window, cx));
+        self.picking = Some(key);
+        cx.notify();
+    }
+
+    fn is_picking(&self, line: &ChatLine) -> bool {
+        self.picking
+            .as_ref()
+            .is_some_and(|(a, s)| *a == line.archive && *s == line.seq)
+    }
+
+    fn react_button(&self, line: &ChatLine, id: &'static str, cx: &Context<Self>) -> Popover {
+        let key = (line.archive.clone(), line.seq);
+        let pane = cx.entity().downgrade();
+        let picker = self.picker.clone();
+        Popover::new((id, line.seq.unsigned_abs()))
+            .open(self.is_picking(line))
+            .on_open_change(move |open, window, cx| {
+                let key = key.clone();
+                let picker = picker.clone();
+                // Die Ansicht kann schon weg sein; dann gibt es nichts zu tun.
+                let _ = pane.update(cx, |this, cx| {
+                    this.picking = open.then_some(key);
+                    if *open {
+                        picker.update(cx, |p, cx| p.reset(window, cx));
+                    }
+                    cx.notify();
+                });
+            })
+            .trigger(
+                Button::new(id)
+                    .ghost()
+                    .small()
+                    .label("🙂")
+                    .tooltip("Reagieren"),
+            )
+            .content({
+                let picker = self.picker.clone();
+                move |_, _, _| picker.clone()
+            })
     }
 
     /// Kreis, Name und Zeit ueber dem Inhalt, wenn er eine Gruppe beginnt.

@@ -549,6 +549,21 @@ impl Client {
         }
     }
 
+    /// Was nach dem Laden an bekannten Nachrichten dazukommt.
+    fn chat_changed(&mut self, event: EventKind) {
+        match event {
+            EventKind::OlderHistory { archive, lines } => self.chat.add_older(archive, lines),
+            EventKind::Reactions {
+                archive,
+                seq,
+                reactions,
+            } => {
+                self.chat.set_reactions(&archive, seq, reactions);
+            }
+            _ => {}
+        }
+    }
+
     fn handle(&mut self, event: EventKind) {
         match event {
             EventKind::Connected { server_name } => {
@@ -616,7 +631,9 @@ impl Client {
                 stream_id,
                 kind: StreamKind::Screen,
             } => self.screen.keyframe_requested(stream_id),
-            EventKind::OlderHistory { archive, lines } => self.chat.add_older(archive, lines),
+            later @ (EventKind::OlderHistory { .. } | EventKind::Reactions { .. }) => {
+                self.chat_changed(later);
+            }
             EventKind::Files(listing) => self.files.received(listing),
             EventKind::FilesChanged { channel } => self.files_changed(channel),
             EventKind::ClientMoved { .. }
@@ -1004,6 +1021,18 @@ impl Client {
         }
         if let Some((archive, before)) = self.chat.want_older() {
             self.link.perform(Action::LoadOlder { archive, before });
+        }
+    }
+
+    /// Setzt oder nimmt ein Emoji unter einer Nachricht (echo-283).
+    pub fn react(&mut self, archive: ChatArchive, seq: i64, emoji: String, on: bool) {
+        if self.connected() && seq > 0 {
+            self.link.perform(Action::React {
+                archive,
+                seq,
+                emoji,
+                on,
+            });
         }
     }
 

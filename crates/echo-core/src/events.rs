@@ -52,6 +52,12 @@ pub enum EventKind {
     Chat(ChatLine),
     /// Aeltere Nachrichten, nachgeladen beim Hochscrollen (echo-182); leer
     /// heisst: es gibt nichts Aelteres.
+    /// Neue Reaktionen auf eine Nachricht (echo-283).
+    Reactions {
+        archive: ChatArchive,
+        seq: i64,
+        reactions: Vec<crate::Reaction>,
+    },
     OlderHistory {
         archive: ChatArchive,
         lines: Vec<ChatLine>,

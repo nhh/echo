@@ -14,8 +14,8 @@ mod sqlar;
 
 pub use archive_keys::{file_key, fingerprint};
 pub use channel::{
-    ArchivedBoard, ArchivedFile, ArchivedImage, ArchivedMessage, ArchivedShape, ChannelArchive,
-    is_valid_id,
+    ArchivedBoard, ArchivedFile, ArchivedImage, ArchivedMessage, ArchivedReaction, ArchivedShape,
+    ChannelArchive, is_valid_id,
 };
 pub use client::{ClientDatabase, Favorite, HostVerdict};
 pub use content::ContentReader;

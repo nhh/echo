@@ -8,6 +8,7 @@ use echo_protocol::{ChatScope, Envelope, FileEntryDto, Message, Role, ShapeDto};
 use tokio::sync::oneshot;
 
 use super::{REQUEST_TIMEOUT, Session, frame};
+use crate::ChatArchive;
 use crate::board::BoardInfo;
 use crate::events::EventKind;
 
@@ -342,6 +343,27 @@ impl Session {
             }),
             answer => Err(refusal(answer)),
         }
+    }
+
+    /// Reaktion setzen oder zuruecknehmen (echo-283); der neue Stand kommt
+    /// als `Reactions`-Ereignis.
+    pub async fn react(
+        &self,
+        archive: &ChatArchive,
+        seq: i64,
+        emoji: &str,
+        on: bool,
+    ) -> Result<(), String> {
+        let archive = archive
+            .to_wire()
+            .ok_or("Darauf kann man nicht reagieren.")?;
+        let request = Message::React {
+            archive,
+            seq,
+            emoji: emoji.to_owned(),
+            on,
+        };
+        self.run(request, "Reagieren").await
     }
 
     pub async fn create_folder(

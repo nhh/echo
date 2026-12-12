@@ -10,7 +10,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use echo_storage::{
-    ArchivedImage, ArchivedMessage, ChannelArchive, StorageError, file_key, fingerprint,
+    ArchivedImage, ArchivedMessage, ArchivedReaction, ChannelArchive, StorageError, file_key,
+    fingerprint,
 };
 use parking_lot::Mutex;
 
@@ -23,6 +24,7 @@ const EXTENSION: &str = "sqlar";
 pub(crate) struct Entry {
     pub(crate) message: ArchivedMessage,
     pub(crate) image: Option<ArchivedImage>,
+    pub(crate) reactions: Vec<ArchivedReaction>,
 }
 
 #[derive(Debug)]
@@ -55,7 +57,24 @@ impl ChatMirror {
             store.remember_image(image)?;
         }
         let messages: Vec<_> = entries.iter().map(|e| e.message.clone()).collect();
-        store.store(&messages)
+        store.store(&messages)?;
+        for entry in entries {
+            store.set_reactions(entry.message.seq, &entry.reactions)?;
+        }
+        Ok(())
+    }
+
+    /// Der neue Stand der Reaktionen einer Nachricht.
+    pub(crate) fn set_reactions(
+        &self,
+        archive: &ChatArchive,
+        seq: i64,
+        reactions: &[ArchivedReaction],
+    ) -> Result<(), StorageError> {
+        match self.open(archive, false)? {
+            Some(store) => store.set_reactions(seq, reactions),
+            None => Ok(()),
+        }
     }
 
     /// Die hoechste Nummer, die hier liegt; 0 fuer ein unbekanntes Archiv.
@@ -81,7 +100,12 @@ impl ChatMirror {
                     .image
                     .as_deref()
                     .and_then(|id| store.image(id).ok().flatten());
-                Entry { message, image }
+                let reactions = store.reactions(message.seq).unwrap_or_default();
+                Entry {
+                    message,
+                    image,
+                    reactions,
+                }
             })
             .collect()
     }
@@ -162,6 +186,7 @@ mod tests {
                 height: 2,
                 size: 3,
             }),
+            reactions: Vec::new(),
         }
     }
 

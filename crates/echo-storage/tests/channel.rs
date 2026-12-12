@@ -239,3 +239,30 @@ fn continues_the_chat_of_a_csharp_archive() {
     assert_eq!(next.seq, 52);
     assert_eq!(texts(&archive.before(52, 1).unwrap()), ["Bild"]);
 }
+
+#[test]
+fn reactions_come_and_go_per_person_and_emoji() {
+    let (_dir, archive) = archive();
+    let seq = archive.append(T0, ALICE, "Alice", "gg", None).unwrap().seq;
+    let mine = |emoji: &str, author: &str| echo_storage::ArchivedReaction {
+        seq,
+        emoji: emoji.into(),
+        author: author.into(),
+        author_name: author.into(),
+    };
+    archive.react(&mine("👍", "a"), true, 1).unwrap();
+    archive.react(&mine("👍", "a"), true, 2).unwrap();
+    archive.react(&mine(":pog:", "b"), true, 3).unwrap();
+    archive.react(&mine("👍", "b"), true, 4).unwrap();
+    let all = archive.reactions(seq).unwrap();
+    let pairs: Vec<_> = all
+        .iter()
+        .map(|r| (r.emoji.as_str(), r.author.as_str()))
+        .collect();
+    assert_eq!(pairs, [("👍", "a"), (":pog:", "b"), ("👍", "b")]);
+    archive.react(&mine("👍", "a"), false, 5).unwrap();
+    assert_eq!(archive.reactions(seq).unwrap().len(), 2);
+    assert!(archive.reactions(seq + 1).unwrap().is_empty());
+    archive.set_reactions(seq, &[mine("🎉", "c")]).unwrap();
+    assert_eq!(archive.reactions(seq).unwrap(), [mine("🎉", "c")]);
+}

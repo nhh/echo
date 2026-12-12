@@ -25,7 +25,7 @@ const IMAGE_PREFIX: &str = "images/";
 const FILE_PREFIX: &str = "files/";
 const MAX_ID_LENGTH: usize = 64;
 
-const SCHEMA: [&str; 5] = [
+const SCHEMA: [&str; 6] = [
     "CREATE TABLE IF NOT EXISTS messages(
         seq INTEGER PRIMARY KEY,
         time INTEGER NOT NULL,
@@ -58,6 +58,15 @@ const SCHEMA: [&str; 5] = [
         id TEXT NOT NULL,
         json TEXT NOT NULL,
         PRIMARY KEY(board, id))",
+    // Neu gegenueber dem C#-Vorgaenger (echo-283); der liest nur seine
+    // eigenen Tabellen, darum bleibt `SCHEMA_VERSION`.
+    "CREATE TABLE IF NOT EXISTS reactions(
+        seq INTEGER NOT NULL,
+        emoji TEXT NOT NULL,
+        author TEXT NOT NULL,
+        author_name TEXT NOT NULL,
+        time INTEGER NOT NULL,
+        PRIMARY KEY(seq, emoji, author))",
 ];
 
 const MESSAGE_COLUMNS: &str = "seq, time, author, author_name, text, image";
@@ -115,6 +124,15 @@ pub struct ArchivedBoard {
 pub struct ArchivedShape {
     pub id: String,
     pub json: String,
+}
+
+/// Wer mit welchem Emoji auf eine Nachricht reagiert hat.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ArchivedReaction {
+    pub seq: i64,
+    pub emoji: String,
+    pub author: String,
+    pub author_name: String,
 }
 
 #[derive(Debug)]
@@ -409,6 +427,86 @@ impl ChannelArchive {
                     uploaded_by_name: row.text(6)?.to_owned(),
                     uploaded_at: row.int(7)?,
                     content_channel: unsigned(row, 8)?,
+                })
+            })
+            .collect()
+    }
+
+    // --- Reaktionen (echo-283) ------------------------------------------------
+
+    /// Setzt oder nimmt eine Reaktion; doppelt setzen aendert nichts.
+    pub fn react(
+        &self,
+        reaction: &ArchivedReaction,
+        on: bool,
+        time: i64,
+    ) -> Result<(), StorageError> {
+        self.archive.write(|c| {
+            if on {
+                c.execute(
+                    "INSERT OR IGNORE INTO reactions(seq, emoji, author, author_name, time) VALUES(?1, ?2, ?3, ?4, ?5)",
+                    &[
+                        param::int(reaction.seq),
+                        param::text(&reaction.emoji),
+                        param::text(&reaction.author),
+                        param::text(&reaction.author_name),
+                        param::int(time),
+                    ],
+                )
+            } else {
+                c.execute(
+                    "DELETE FROM reactions WHERE seq = ?1 AND emoji = ?2 AND author = ?3",
+                    &[
+                        param::int(reaction.seq),
+                        param::text(&reaction.emoji),
+                        param::text(&reaction.author),
+                    ],
+                )
+            }
+        })
+    }
+
+    /// Ersetzt alle Reaktionen einer Nachricht: der Spiegel des Clients
+    /// uebernimmt so den Stand des Servers.
+    pub fn set_reactions(
+        &self,
+        seq: i64,
+        reactions: &[ArchivedReaction],
+    ) -> Result<(), StorageError> {
+        self.archive.write(|c| {
+            c.execute("DELETE FROM reactions WHERE seq = ?1", &[param::int(seq)])?;
+            for (time, r) in (0_i64..).zip(reactions) {
+                c.execute(
+                    "INSERT OR IGNORE INTO reactions(seq, emoji, author, author_name, time) VALUES(?1, ?2, ?3, ?4, ?5)",
+                    &[
+                        param::int(seq),
+                        param::text(&r.emoji),
+                        param::text(&r.author),
+                        param::text(&r.author_name),
+                        param::int(time),
+                    ],
+                )?;
+            }
+            Ok(())
+        })
+    }
+
+    /// Die Reaktionen auf eine Nachricht, in der Reihenfolge, in der sie
+    /// kamen.
+    pub fn reactions(&self, seq: i64) -> Result<Vec<ArchivedReaction>, StorageError> {
+        let rows = self.archive.read(|c| {
+            c.query(
+                "SELECT emoji, author, author_name FROM reactions WHERE seq = ?1 ORDER BY time, emoji, author",
+                &[param::int(seq)],
+            )
+        })?;
+        rows.iter()
+            .map(|row| {
+                Ok(ArchivedReaction {
+                    seq,
+                    emoji: row.text(0)?.to_owned(),
+                    author: row.text(1)?.to_owned(),
+                    author_name: row.text(2)?.to_owned(),
                 })
             })
             .collect()

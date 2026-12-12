@@ -1,0 +1,108 @@
+//! Die Auswahl eines Emojis fuer eine Reaktion (echo-283): oben eine
+//! Schnellauswahl, darunter Suche und Liste. Weiss nichts von Nachrichten;
+//! wer ihn zeigt, bekommt das gewaehlte Emoji als Ereignis.
+
+use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
+use gpui_kit::{
+    AppContext as _, Context, Div, Entity, EventEmitter, InteractiveElement as _, IntoElement,
+    ParentElement as _, Render, Stateful, StatefulInteractiveElement as _, Styled as _,
+    Subscription, Window, div, prelude::FluentBuilder as _, px,
+};
+
+use crate::emoji::{QUICK, search};
+
+const PICKER_W: f32 = 296.0;
+const LIST_H: f32 = 220.0;
+const CELL: f32 = 32.0;
+
+/// Ein Emoji wurde gewaehlt.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Picked(pub(crate) String);
+
+pub(crate) struct EmojiPicker {
+    search: Entity<InputState>,
+    query: String,
+    _subscriptions: Vec<Subscription>,
+}
+
+impl EventEmitter<Picked> for EmojiPicker {}
+
+impl EmojiPicker {
+    pub(crate) fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let search = cx.new(|cx| InputState::new(window, cx).placeholder("Emoji suchen …"));
+        let typed = cx.subscribe(&search, |this, input, event: &InputEvent, cx| {
+            if matches!(event, InputEvent::Change) {
+                this.query = input.read(cx).value().to_string();
+                cx.notify();
+            }
+        });
+        Self {
+            search,
+            query: String::new(),
+            _subscriptions: vec![typed],
+        }
+    }
+
+    /// Leert die Suche, bevor der Picker wieder aufgeht.
+    pub(crate) fn reset(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.query.clear();
+        self.search
+            .update(cx, |input, cx| input.set_value("", window, cx));
+    }
+
+    fn cell(
+        id: (&'static str, usize),
+        emoji: &'static str,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        div()
+            .id(id)
+            .size(px(CELL))
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded_md()
+            .text_lg()
+            .cursor_pointer()
+            .hover(|s| s.bg(cx.theme().accent))
+            .child(emoji)
+            .on_click(cx.listener(move |_, _, _, cx| cx.emit(Picked(emoji.to_owned()))))
+    }
+}
+
+impl Render for EmojiPicker {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let found = search(&self.query);
+        let mut quick = h_flex().gap_1();
+        for (i, emoji) in QUICK.into_iter().enumerate() {
+            quick = quick.child(Self::cell(("quick", i), emoji, cx));
+        }
+        let mut list = h_flex().flex_wrap().gap_0p5();
+        for (i, emoji) in found.iter().enumerate() {
+            list = list.child(Self::cell(("emoji", i), emoji, cx));
+        }
+        let empty = found.is_empty();
+        v_flex()
+            .w(px(PICKER_W))
+            .max_w_full()
+            .gap_2()
+            .child(quick)
+            .child(Input::new(&self.search).small())
+            .child(
+                div()
+                    .id("emoji-list")
+                    .h(px(LIST_H))
+                    .overflow_y_scroll()
+                    .child(list)
+                    .when(empty, |d| {
+                        d.child(
+                            div()
+                                .text_sm()
+                                .text_color(cx.theme().muted_foreground)
+                                .child("Kein Emoji gefunden."),
+                        )
+                    }),
+            )
+    }
+}

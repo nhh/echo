@@ -725,3 +725,67 @@ async fn the_server_going_away_is_reported() {
     .await;
     assert_eq!(alice.session.state(), ConnectionState::Disconnected);
 }
+
+#[tokio::test]
+async fn reactions_reach_everyone_and_survive_a_restart() {
+    let server = TestServer::start(settings());
+    let alice = TestClient::connect(&server, "Alice").await;
+    let bob = TestClient::connect(&server, "Bob").await;
+    bob.session.send_server_message("gg").await.unwrap();
+    let line = chat(&alice.session, "gg").await;
+    chat(&bob.session, "gg").await;
+
+    let reactions = |session| async move {
+        event(session, |k| match k {
+            EventKind::Reactions { seq, reactions, .. } => Some((*seq, reactions.clone())),
+            _ => None,
+        })
+        .await
+    };
+    let server_chat = ChatArchive::server();
+    alice
+        .session
+        .react(&server_chat, line.seq, "👍", true)
+        .await
+        .unwrap();
+    let (seq, seen) = reactions(&bob.session).await;
+    assert_eq!(seq, line.seq);
+    assert_eq!(seen[0].emoji, "👍");
+    assert_eq!(seen[0].by, ["Alice"]);
+    assert!(!seen[0].mine);
+    let (_, own) = reactions(&alice.session).await;
+    assert!(own[0].mine);
+
+    // Unsinn lehnt der Server ab.
+    assert!(
+        alice
+            .session
+            .react(&server_chat, 99, "👍", true)
+            .await
+            .is_err()
+    );
+    assert!(
+        alice
+            .session
+            .react(&server_chat, line.seq, " ", true)
+            .await
+            .is_err()
+    );
+
+    // Nach einem Neustart stehen sie im Spiegel und beim Server.
+    bob.session.disconnect().await;
+    let again = bob.restart();
+    again
+        .connect(ConnectOptions::new(&server.address(), "Bob"))
+        .await
+        .unwrap();
+    let mirrored = again.history();
+    assert_eq!(mirrored.last().unwrap().reactions[0].by, ["Alice"]);
+    alice
+        .session
+        .react(&server_chat, line.seq, "👍", false)
+        .await
+        .unwrap();
+    let (_, gone) = reactions(&alice.session).await;
+    assert!(gone.is_empty());
+}

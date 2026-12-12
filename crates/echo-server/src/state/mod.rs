@@ -20,9 +20,9 @@ use std::sync::Arc;
 use arc_swap::{ArcSwap, Guard};
 use echo_protocol::{
     ApprovalDto, ApprovalState, ArchiveRef, ChatImageDto, ChatMessageDto, ChatScope, DmSummary,
-    Envelope, LeaveReason, Message, PasswordProof, Rights, Role, encode,
+    Envelope, LeaveReason, Message, PasswordProof, ReactionDto, ReactorDto, Rights, Role, encode,
 };
-use echo_storage::{ArchivedMessage, ChannelArchive, StorageError};
+use echo_storage::{ArchivedMessage, ArchivedReaction, ChannelArchive, StorageError};
 use parking_lot::Mutex;
 
 use crate::archives::ArchiveSet;
@@ -37,6 +37,8 @@ use crate::ticks;
 use crate::transfers::TransferRegistry;
 
 const MAX_CHAT_LENGTH: usize = 4000;
+/// Laenger ist kein Emoji, auch kein zusammengesetztes oder `:name:`.
+const MAX_EMOJI_LENGTH: usize = 64;
 
 /// So viele Nachrichten hat eine Seite des Verlaufs (echo-182).
 const HISTORY_PAGE: u32 = 200;
@@ -701,6 +703,45 @@ impl ServerState {
         })
     }
 
+    /// Setzt oder nimmt eine Reaktion und schickt allen, die das Archiv
+    /// sehen, den neuen Stand der Nachricht.
+    pub(crate) fn react(
+        &self,
+        by: &Client,
+        archive: &ArchiveRef,
+        seq: i64,
+        emoji: &str,
+        on: bool,
+    ) -> Result<(), Refusal> {
+        let emoji = emoji.trim();
+        if emoji.is_empty() || emoji.len() > MAX_EMOJI_LENGTH {
+            return Err("Das ist kein Emoji.".into());
+        }
+        let inner = self.inner.lock();
+        let store = readable(&inner, by, archive)?.ok_or("Gespräch existiert nicht.")?;
+        if seq < 1 || seq > store.last_seq().map_err(storage_refusal)? {
+            return Err("Nachricht existiert nicht.".into());
+        }
+        let reaction = ArchivedReaction {
+            seq,
+            emoji: emoji.to_owned(),
+            author: by.fingerprint().to_owned(),
+            author_name: by.name(),
+        };
+        store
+            .react(&reaction, on, ticks::unix_millis_now())
+            .map_err(storage_refusal)?;
+        let reactions = reactions(&store, seq);
+        for (to, archive) in audience(&inner, by, archive) {
+            to.send(Message::Reactions {
+                archive,
+                seq,
+                reactions: reactions.clone(),
+            });
+        }
+        Ok(())
+    }
+
     pub(crate) fn set_state(&self, client: &Client, change: StateChange) {
         let mut inner = self.inner.lock();
         if let Some(muted) = change.input_muted {
@@ -1214,6 +1255,59 @@ fn to_dto(store: &ChannelArchive, message: &ArchivedMessage) -> ChatMessageDto {
         author_name: message.author_name.clone(),
         text: message.text.clone(),
         image,
+        reactions: reactions(store, message.seq),
+    }
+}
+
+/// Je Emoji, wer reagiert hat; ein Lesefehler zeigt keine.
+fn reactions(store: &ChannelArchive, seq: i64) -> Vec<ReactionDto> {
+    let mut out: Vec<ReactionDto> = Vec::new();
+    for r in store.reactions(seq).unwrap_or_default() {
+        let reactor = ReactorDto {
+            fingerprint: r.author,
+            name: r.author_name,
+        };
+        match out.iter_mut().find(|d| d.emoji == r.emoji) {
+            Some(dto) => dto.by.push(reactor),
+            None => out.push(ReactionDto {
+                emoji: r.emoji,
+                by: vec![reactor],
+            }),
+        }
+    }
+    out
+}
+
+/// Wer ein Archiv gerade sieht, jeweils mit dem Verweis aus seiner Sicht:
+/// den Serverchat alle, einen Kanal wer darin ist, ein privates Gespraech
+/// beide Seiten mit allen ihren Verbindungen.
+fn audience(inner: &Inner, by: &Client, archive: &ArchiveRef) -> Vec<(Arc<Client>, ArchiveRef)> {
+    let same = |c: Arc<Client>| (c, archive.clone());
+    match archive.scope {
+        ChatScope::Server => inner.clients.all().into_iter().map(same).collect(),
+        ChatScope::Channel => inner
+            .clients
+            .in_channel(archive.channel)
+            .into_iter()
+            .map(same)
+            .collect(),
+        ChatScope::Private => {
+            let mine = inner.clients.with_fingerprint(by.fingerprint());
+            let theirs = inner.clients.with_fingerprint(&archive.peer);
+            let seen_by = |peer: &str| ArchiveRef {
+                scope: ChatScope::Private,
+                channel: 0,
+                peer: peer.to_owned(),
+            };
+            let mut out: Vec<_> = mine
+                .into_iter()
+                .map(|c| (c, seen_by(&archive.peer)))
+                .collect();
+            if archive.peer != by.fingerprint() {
+                out.extend(theirs.into_iter().map(|c| (c, seen_by(by.fingerprint()))));
+            }
+            out
+        }
     }
 }
 

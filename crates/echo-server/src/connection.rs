@@ -426,6 +426,12 @@ fn answer(state: &Arc<ServerState>, client: &Client, message: Message) -> Answer
             archive,
             before_seq,
         } => state.history(client, archive, 0, before_seq).map(Some),
+        Message::React {
+            archive,
+            seq,
+            emoji,
+            on,
+        } => done(state.react(client, &archive, seq, &emoji, on)),
         Message::SetState {
             input_muted,
             output_muted,

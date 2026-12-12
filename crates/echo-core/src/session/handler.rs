@@ -3,11 +3,11 @@
 
 use std::time::{Duration, SystemTime};
 
-use echo_protocol::{ChatMessageDto, Envelope, LeaveReason, Message};
-use echo_storage::{ArchivedImage, ArchivedMessage};
+use echo_protocol::{ChatMessageDto, Envelope, LeaveReason, Message, ReactionDto};
+use echo_storage::{ArchivedImage, ArchivedMessage, ArchivedReaction};
 
 use super::Session;
-use crate::chat::{ChatArchive, ChatImage, ChatLine, ChatScope};
+use crate::chat::{ChatArchive, ChatImage, ChatLine, ChatScope, Reaction, group_reactions};
 use crate::events::EventKind;
 use crate::mirror::Entry;
 
@@ -83,6 +83,11 @@ impl Session {
                 let archive = ChatArchive::from_wire(&archive);
                 self.take(&archive, vec![entry(&message)]);
             }
+            Message::Reactions {
+                archive,
+                seq,
+                reactions,
+            } => self.reacted(&archive, seq, &reactions),
             Message::DmConversations { conversations } => self.conversations(conversations),
             Message::Poked {
                 from_id,
@@ -440,8 +445,48 @@ impl Session {
                 size: i.size,
             }),
             seq: message.seq,
+            reactions: self.reactions(&entry.reactions),
         }
     }
+
+    /// Der neue Stand der Reaktionen: in den Spiegel und an die UI.
+    fn reacted(&self, archive: &echo_protocol::ArchiveRef, seq: i64, reactions: &[ReactionDto]) {
+        let archive = ChatArchive::from_wire(archive);
+        let stored = archived_reactions(seq, reactions);
+        if let Some(mirror) = self.mirror() {
+            // Nur ein Cache, wie beim Chat.
+            let _ = mirror.set_reactions(&archive, seq, &stored);
+        }
+        let reactions = self.reactions(&stored);
+        self.publish(EventKind::Reactions {
+            archive,
+            seq,
+            reactions,
+        });
+    }
+
+    fn reactions(&self, stored: &[ArchivedReaction]) -> Vec<Reaction> {
+        let own = self.own_fingerprint();
+        group_reactions(
+            stored
+                .iter()
+                .map(|r| (r.emoji.as_str(), r.author_name.as_str(), r.author == own)),
+        )
+    }
+}
+
+fn archived_reactions(seq: i64, reactions: &[ReactionDto]) -> Vec<ArchivedReaction> {
+    reactions
+        .iter()
+        .flat_map(|r| {
+            r.by.iter().map(move |by| ArchivedReaction {
+                seq,
+                emoji: r.emoji.clone(),
+                author: by.fingerprint.clone(),
+                author_name: by.name.clone(),
+            })
+        })
+        .collect()
 }
 
 /// Hat der Spiegel die Seite vor `before` ohne Luecke?
@@ -471,6 +516,7 @@ fn entry(message: &ChatMessageDto) -> Entry {
             height: i64::from(i.height),
             size: i.size,
         }),
+        reactions: archived_reactions(message.seq, &message.reactions),
     }
 }
 
@@ -495,6 +541,7 @@ mod tests {
             author_name: "A".into(),
             text: String::new(),
             image: None,
+            reactions: Vec::new(),
         })
     }
 

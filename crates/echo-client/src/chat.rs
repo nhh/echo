@@ -6,7 +6,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use echo_core::{ChatArchive, ChatLine, ChatScope, SystemKind};
+use echo_core::{ChatArchive, ChatLine, ChatScope, Reaction, SystemKind};
 
 /// So viele Zeilen behaelt der Chat; aeltere fallen vorne heraus.
 pub const MAX_LINES: usize = 2000;
@@ -241,6 +241,26 @@ impl ChatModel {
         self.insert(line, false)
     }
 
+    /// Der neue Stand der Reaktionen einer Nachricht; false, wenn sie
+    /// nicht geladen ist.
+    pub fn set_reactions(
+        &mut self,
+        archive: &ChatArchive,
+        seq: i64,
+        reactions: Vec<Reaction>,
+    ) -> bool {
+        let Some((_, line)) = self
+            .lines
+            .iter_mut()
+            .find(|(_, l)| l.seq == seq && l.archive == *archive)
+        else {
+            return false;
+        };
+        line.reactions = reactions;
+        self.revision += 1;
+        true
+    }
+
     /// Eine Meldung des Clients selbst.
     pub fn system(&mut self, kind: SystemKind, text: &str) {
         self.add(ChatLine::system(kind, text));
@@ -390,7 +410,25 @@ mod tests {
             kind: None,
             image: None,
             seq,
+            reactions: Vec::new(),
         }
+    }
+
+    #[test]
+    fn reactions_replace_those_of_their_message() {
+        let mut chat = ChatModel::default();
+        chat.set_current_channel(3);
+        chat.add(line(ChatArchive::channel(3), "A", "gg", 1));
+        let thumbs = vec![echo_core::Reaction {
+            emoji: "👍".into(),
+            by: vec!["B".into()],
+            mine: false,
+        }];
+        let before = chat.revision();
+        assert!(chat.set_reactions(&ChatArchive::channel(3), 1, thumbs.clone()));
+        assert!(chat.revision() > before);
+        assert_eq!(chat.visible().next().unwrap().1.reactions, thumbs);
+        assert!(!chat.set_reactions(&ChatArchive::server(), 1, Vec::new()));
     }
 
     fn texts(chat: &ChatModel) -> Vec<String> {

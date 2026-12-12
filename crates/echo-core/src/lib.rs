@@ -22,7 +22,8 @@ pub use address::{is_echo_address, parse_address};
 pub use avatar::{AVATAR_COLORS, avatar_color, avatar_initial};
 pub use channel_tree::{children_of, clients_in, path_to};
 pub use chat::{
-    ChatArchive, ChatImage, ChatLine, ChatScope, MAX_GROUP_GAP, SystemKind, group, starts_group,
+    ChatArchive, ChatImage, ChatLine, ChatScope, MAX_GROUP_GAP, Reaction, SystemKind, group,
+    group_reactions, starts_group,
 };
 pub use events::{ConnectionState, EventKind, SessionEvent};
 pub use images::{CacheError, ChatImageCache, ChatImageLoader, ChatImageState, RETRY_AFTER};

@@ -93,6 +93,13 @@ pub enum Action {
         archive: ChatArchive,
         before: i64,
     },
+    /// Emoji unter einer Nachricht setzen oder nehmen (echo-283).
+    React {
+        archive: ChatArchive,
+        seq: i64,
+        emoji: String,
+        on: bool,
+    },
     SetInputMuted(bool),
     SetOutputMuted(bool),
     SetAway {
@@ -312,6 +319,12 @@ impl LiveLink {
                 path,
                 transfer,
             } => self.send_image(target, path, transfer),
+            Action::React {
+                archive,
+                seq,
+                emoji,
+                on,
+            } => self.spawn(move |s| async move { s.react(&archive, seq, &emoji, on).await }),
             Action::LoadOlder { archive, before } => {
                 let session = self.session.clone();
                 self.runtime
@@ -389,6 +402,7 @@ impl Link for LiveLink {
     fn perform(&mut self, action: Action) {
         match action {
             content @ (Action::SendImage { .. }
+            | Action::React { .. }
             | Action::LoadOlder { .. }
             | Action::LoadFiles { .. }
             | Action::CreateFolder { .. }

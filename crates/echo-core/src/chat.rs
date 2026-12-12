@@ -111,6 +111,40 @@ pub struct ChatLine {
     pub kind: Option<SystemKind>,
     pub image: Option<ChatImage>,
     pub seq: i64,
+    /// Je Emoji, wer reagiert hat (echo-283).
+    pub reactions: Vec<Reaction>,
+}
+
+/// Ein Emoji unter einer Nachricht: wer es gesetzt hat und ob man selbst
+/// dabei ist (dann nimmt ein Klick es zurueck).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Reaction {
+    pub emoji: String,
+    pub by: Vec<String>,
+    pub mine: bool,
+}
+
+/// Fasst die Reaktionen je Emoji zusammen, in der Reihenfolge des ersten
+/// Auftretens.
+#[must_use]
+pub fn group_reactions<'a>(
+    all: impl IntoIterator<Item = (&'a str, &'a str, bool)>,
+) -> Vec<Reaction> {
+    let mut out: Vec<Reaction> = Vec::new();
+    for (emoji, name, mine) in all {
+        match out.iter_mut().find(|r| r.emoji == emoji) {
+            Some(r) => {
+                r.by.push(name.to_owned());
+                r.mine |= mine;
+            }
+            None => out.push(Reaction {
+                emoji: emoji.to_owned(),
+                by: vec![name.to_owned()],
+                mine,
+            }),
+        }
+    }
+    out
 }
 
 impl ChatLine {
@@ -131,6 +165,7 @@ impl ChatLine {
             kind: Some(kind),
             image: None,
             seq: 0,
+            reactions: Vec::new(),
         }
     }
 }
@@ -193,6 +228,7 @@ mod tests {
             kind: None,
             image: None,
             seq: 1,
+            reactions: Vec::new(),
         }
     }
 
