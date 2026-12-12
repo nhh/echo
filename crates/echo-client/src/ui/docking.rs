@@ -194,11 +194,19 @@ impl ClientView {
         self.docking.opening = true;
         let owner = cx.entity().downgrade();
         let height = bar_height(info.people.len());
+        // Gleich auf dem richtigen Bildschirm oeffnen: sonst zeichnet GPUI
+        // mit der Skalierung des Hauptbildschirms weiter, und auf einem
+        // mit 125 % bleibt neben der Leiste ein Streifen frei.
+        let display = display_for(monitor, cx);
+        let origin = display
+            .as_ref()
+            .map_or(point(px(0.0), px(0.0)), |d| d.bounds().origin);
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(Bounds::new(
-                point(px(0.0), px(0.0)),
+                origin,
                 size(px(BAR_W), px(height)),
             ))),
+            display_id: display.map(|d| d.id()),
             titlebar: None,
             focus: false,
             kind: WindowKind::PopUp,
@@ -401,6 +409,23 @@ impl ClientView {
         }
         false
     }
+}
+
+/// Das GPUI-Display zu einem Bildschirm von Windows. GPUI gibt die Lage
+/// in logischen Pixeln (physisch geteilt durch die Skalierung).
+fn display_for(
+    monitor: &MonitorInfo,
+    cx: &gpui_kit::App,
+) -> Option<std::rc::Rc<dyn gpui_kit::PlatformDisplay>> {
+    /// Rundung beim Umrechnen; Bildschirme liegen nie so dicht.
+    const TOLERANCE: f32 = 2.0;
+    #[allow(clippy::cast_precision_loss)] // Bildschirmpixel
+    let (x, y) = (monitor.bounds.left as f32, monitor.bounds.top as f32);
+    cx.displays().into_iter().find(|d| {
+        let o = d.bounds().origin;
+        (f32::from(o.x) * monitor.scale - x).abs() < TOLERANCE
+            && (f32::from(o.y) * monitor.scale - y).abs() < TOLERANCE
+    })
 }
 
 fn restore(main: NativeWindow, panel: &mut Option<SavedFrame>) {
