@@ -17,6 +17,11 @@ pub fn set_click_through(_window: NativeWindow, _through: bool) -> Result<(), De
 }
 
 #[must_use]
+pub fn window_bounds(_window: NativeWindow) -> Option<Rect> {
+    None
+}
+
+#[must_use]
 pub fn cursor_position() -> Option<(i32, i32)> {
     None
 }

@@ -11,7 +11,7 @@ use std::time::Instant;
 use echo_devices::video::{MonitorInfo, Rect, find_monitor, list_monitors};
 use echo_devices::window::{
     NativeWindow, SavedFrame, Tray, TrayEvent, bring_to_front, cursor_position, make_overlay,
-    make_panel, place_overlay, restore_frame, set_click_through, show,
+    make_panel, place_overlay, restore_frame, set_click_through, show, window_bounds,
 };
 use gpui_kit::{
     AppContext as _, Bounds, Context, WindowBackgroundAppearance, WindowBounds, WindowHandle,
@@ -129,10 +129,17 @@ impl ClientView {
         let d = &mut self.docking;
         match d.state.main() {
             Main::Panel => {
-                if let (None, Some(monitor)) = (&d.panel, monitor) {
-                    match make_panel(main, panel_bounds(monitor, edge, 1.0)) {
-                        Ok(saved) => d.panel = Some(saved),
-                        Err(error) => self.client.error("Panel", &error.to_string()),
+                if let Some(monitor) = monitor {
+                    let want = panel_bounds(monitor, edge, 1.0);
+                    if d.panel.is_none() {
+                        match make_panel(main, want) {
+                            Ok(saved) => d.panel = Some(saved),
+                            Err(error) => self.client.error("Panel", &error.to_string()),
+                        }
+                    } else if window_bounds(main) != Some(want) {
+                        // Windows hat es beim Wechsel der Skalierung
+                        // verschoben; zurueck an die Kante.
+                        let _ = place_overlay(main, want);
                     }
                 }
                 if d.hidden {
@@ -163,7 +170,10 @@ impl ClientView {
         let info = self.client.bar_info(&self.client.snapshot());
         let bounds = bar_bounds(monitor, edge, info.people.len());
         if let Some(bar) = &mut self.docking.bar {
-            if bar.bounds != bounds || self.docking.ticks == 0 {
+            // Auch wenn Windows das Fenster beim Wechsel der Skalierung
+            // selbst verschoben oder vergroessert hat.
+            let actual = window_bounds(bar.native);
+            if bar.bounds != bounds || actual != Some(bounds) || self.docking.ticks == 0 {
                 // Scheitert nur, wenn das Fenster weg ist; dann oeffnet der
                 // naechste Takt es neu.
                 let _ = place_overlay(bar.native, bounds);
@@ -280,10 +290,12 @@ impl ClientView {
         };
         let edge = self.client.settings().dock_edge;
         let people = self.client.bar_info(&self.client.snapshot()).people.len();
+        // An der echten Lage messen, nicht an der gewollten.
+        let at = window_bounds(bar.native).unwrap_or(bar.bounds);
         #[allow(clippy::cast_precision_loss)] // Bildschirmpixel
         let hot = cursor_position().and_then(|(x, y)| {
-            let rx = (x - bar.bounds.left) as f32 / bar.scale;
-            let ry = (y - bar.bounds.top) as f32 / bar.scale;
+            let rx = (x - at.left) as f32 / bar.scale;
+            let ry = (y - at.top) as f32 / bar.scale;
             hit(edge, people, rx, ry)
         });
         if hot != bar.hot {

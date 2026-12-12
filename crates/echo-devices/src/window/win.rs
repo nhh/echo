@@ -122,6 +122,23 @@ pub fn set_click_through(window: NativeWindow, through: bool) -> Result<(), Devi
     Ok(())
 }
 
+/// Wo das Fenster wirklich liegt, in Bildschirmpixeln. Windows aendert
+/// Groesse und Lage selbst, wenn ein Fenster auf einen Bildschirm mit
+/// anderer Skalierung kommt.
+#[allow(unsafe_code)]
+#[must_use]
+pub fn window_bounds(window: NativeWindow) -> Option<Rect> {
+    let mut rect = RECT::default();
+    // SAFETY: `rect` lebt ueber den Aufruf; Windows schreibt nur hinein.
+    unsafe { GetWindowRect(hwnd(window), &raw mut rect) }.ok()?;
+    Some(Rect {
+        left: rect.left,
+        top: rect.top,
+        right: rect.right,
+        bottom: rect.bottom,
+    })
+}
+
 /// Wo der Mauszeiger steht, in Bildschirmpixeln.
 #[allow(unsafe_code)]
 #[must_use]
