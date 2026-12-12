@@ -390,9 +390,12 @@ fn a_refused_chat_image_reports_its_file() {
     connect(&mut link, &setup.address(), "Alice");
     let text = dir.path().join("kein-bild.png");
     std::fs::write(&text, "nur Text").unwrap();
+    let sending = echo_client::files::Transfers::default()
+        .add(echo_client::files::Direction::Up, "kein-bild.png");
     link.perform(Action::SendImage {
         target: ChatTarget::Channel,
         path: text,
+        transfer: sending.clone(),
     });
     let error = event(&mut link, |k| match k {
         EventKind::Error(e) => Some(e.clone()),
@@ -402,4 +405,52 @@ fn a_refused_chat_image_reports_its_file() {
         error.starts_with("„kein-bild.png“: Das ist kein Bild"),
         "{error}"
     );
+    assert!(matches!(
+        settled(&sending),
+        echo_client::files::TransferState::Failed(_)
+    ));
+}
+
+#[test]
+fn a_folder_goes_up_with_its_subfolders() {
+    use echo_client::files::{Direction, TransferState, Transfers, plan_upload};
+    let setup = Setup::new();
+    let (started, dir) = setup.client();
+    let mut link = setup.link(&started);
+    connect(&mut link, &setup.address(), "Alice");
+    let channel = link.snapshot().own_channel().unwrap().id;
+    let root = dir.path().join("Raid");
+    std::fs::create_dir_all(root.join("Logs")).unwrap();
+    std::fs::write(root.join("Logs/a.txt"), "a").unwrap();
+    std::fs::write(root.join("b.txt"), "b").unwrap();
+
+    let mut transfers = Transfers::default();
+    let mut upload = |link: &mut LiveLink| {
+        let plan = plan_upload("", &root).unwrap();
+        let files: Vec<_> = plan
+            .files
+            .into_iter()
+            .map(|(folder, path)| (folder, path, transfers.add(Direction::Up, "x")))
+            .collect();
+        let handles: Vec<_> = files.iter().map(|(_, _, t)| t.clone()).collect();
+        link.perform(Action::UploadTree {
+            channel,
+            folders: plan.folders,
+            files,
+        });
+        handles
+    };
+    for t in upload(&mut link) {
+        assert_eq!(settled(&t), TransferState::Done);
+    }
+    let logs = setup
+        .runtime
+        .block_on(started.session.list_files(channel, "Raid/Logs"))
+        .unwrap();
+    assert_eq!(logs.entries[0].name, "a.txt");
+    // Ein zweites Mal: die Ordner gibt es schon; die Dateien scheitern am
+    // vergebenen Namen, und nichts haengt.
+    for t in upload(&mut link) {
+        assert!(matches!(settled(&t), TransferState::Failed(_)));
+    }
 }

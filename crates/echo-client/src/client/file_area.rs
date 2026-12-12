@@ -8,7 +8,7 @@ use echo_core::text::FileKind;
 use echo_protocol::FileEntryDto;
 
 use super::{Client, ERROR_NOTICE, Intent, Notice};
-use crate::files::{Direction, FilesModel, Transfers, free_name, join};
+use crate::files::{Direction, FilesModel, Transfers, free_name, join, plan_upload};
 use crate::link::Action;
 
 /// Wohin Bilder zum Ansehen kommen; der Ordner wird wiederverwendet.
@@ -23,6 +23,13 @@ impl Client {
     #[must_use]
     pub fn transfers(&self) -> &Transfers {
         &self.transfers
+    }
+
+    /// Laeuft etwas, dessen Fortschritt kein Ereignis meldet? Dann fragt
+    /// die UI im Takt nach.
+    #[must_use]
+    pub fn transferring(&self) -> bool {
+        !self.transfers.is_empty() || !self.image_sends.is_empty()
     }
 
     /// Der Bereich ist offen: er folgt dem eigenen Kanal.
@@ -146,7 +153,7 @@ impl Client {
         }
     }
 
-    /// Laedt Dateien in den offenen Ordner hoch; Ordner gehen noch nicht.
+    /// Laedt Dateien und Ordner in den offenen Ordner hoch.
     pub fn upload(&mut self, paths: Vec<PathBuf>) {
         let channel = self.files.channel();
         if channel == 0 {
@@ -154,7 +161,7 @@ impl Client {
         }
         for path in paths {
             if path.is_dir() {
-                self.error("Dateien", "Ordner können noch nicht hochgeladen werden.");
+                self.upload_folder(channel, &path);
                 continue;
             }
             let name = path
@@ -168,6 +175,33 @@ impl Client {
                 transfer,
             });
         }
+    }
+
+    /// Ein Ordner mit allem darin in den offenen Ordner. Das Lesen der
+    /// Platte geschieht hier; lokale Ordner sind schnell genug.
+    fn upload_folder(&mut self, channel: u64, root: &std::path::Path) {
+        let plan = match plan_upload(self.files.folder(), root) {
+            Ok(plan) => plan,
+            Err(e) => {
+                self.error("Dateien", &format!("Ordner nicht lesbar: {e}"));
+                return;
+            }
+        };
+        let files = plan
+            .files
+            .into_iter()
+            .map(|(folder, path)| {
+                let name = path
+                    .file_name()
+                    .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+                (folder, path, self.transfers.add(Direction::Up, &name))
+            })
+            .collect();
+        self.link.perform(Action::UploadTree {
+            channel,
+            folders: plan.folders,
+            files,
+        });
     }
 
     pub fn cancel_transfer(&mut self, id: u64) {
@@ -200,6 +234,20 @@ impl Client {
     pub fn delete_files(&mut self, ids: &[String]) {
         for id in ids {
             self.link.perform(Action::DeleteFile(id.clone()));
+        }
+    }
+
+    /// Verschiebt in die Wurzel eines anderen Kanals.
+    pub fn move_files_to_channel(&mut self, ids: &[String], channel: u64) {
+        if channel == self.files.channel() && self.files.folder().is_empty() {
+            return;
+        }
+        for id in ids {
+            self.link.perform(Action::MoveFile {
+                file_id: id.clone(),
+                channel,
+                folder: String::new(),
+            });
         }
     }
 

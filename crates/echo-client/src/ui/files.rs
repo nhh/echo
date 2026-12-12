@@ -38,8 +38,8 @@ const QUOTA_W: f32 = 180.0;
 
 /// Gezogene Eintraege des Dateibereichs.
 #[derive(Clone)]
-struct DraggedFiles {
-    ids: Vec<String>,
+pub(super) struct DraggedFiles {
+    pub(super) ids: Vec<String>,
     label: SharedString,
 }
 

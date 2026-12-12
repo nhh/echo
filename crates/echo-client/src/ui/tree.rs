@@ -18,6 +18,7 @@ use gpui_kit::{
     prelude::FluentBuilder as _, px,
 };
 
+use super::files::DraggedFiles;
 use super::{ClientView, channel_dialog, person_menu};
 use crate::channels::{ChannelRights, Zone, rights, zone};
 use crate::people::{PersonRights, person_rights};
@@ -287,6 +288,12 @@ fn draggable(
             v.client.drop_channel(dragged.id, id, zone);
             v.after_change(window, cx);
             cx.notify();
+        }))
+        // Eintraege des Dateibereichs ziehen in die Wurzel dieses Kanals.
+        .drag_over::<DraggedFiles>(|s, _, _, cx| s.bg(cx.theme().primary.opacity(0.15)))
+        .on_drop(cx.listener(move |v, dragged: &DraggedFiles, window, cx| {
+            v.client.move_files_to_channel(&dragged.ids, id);
+            v.after_change(window, cx);
         }));
     if !rights.edit {
         return line;

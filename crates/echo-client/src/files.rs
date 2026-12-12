@@ -215,6 +215,44 @@ pub fn free_name(dir: &Path, name: &str, exists: impl Fn(&Path) -> bool) -> Path
         .unwrap_or(first)
 }
 
+/// Was ein Ordner aus dem System auf dem Server wird: erst die Ordner
+/// (Eltern vor Kindern, als Elternpfad und Name), dann jede Datei mit
+/// ihrem Zielordner.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct UploadPlan {
+    pub folders: Vec<(String, String)>,
+    pub files: Vec<(String, PathBuf)>,
+}
+
+/// Plant `root` unter `base` ein, sortiert nach Namen. Liest die Platte;
+/// Verknuepfungen werden nicht verfolgt.
+pub fn plan_upload(base: &str, root: &Path) -> std::io::Result<UploadPlan> {
+    let mut plan = UploadPlan::default();
+    let name = root
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .ok_or_else(|| std::io::Error::other("Ordner ohne Namen."))?;
+    walk(base, &name, root, &mut plan)?;
+    Ok(plan)
+}
+
+fn walk(parent: &str, name: &str, dir: &Path, plan: &mut UploadPlan) -> std::io::Result<()> {
+    plan.folders.push((parent.to_owned(), name.to_owned()));
+    let here = join(parent, name);
+    let mut entries: Vec<_> = std::fs::read_dir(dir)?.collect::<Result<_, _>>()?;
+    entries.sort_by_key(std::fs::DirEntry::file_name);
+    for entry in entries {
+        let kind = entry.file_type()?;
+        let child = entry.file_name().to_string_lossy().into_owned();
+        if kind.is_dir() {
+            walk(&here, &child, &entry.path(), plan)?;
+        } else if kind.is_file() {
+            plan.files.push((here.clone(), entry.path()));
+        }
+    }
+    Ok(())
+}
+
 /// "1 Datei", "3 Dateien" und so weiter.
 #[must_use]
 pub fn count(n: usize, one: &str, many: &str) -> String {
@@ -364,6 +402,11 @@ impl Transfers {
         self.list.is_empty()
     }
 
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.list.len()
+    }
+
     /// Bricht ab, ohne Fehlermeldung.
     pub fn cancel(&mut self, id: u64) {
         if let Some(i) = self.list.iter().position(|t| t.id == id) {
@@ -492,6 +535,27 @@ mod tests {
         assert_eq!(free_name(dir, "Makefile", exists), dir.join("Makefile (2)"));
         assert_eq!(count(1, "Datei", "Dateien"), "1 Datei");
         assert_eq!(count(3, "Datei", "Dateien"), "3 Dateien");
+    }
+
+    #[test]
+    fn a_folder_upload_creates_parents_first() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("Raid");
+        std::fs::create_dir_all(root.join("Logs/Alt")).unwrap();
+        std::fs::write(root.join("b.txt"), "b").unwrap();
+        std::fs::write(root.join("Logs/a.txt"), "a").unwrap();
+        let plan = plan_upload("Archiv", &root).unwrap();
+        assert_eq!(
+            plan.folders,
+            [
+                ("Archiv".into(), "Raid".into()),
+                ("Archiv/Raid".into(), "Logs".into()),
+                ("Archiv/Raid/Logs".into(), "Alt".into()),
+            ]
+        );
+        let files: Vec<_> = plan.files.iter().map(|(f, _)| f.as_str()).collect();
+        assert_eq!(files, ["Archiv/Raid/Logs", "Archiv/Raid"]);
+        assert!(plan_upload("", &dir.path().join("fehlt")).is_err());
     }
 
     #[test]

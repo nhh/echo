@@ -353,9 +353,14 @@ impl ChatModel {
 
 /// Der Platzhalter der Eingabe fuer das offene Gespraech.
 #[must_use]
-pub fn placeholder(conversation: &Conversation, connected: bool) -> String {
+pub fn placeholder(conversation: &Conversation, connected: bool, sending: usize) -> String {
     if !connected {
         return "Nicht verbunden".to_owned();
+    }
+    match sending {
+        0 => {}
+        1 => return "Bild wird gesendet …".to_owned(),
+        n => return format!("{n} Bilder werden gesendet …"),
     }
     match &conversation.kind {
         ConversationKind::Channel => "Nachricht an den Kanal".to_owned(),
@@ -454,10 +459,12 @@ mod tests {
         let mut chat = ChatModel::default();
         chat.open_private("abc", "Jaina");
         let c = chat.conversations();
-        assert_eq!(placeholder(&c[0], true), "Nachricht an den Kanal");
-        assert_eq!(placeholder(&c[1], true), "Nachricht an den Server");
-        assert_eq!(placeholder(&c[2], true), "Nachricht an Jaina");
-        assert_eq!(placeholder(&c[2], false), "Nicht verbunden");
+        assert_eq!(placeholder(&c[0], true, 0), "Nachricht an den Kanal");
+        assert_eq!(placeholder(&c[1], true, 0), "Nachricht an den Server");
+        assert_eq!(placeholder(&c[2], true, 0), "Nachricht an Jaina");
+        assert_eq!(placeholder(&c[2], false, 0), "Nicht verbunden");
+        assert_eq!(placeholder(&c[0], true, 1), "Bild wird gesendet …");
+        assert_eq!(placeholder(&c[0], true, 3), "3 Bilder werden gesendet …");
     }
 
     #[test]

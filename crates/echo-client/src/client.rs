@@ -203,6 +203,8 @@ pub struct Client {
     /// Platzhalter.
     images: Option<ChatImageLoader>,
     files: FilesModel,
+    /// Chatbilder unterwegs; ihre Fehler stehen schon im Chat.
+    image_sends: Transfers,
     files_shown: bool,
     transfers: Transfers,
     /// Downloads, die danach im Bildbetrachter aufgehen sollen.
@@ -245,6 +247,7 @@ impl Client {
             approvals: None,
             images: None,
             files: FilesModel::default(),
+            image_sends: Transfers::default(),
             files_shown: false,
             transfers: Transfers::default(),
             to_view: Vec::new(),
@@ -525,6 +528,7 @@ impl Client {
             .set_current_channel(snapshot.own_channel().map_or(0, |c| c.id));
         self.forget_vanished_screen(&snapshot);
         self.tick_files();
+        let _ = self.image_sends.sweep();
         if let Some(cue) = self.channel_cues.update(&snapshot)
             && self.settings.sounds.join_leave
         {
@@ -977,7 +981,7 @@ impl Client {
     #[must_use]
     pub fn chat_placeholder(&self) -> String {
         let conversation = &self.chat.conversations()[self.chat.active()];
-        crate::chat::placeholder(conversation, self.connected())
+        crate::chat::placeholder(conversation, self.connected(), self.image_sends.len())
     }
 
     /// Holt die Seite vor der aeltesten Nachricht des offenen Gespraechs.
@@ -1003,9 +1007,14 @@ impl Client {
             return;
         };
         for path in paths {
+            let name = path
+                .file_name()
+                .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+            let transfer = self.image_sends.add(crate::files::Direction::Up, &name);
             self.link.perform(Action::SendImage {
                 target: target.clone(),
                 path,
+                transfer,
             });
         }
     }

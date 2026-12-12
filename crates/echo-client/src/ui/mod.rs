@@ -169,7 +169,7 @@ impl ClientView {
                     this.dock_tick(cx);
                     // Fortschritt und fertige Uebertragungen kommen nicht als
                     // Ereignis der Session.
-                    if !this.client.transfers().is_empty() {
+                    if this.client.transferring() {
                         this.pump(window, cx);
                     } else if this.client.sound_running() || this.sound != SoundFrame::default() {
                         // Nur zeichnen, was sich sichtbar aendert.

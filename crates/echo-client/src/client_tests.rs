@@ -2,6 +2,7 @@
 //! Mitschreiben: was eine Handlung oder ein Ereignis des Servers ausloest.
 
 use std::cell::{Cell, RefCell};
+use std::path::PathBuf;
 use std::rc::Rc;
 
 use echo_core::{ChatLine, ChatScope};
@@ -907,19 +908,28 @@ fn images_go_to_the_open_conversation_one_by_one() {
     let mut h = Harness::new(true, Store::memory());
     h.client.activate_conversation(1);
     h.client.send_images(vec!["a.png".into(), "b.gif".into()]);
-    assert_eq!(
-        h.actions(),
-        [
+    let sent: Vec<_> = h
+        .actions()
+        .into_iter()
+        .filter_map(|a| match a {
             Action::SendImage {
-                target: ChatTarget::Server,
-                path: "a.png".into()
-            },
-            Action::SendImage {
-                target: ChatTarget::Server,
-                path: "b.gif".into()
-            },
-        ]
-    );
+                target,
+                path,
+                transfer,
+            } => Some((target, path, transfer)),
+            _ => None,
+        })
+        .collect();
+    let paths: Vec<_> = sent.iter().map(|(_, p, _)| p.clone()).collect();
+    assert_eq!(paths, [PathBuf::from("a.png"), PathBuf::from("b.gif")]);
+    assert!(sent.iter().all(|(t, _, _)| *t == ChatTarget::Server));
+    assert_eq!(h.client.chat_placeholder(), "2 Bilder werden gesendet …");
+    sent[0].2.set_state(crate::files::TransferState::Done);
+    sent[1]
+        .2
+        .set_state(crate::files::TransferState::Failed("x".into()));
+    h.client.pump();
+    assert_eq!(h.client.chat_placeholder(), "Nachricht an den Server");
 }
 
 #[test]
@@ -979,6 +989,7 @@ fn file_actions(h: &Harness) -> Vec<Action> {
                     | Action::DeleteFile(_)
                     | Action::MoveFile { .. }
                     | Action::Upload { .. }
+                    | Action::UploadTree { .. }
                     | Action::Download { .. }
             )
         })
@@ -1078,7 +1089,10 @@ fn transfers_queue_and_failures_become_notices() {
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("a.txt");
     std::fs::write(&file, "x").unwrap();
-    h.client.upload(vec![file, dir.path().to_path_buf()]);
+    let folder = dir.path().join("Ordner");
+    std::fs::create_dir(&folder).unwrap();
+    std::fs::write(folder.join("b.txt"), "y").unwrap();
+    h.client.upload(vec![file, folder]);
     let entries = h.client.files().entries().to_vec();
     h.client.download(&entries[..3]);
     let actions = file_actions(&h);
@@ -1093,14 +1107,13 @@ fn transfers_queue_and_failures_become_notices() {
             _ => None,
         })
         .collect();
-    assert_eq!(uploads, 1, "Ordner gehen nicht");
+    assert_eq!(uploads, 1);
+    let tree = actions.iter().find_map(|a| match a {
+        Action::UploadTree { folders, files, .. } => Some((folders.len(), files.len())),
+        _ => None,
+    });
+    assert_eq!(tree, Some((1, 1)), "der Ordner mit seiner Datei");
     assert_eq!(downloads.len(), 1, "nur die Datei, keine Ordner");
-    assert!(
-        h.client
-            .notices
-            .iter()
-            .any(|n| n.body == "Ordner können noch nicht hochgeladen werden.")
-    );
     downloads[0].set_state(crate::files::TransferState::Failed("voll".into()));
     h.client.pump();
     assert!(
@@ -1109,8 +1122,9 @@ fn transfers_queue_and_failures_become_notices() {
             .iter()
             .any(|n| n.body.starts_with("Herunterladen von Lichkönig"))
     );
-    let shown = h.client.transfers().shown().unwrap().id;
-    h.client.cancel_transfer(shown);
+    while let Some(shown) = h.client.transfers().shown().map(|t| t.id) {
+        h.client.cancel_transfer(shown);
+    }
     assert!(h.client.transfers().is_empty());
 }
 

@@ -46,6 +46,8 @@ pub enum Action {
     SendImage {
         target: ChatTarget,
         path: PathBuf,
+        /// Fertig oder gescheitert, damit die Eingabe "wird gesendet" zeigt.
+        transfer: Transfer,
     },
     /// Ein Ordner des Dateibereichs; kommt als `EventKind::Files`.
     LoadFiles {
@@ -73,6 +75,13 @@ pub enum Action {
         folder: String,
         path: PathBuf,
         transfer: Transfer,
+    },
+    /// Ein Ordner aus dem System: fehlende Ordner anlegen (Eltern zuerst),
+    /// dann die Dateien in ihren Zielordner.
+    UploadTree {
+        channel: u64,
+        folders: Vec<(String, String)>,
+        files: Vec<(String, PathBuf, Transfer)>,
     },
     Download {
         file_id: String,
@@ -202,24 +211,45 @@ impl LiveLink {
         F: Future<Output = Result<(), echo_core::TransferError>> + Send + 'static,
     {
         let (session, slots) = (self.session.clone(), Arc::clone(&self.transfer_slots));
+        self.runtime.spawn(queued(session, slots, transfer, run));
+    }
+
+    /// Legt fehlende Ordner nacheinander an (Eltern zuerst) und reiht dann
+    /// die Dateien ein.
+    fn upload_tree(
+        &self,
+        channel: u64,
+        folders: Vec<(String, String)>,
+        files: Vec<(String, PathBuf, Transfer)>,
+    ) {
+        let (session, slots) = (self.session.clone(), Arc::clone(&self.transfer_slots));
         self.runtime.spawn(async move {
-            let Ok(_slot) = slots.acquire_owned().await else {
-                return;
-            };
-            if transfer.progress.is_cancelled() {
-                return;
+            for (parent, name) in folders {
+                // Einen vorhandenen Ordner lehnt der Server ab; erst nachsehen.
+                let exists = session
+                    .list_files(channel, &parent)
+                    .await
+                    .is_ok_and(|l| l.entries.iter().any(|e| e.is_folder && e.name == name));
+                if !exists {
+                    let _ = session.create_folder(channel, &parent, &name).await;
+                }
             }
-            transfer.set_state(TransferState::Running);
-            let outcome = run(session, transfer.clone()).await;
-            transfer.set_state(match outcome {
-                Ok(()) => TransferState::Done,
-                Err(e) => TransferState::Failed(e.to_string()),
-            });
+            for (folder, path, transfer) in files {
+                let upload = move |s: Session, t: Transfer| async move {
+                    s.upload(channel, &folder, &path, &t.progress).await
+                };
+                tokio::spawn(queued(
+                    session.clone(),
+                    Arc::clone(&slots),
+                    transfer,
+                    upload,
+                ));
+            }
         });
     }
 
     /// Prueft das Bild abseits der UI und schickt es dann.
-    fn send_image(&self, target: ChatTarget, path: PathBuf) {
+    fn send_image(&self, target: ChatTarget, path: PathBuf, transfer: Transfer) {
         let session = self.session.clone();
         let failures = self.failures.clone();
         self.runtime.spawn(async move {
@@ -230,22 +260,33 @@ impl LiveLink {
             let size = match checked {
                 Ok(Ok(size)) => size,
                 Ok(Err(refusal)) => {
+                    transfer.set_state(TransferState::Failed(refusal.to_string()));
                     let _ = failures.send(EventKind::Error(refusal_line(&path, &refusal)));
                     return;
                 }
-                Err(_) => return,
+                Err(e) => {
+                    transfer.set_state(TransferState::Failed(e.to_string()));
+                    return;
+                }
             };
             let (scope, to) = match target {
                 ChatTarget::Server => (ChatScope::Server, 0),
                 ChatTarget::Channel => (ChatScope::Channel, 0),
                 ChatTarget::Client(id) => (ChatScope::Private, id),
             };
-            let progress = echo_core::TransferProgress::new();
-            if let Err(e) = session.send_image(scope, to, &path, size, &progress).await {
-                let _ = failures.send(EventKind::Error(format!(
-                    "„{}“: {e}",
-                    path.file_name().unwrap_or_default().to_string_lossy()
-                )));
+            transfer.set_state(TransferState::Running);
+            match session
+                .send_image(scope, to, &path, size, &transfer.progress)
+                .await
+            {
+                Ok(()) => transfer.set_state(TransferState::Done),
+                Err(e) => {
+                    transfer.set_state(TransferState::Failed(e.to_string()));
+                    let _ = failures.send(EventKind::Error(format!(
+                        "„{}“: {e}",
+                        path.file_name().unwrap_or_default().to_string_lossy()
+                    )));
+                }
             }
         });
     }
@@ -263,11 +304,14 @@ impl LiveLink {
         });
     }
 
-    /// Chatbilder, aelterer Verlauf und der Dateibereich; andere Aktionen
-    /// kommen zurueck.
-    fn perform_content(&self, action: Action) -> Option<Action> {
+    /// Chatbilder, aelterer Verlauf und der Dateibereich.
+    fn perform_content(&self, action: Action) {
         match action {
-            Action::SendImage { target, path } => self.send_image(target, path),
+            Action::SendImage {
+                target,
+                path,
+                transfer,
+            } => self.send_image(target, path, transfer),
             Action::LoadOlder { archive, before } => {
                 let session = self.session.clone();
                 self.runtime
@@ -300,6 +344,11 @@ impl LiveLink {
             } => self.transfer(transfer, move |s, t| async move {
                 s.upload(channel, &folder, &path, &t.progress).await
             }),
+            Action::UploadTree {
+                channel,
+                folders,
+                files,
+            } => self.upload_tree(channel, folders, files),
             Action::Download {
                 file_id,
                 target,
@@ -307,9 +356,9 @@ impl LiveLink {
             } => self.transfer(transfer, move |s, t| async move {
                 s.download(&file_id, &target, &t.progress).await
             }),
-            other => return Some(other),
+            // Kommt nur mit den Aktionen oben herein.
+            _ => {}
         }
-        None
     }
 }
 
@@ -338,10 +387,17 @@ impl Link for LiveLink {
     }
 
     fn perform(&mut self, action: Action) {
-        let Some(action) = self.perform_content(action) else {
-            return;
-        };
         match action {
+            content @ (Action::SendImage { .. }
+            | Action::LoadOlder { .. }
+            | Action::LoadFiles { .. }
+            | Action::CreateFolder { .. }
+            | Action::RenameFile { .. }
+            | Action::DeleteFile(_)
+            | Action::MoveFile { .. }
+            | Action::Upload { .. }
+            | Action::UploadTree { .. }
+            | Action::Download { .. }) => self.perform_content(content),
             Action::Connect(options) => self.spawn(|s| async move { s.connect(options).await }),
             Action::Disconnect => self.spawn(|s| async move {
                 s.disconnect().await;
@@ -418,16 +474,6 @@ impl Link for LiveLink {
             Action::DecideApproval { fingerprint, allow } => {
                 self.spawn(|s| async move { s.decide_approval(&fingerprint, allow).await });
             }
-            // Schon in `perform_content` erledigt.
-            Action::SendImage { .. }
-            | Action::LoadOlder { .. }
-            | Action::LoadFiles { .. }
-            | Action::CreateFolder { .. }
-            | Action::RenameFile { .. }
-            | Action::DeleteFile(_)
-            | Action::MoveFile { .. }
-            | Action::Upload { .. }
-            | Action::Download { .. } => {}
             // Der Schluessel geht vor dem Verbinden in die eigene Datei; das
             // ist ein kurzer Schreibzugriff auf der Platte, kein Netz.
             Action::TrustHostKey {
@@ -442,4 +488,28 @@ impl Link for LiveLink {
             },
         }
     }
+}
+
+/// Wartet auf einen freien Platz und faehrt dann die Uebertragung; wer
+/// vorher abbricht, belegt keinen.
+async fn queued<F>(
+    session: Session,
+    slots: Arc<tokio::sync::Semaphore>,
+    transfer: Transfer,
+    run: impl FnOnce(Session, Transfer) -> F,
+) where
+    F: Future<Output = Result<(), echo_core::TransferError>>,
+{
+    let Ok(_slot) = slots.acquire_owned().await else {
+        return;
+    };
+    if transfer.progress.is_cancelled() {
+        return;
+    }
+    transfer.set_state(TransferState::Running);
+    let outcome = run(session, transfer.clone()).await;
+    transfer.set_state(match outcome {
+        Ok(()) => TransferState::Done,
+        Err(e) => TransferState::Failed(e.to_string()),
+    });
 }
