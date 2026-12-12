@@ -48,7 +48,7 @@ pub(super) fn render(
                 .min_h_0()
                 .child(super::tree::render(view, snapshot, window, cx)),
         )
-        .child(self_bar(&me, cx))
+        .child(self_bar(&me, view.client.sharing(), cx))
         .into_any_element()
 }
 
@@ -113,7 +113,8 @@ fn header(info: &ServerInfo, cx: &mut Context<ClientView>) -> impl IntoElement {
         .child(menu)
 }
 
-fn self_bar(me: &Me, cx: &mut Context<ClientView>) -> impl IntoElement {
+/// Name, Zustand und Pegel in der Eigenleiste.
+fn identity(me: &Me, cx: &mut Context<ClientView>) -> impl IntoElement {
     let presence = match me.presence {
         Presence::Offline => "Nicht verbunden",
         Presence::Online => me.mode,
@@ -124,6 +125,30 @@ fn self_bar(me: &Me, cx: &mut Context<ClientView>) -> impl IntoElement {
     } else {
         cx.theme().muted_foreground
     };
+    v_flex()
+        .flex_1()
+        .min_w_0()
+        .gap_1()
+        .child(div().font_semibold().truncate().child(me.name.clone()))
+        .child(
+            div()
+                .text_xs()
+                .text_color(cx.theme().muted_foreground)
+                .truncate()
+                .child(presence),
+        )
+        .when(me.presence != Presence::Offline, |col| {
+            col.child(
+                div().w(px(METER_W)).h(px(METER_H)).child(
+                    Progress::new("level")
+                        .value(me.level * PERCENT)
+                        .color(meter_color),
+                ),
+            )
+        })
+}
+
+fn self_bar(me: &Me, sharing: bool, cx: &mut Context<ClientView>) -> impl IntoElement {
     h_flex()
         .h(px(SELF_BAR_H))
         .px_3()
@@ -131,28 +156,7 @@ fn self_bar(me: &Me, cx: &mut Context<ClientView>) -> impl IntoElement {
         .border_t_1()
         .border_color(cx.theme().sidebar_border)
         .child(Avatar::new().name(me.name.clone()).small())
-        .child(
-            v_flex()
-                .flex_1()
-                .min_w_0()
-                .gap_1()
-                .child(div().font_semibold().truncate().child(me.name.clone()))
-                .child(
-                    div()
-                        .text_xs()
-                        .text_color(cx.theme().muted_foreground)
-                        .child(presence),
-                )
-                .when(me.presence != Presence::Offline, |col| {
-                    col.child(
-                        div().w(px(METER_W)).h(px(METER_H)).child(
-                            Progress::new("level")
-                                .value(me.level * PERCENT)
-                                .color(meter_color),
-                        ),
-                    )
-                }),
-        )
+        .child(identity(me, cx))
         .child(
             Button::new("mic")
                 .ghost()
@@ -193,6 +197,11 @@ fn self_bar(me: &Me, cx: &mut Context<ClientView>) -> impl IntoElement {
                     v.after_change(window, cx);
                 })),
         )
+        .child(super::screen::share_button(
+            sharing,
+            me.presence != Presence::Offline,
+            cx,
+        ))
         .child(
             Button::new("away")
                 .ghost()

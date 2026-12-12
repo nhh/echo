@@ -33,9 +33,9 @@ Was der Rust-Port von echo benutzt und warum (echo-224).
 - **Audio ueber cpal** auf allen Plattformen (WASAPI, CoreAudio, ALSA).
 - **Eine Datei:** nichts wird zur Laufzeit ausgepackt oder nachgeladen.
 - **Video kodiert und dekodiert echo selbst** und zeichnet es ueber wgpu:
-  der Empfaenger braucht keinen Codec vom System. **Welcher Codec, ist
-  zurueckgestellt** (2026-10-18): AV1 in reinem Rust reicht nicht, siehe
-  unten. H.264 wird dekodiert, um Filmdateien zu lesen.
+  der Empfaenger braucht keinen Codec vom System. Der Bildschirm geht als
+  H.264 mit rusty_h264 (echo-264, Messung echo-234); AV1 in reinem Rust
+  reicht nicht, siehe unten.
 
 ## Techstack
 
@@ -53,7 +53,7 @@ Was der Rust-Port von echo benutzt und warum (echo-224).
 | Resampling | `rubato` | |
 | Musik dekodieren | `symphonia` | mp3, aac, flac, ogg, wav, mp4, mkv |
 | AC-3, E-AC-3, DTS | eigener Port | aus `WowTs3.Core/Audio/Dolby` und `Dts` |
-| Video im Netz | zurueckgestellt | AV1 (rav1e + rav1d) gemessen und vorerst verworfen, siehe Abschnitt unten; H.265 hat in Rust nur Decoder |
+| Video im Netz | `rusty_h264` (Constrained Baseline, ohne Lookahead) | Bildschirm teilen (echo-264) nach der Messung echo-234: ein Paket je Bild ohne Verzoegerung, Keyframe alle 2 s und auf Anfrage. AV1 bleibt verworfen, H.265 hat in Rust nur Decoder |
 | H.264 aus Dateien | `rusty_h264` (nur Decoder, `default-features = false`) | bit-genau zu ffmpeg, bis 180 fps bei 1080p. Ohne `global-alloc`, das bremst rav1e um 30–45 %. Film geht als 720p24 ins Netz; 1080p schafft rav1e nicht in Echtzeit |
 | Videodateien | `mp4`, `matroska-demuxer` | Bildrate aus Timescale und Sample-Dauern rechnen, `frame_rate()` rundet falsch; Ton ueber symphonia und die eigenen Decoder |
 | YUV, Skalieren | `yuvutils-rs` | reines Rust, BGRA → I420 bei 1080p in 1 ms |

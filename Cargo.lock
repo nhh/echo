@@ -2055,6 +2055,7 @@ dependencies = [
  "echo-server",
  "echo-storage",
  "gpui-kit",
+ "image",
  "parking_lot",
  "png",
  "serde",

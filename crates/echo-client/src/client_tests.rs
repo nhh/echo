@@ -541,3 +541,144 @@ fn status_line_and_connect_defaults() {
     );
     assert_eq!(demo.connect_defaults().1, "Thrall");
 }
+
+/// Was der Client vom Bildschirm will.
+#[derive(Default)]
+struct ScreenLog {
+    shared: RefCell<Vec<crate::screen::ScreenSource>>,
+    sharing: Cell<bool>,
+    keyframes: RefCell<Vec<u16>>,
+    watching: Cell<Option<u16>>,
+    errors: RefCell<Vec<String>>,
+}
+
+struct FakeScreen(Rc<ScreenLog>);
+
+impl Screen for FakeScreen {
+    fn sources(&self) -> Vec<ScreenChoice> {
+        vec![ScreenChoice {
+            label: "Bildschirm 1".into(),
+            source: crate::screen::ScreenSource::Primary,
+        }]
+    }
+
+    fn share(&mut self, source: &crate::screen::ScreenSource) {
+        self.0.shared.borrow_mut().push(source.clone());
+        self.0.sharing.set(true);
+    }
+
+    fn stop_sharing(&mut self) {
+        self.0.sharing.set(false);
+    }
+
+    fn sharing(&self) -> bool {
+        self.0.sharing.get()
+    }
+
+    fn keyframe_requested(&mut self, stream_id: u16) {
+        self.0.keyframes.borrow_mut().push(stream_id);
+    }
+
+    fn watch(&mut self, stream: Option<u16>) {
+        self.0.watching.set(stream);
+    }
+
+    fn watching(&self) -> Option<u16> {
+        self.0.watching.get()
+    }
+
+    fn picture(&self) -> Option<Arc<DecodedPicture>> {
+        None
+    }
+
+    fn poll(&mut self) -> Option<String> {
+        self.0.errors.borrow_mut().pop()
+    }
+}
+
+fn with_screen(connected: bool) -> (Harness, Rc<ScreenLog>) {
+    let mut h = Harness::new(connected, Store::memory());
+    let log = Rc::new(ScreenLog::default());
+    let client = std::mem::replace(
+        &mut h.client,
+        Client::new(
+            Box::new(FakeLink(Rc::clone(&h.link))),
+            Box::new(crate::voice::Silent),
+            Store::memory(),
+            UtcOffset::UTC,
+        ),
+    );
+    h.client = client.with_screen(Box::new(FakeScreen(Rc::clone(&log))));
+    (h, log)
+}
+
+#[test]
+fn the_screens_in_the_own_channel_are_listed_with_their_owner() {
+    let (h, _) = with_screen(true);
+    let streams = h.client.screen_streams();
+    assert_eq!(
+        streams,
+        [ScreenStream {
+            id: demo::DEMO_SCREEN,
+            owner: "Sylvanas".into(),
+            own: false,
+        }]
+    );
+}
+
+#[test]
+fn sharing_needs_a_connection_and_stops_on_disconnect() {
+    let (mut h, log) = with_screen(false);
+    let choice = h.client.screen_sources().remove(0);
+    h.client.share_screen(&choice);
+    assert!(log.shared.borrow().is_empty(), "ohne Verbindung nicht");
+    h.link.connected.set(true);
+    h.client.share_screen(&choice);
+    assert!(h.client.sharing());
+    h.event(EventKind::Disconnected {
+        reason: "weg".into(),
+        was_error: false,
+    });
+    assert!(!h.client.sharing());
+    h.client.stop_sharing();
+}
+
+#[test]
+fn keyframe_requests_for_screens_reach_the_encoder() {
+    let (mut h, log) = with_screen(true);
+    h.event(EventKind::KeyframeRequested {
+        stream_id: 30,
+        kind: StreamKind::Screen,
+    });
+    h.event(EventKind::KeyframeRequested {
+        stream_id: 31,
+        kind: StreamKind::Kino,
+    });
+    assert_eq!(*log.keyframes.borrow(), [30]);
+}
+
+#[test]
+fn watching_ends_when_the_stream_is_gone() {
+    let (mut h, log) = with_screen(true);
+    h.client.watch_screen(Some(demo::DEMO_SCREEN));
+    h.client.pump();
+    assert_eq!(h.client.watched_screen(), Some(demo::DEMO_SCREEN));
+    assert!(h.client.screen_picture().is_none());
+    let mut snapshot = demo::snapshot();
+    snapshot.streams.retain(|s| s.id != demo::DEMO_SCREEN);
+    *h.link.snapshot.borrow_mut() = Some(snapshot);
+    h.client.pump();
+    assert_eq!(log.watching.get(), None);
+}
+
+#[test]
+fn screen_errors_become_notices() {
+    let (mut h, log) = with_screen(true);
+    log.errors.borrow_mut().push("Kaputt".into());
+    h.client.pump();
+    let notices = h.client.take_notices();
+    assert!(
+        notices.iter().any(|n| n.body.contains("Kaputt")),
+        "{notices:?}"
+    );
+}

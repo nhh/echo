@@ -9,6 +9,7 @@ pub mod client;
 pub mod demo;
 pub mod link;
 pub mod paths;
+pub mod screen;
 pub mod selftest;
 pub mod settings;
 pub mod shot;

@@ -15,6 +15,7 @@ use time::macros::time;
 use time::{OffsetDateTime, Time};
 
 use crate::link::{Action, Link};
+use crate::screen::{DecodedPicture, Screen, ScreenChoice, ScreenSource};
 use crate::settings::Settings;
 use crate::voice::{AudioDevice, Cue, Direction, Voice};
 
@@ -107,13 +108,22 @@ pub fn snapshot() -> ServerSnapshot {
         own_role: Some(Role::Owner),
         channels,
         clients,
-        // Jaina teilt ihren Systemton, damit das Schild zu sehen ist (echo-62).
-        streams: vec![StreamInfo {
-            id: 20,
-            owner: 2,
-            kind: StreamKind::Radio,
-            title: "Spotify".into(),
-        }],
+        // Jaina teilt ihren Systemton, damit das Schild zu sehen ist
+        // (echo-62); Sylvanas ihren Bildschirm (echo-264).
+        streams: vec![
+            StreamInfo {
+                id: 20,
+                owner: 2,
+                kind: StreamKind::Radio,
+                title: "Spotify".into(),
+            },
+            StreamInfo {
+                id: DEMO_SCREEN,
+                owner: 3,
+                kind: StreamKind::Screen,
+                title: "Bildschirm".into(),
+            },
+        ],
         version: 1,
     }
 }
@@ -406,5 +416,79 @@ mod tests {
         assert!(off.next_event().is_none() && off.history().is_empty());
         assert_eq!(off.round_trip(), None);
         assert_eq!(off.snapshot().version, 0);
+    }
+}
+
+/// Der Bildschirm, den Sylvanas auf Bildschirmfotos teilt.
+pub const DEMO_SCREEN: u16 = 21;
+
+/// Groesse des erfundenen Bilds.
+const DEMO_PICTURE: (u32, u32) = (640, 360);
+
+/// Ein erfundener Bildschirm fuer `--shot`: eine Folie mit Titelbalken und
+/// zwei Spalten, damit Seitenverhaeltnis und Einpassen zu sehen sind.
+#[derive(Debug, Default)]
+pub struct DemoScreen {
+    watching: Option<u16>,
+}
+
+/// BGRA einer Farbe.
+fn bgra(r: u8, g: u8, b: u8) -> [u8; 4] {
+    [b, g, r, u8::MAX]
+}
+
+fn demo_picture() -> DecodedPicture {
+    let (width, height) = DEMO_PICTURE;
+    let mut data = Vec::with_capacity((width * height * 4) as usize);
+    for y in 0..height {
+        for x in 0..width {
+            let pixel = if y < 48 {
+                bgra(36, 52, 92)
+            } else if (64..330).contains(&y) && (24..300).contains(&x) {
+                bgra(232, 236, 244)
+            } else if (64..330).contains(&y) && (340..616).contains(&x) {
+                bgra(250, 214, 120)
+            } else {
+                bgra(250, 250, 252)
+            };
+            data.extend(pixel);
+        }
+    }
+    DecodedPicture {
+        width,
+        height,
+        bgra: data,
+    }
+}
+
+impl Screen for DemoScreen {
+    fn sources(&self) -> Vec<ScreenChoice> {
+        Vec::new()
+    }
+
+    fn share(&mut self, _source: &ScreenSource) {}
+
+    fn stop_sharing(&mut self) {}
+
+    fn sharing(&self) -> bool {
+        false
+    }
+
+    fn keyframe_requested(&mut self, _stream_id: u16) {}
+
+    fn watch(&mut self, stream: Option<u16>) {
+        self.watching = stream;
+    }
+
+    fn watching(&self) -> Option<u16> {
+        self.watching
+    }
+
+    fn picture(&self) -> Option<Arc<DecodedPicture>> {
+        self.watching.map(|_| Arc::new(demo_picture()))
+    }
+
+    fn poll(&mut self) -> Option<String> {
+        None
     }
 }

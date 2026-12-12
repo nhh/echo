@@ -1,6 +1,6 @@
 //! echo-client: der Sprachchat-Client fuer Windows, Linux und macOS.
 //!
-//! `echo-client [--data <ordner>] [--shot bild.png [--view chat|getrennt|verbinden|hostschluessel|einstellungen] [--dark] [--size BxH]]`
+//! `echo-client [--data <ordner>] [--shot bild.png [--view chat|getrennt|verbinden|hostschluessel|einstellungen|bildschirm] [--dark] [--size BxH]]`
 
 // Ohne Konsolenfenster, ausser im Debug-Build (Meldungen beim Entwickeln).
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
@@ -14,6 +14,7 @@ use std::sync::Arc;
 use anyhow::{Context as _, anyhow};
 use clap::Parser;
 use echo_client::paths::ClientPaths;
+use echo_client::screen::LiveScreen;
 use echo_client::shot::{self, Shot, View};
 use echo_client::ui::ClientView;
 use echo_client::voice::{LiveVoice, WakeCell};
@@ -39,7 +40,7 @@ struct Args {
     #[arg(long)]
     shot: Option<PathBuf>,
 
-    /// Was --shot zeigt: chat, getrennt, verbinden, hostschluessel oder einstellungen.
+    /// Was --shot zeigt: chat, getrennt, verbinden, hostschluessel, einstellungen oder bildschirm.
     #[arg(long, default_value = "chat", value_parser = parse_view)]
     view: View,
 
@@ -125,7 +126,12 @@ fn run(args: &Args) -> anyhow::Result<ExitCode> {
     })?;
     let session_wake = Arc::clone(&wake);
     started.session.on_change(move || session_wake.wake());
-    let client = started.client;
+    let screen = LiveScreen::new(
+        started.session.clone(),
+        runtime.handle().clone(),
+        Arc::clone(&wake),
+    );
+    let client = started.client.with_screen(Box::new(screen));
     gpui_kit::application()
         .with_assets(gpui_kit::assets::AllAssets)
         .run(move |cx: &mut App| {

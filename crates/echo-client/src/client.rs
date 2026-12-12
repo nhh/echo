@@ -11,11 +11,13 @@ use std::time::Duration;
 use echo_core::{
     ChatLine, ChatScope, ConnectOptions, ConnectionState, EventKind, ServerSnapshot, SystemKind,
 };
+use echo_protocol::StreamKind;
 use echo_storage::{ClientDatabase, Favorite};
 use time::UtcOffset;
 
 use crate::chat::{ChatModel, ConversationKind};
 use crate::link::{Action, ChatTarget, Link};
+use crate::screen::{DecodedPicture, NoScreen, Screen, ScreenChoice};
 use crate::settings::Settings;
 use crate::tree::avatar_key;
 use crate::voice::{AudioDevice, ChannelCues, Cue, Direction, Voice};
@@ -151,10 +153,20 @@ pub struct Me {
     pub presence: Presence,
 }
 
+/// Ein geteilter Bildschirm im eigenen Kanal.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ScreenStream {
+    pub id: u16,
+    pub owner: String,
+    /// Der eigene; dem schaut man nicht zu.
+    pub own: bool,
+}
+
 /// Der Client mit allem, was er zwischen zwei Bildern behaelt.
 pub struct Client {
     link: Box<dyn Link>,
     voice: Box<dyn Voice>,
+    screen: Box<dyn Screen>,
     channel_cues: ChannelCues,
     store: Store,
     settings: Settings,
@@ -186,6 +198,7 @@ impl Client {
         let mut client = Self {
             link,
             voice,
+            screen: Box::new(NoScreen::default()),
             channel_cues: ChannelCues::default(),
             store,
             settings: Settings::default(),
@@ -200,6 +213,13 @@ impl Client {
         client.load_store();
         client.voice.apply(&client.settings);
         client
+    }
+
+    /// Mit Bildschirm teilen und zuschauen; ohne gibt es beides nicht.
+    #[must_use]
+    pub fn with_screen(mut self, screen: Box<dyn Screen>) -> Self {
+        self.screen = screen;
+        self
     }
 
     /// Fuer `--shot`: Favoriten und Name aus den Demodaten.
@@ -256,6 +276,84 @@ impl Client {
     #[must_use]
     pub fn devices(&self, direction: Direction) -> Vec<AudioDevice> {
         self.voice.devices(direction)
+    }
+
+    // --- Bildschirm -------------------------------------------------------------------
+
+    /// Bildschirme und Fenster zum Teilen.
+    #[must_use]
+    pub fn screen_sources(&self) -> Vec<ScreenChoice> {
+        self.screen.sources()
+    }
+
+    pub fn share_screen(&mut self, choice: &ScreenChoice) {
+        if self.connected() {
+            self.screen.share(&choice.source);
+        }
+    }
+
+    pub fn stop_sharing(&mut self) {
+        self.screen.stop_sharing();
+    }
+
+    #[must_use]
+    pub fn sharing(&self) -> bool {
+        self.screen.sharing()
+    }
+
+    /// Die geteilten Bildschirme im eigenen Kanal.
+    #[must_use]
+    pub fn screen_streams(&self) -> Vec<ScreenStream> {
+        let snapshot = self.link.snapshot();
+        let Some(channel) = snapshot.own_channel().map(|c| c.id) else {
+            return Vec::new();
+        };
+        let own = snapshot.own_client_id;
+        snapshot
+            .streams
+            .iter()
+            .filter(|s| s.kind == StreamKind::Screen)
+            .filter_map(|s| {
+                let owner = snapshot.client(s.owner).filter(|o| o.channel == channel)?;
+                Some(ScreenStream {
+                    id: s.id,
+                    owner: owner.name.clone(),
+                    own: s.owner == own,
+                })
+            })
+            .collect()
+    }
+
+    /// Schaut dem Stream zu, `None` = keinem.
+    pub fn watch_screen(&mut self, stream: Option<u16>) {
+        self.screen.watch(stream);
+    }
+
+    #[must_use]
+    pub fn watched_screen(&self) -> Option<u16> {
+        self.screen.watching()
+    }
+
+    #[must_use]
+    pub fn screen_picture(&self) -> Option<Arc<DecodedPicture>> {
+        self.screen.picture()
+    }
+
+    /// Endet der Stream oder verlaesst man den Kanal, endet das Zuschauen.
+    fn forget_vanished_screen(&mut self, snapshot: &ServerSnapshot) {
+        let Some(watched) = self.screen.watching() else {
+            return;
+        };
+        let channel = snapshot.own_channel().map(|c| c.id);
+        let still_there = snapshot.streams.iter().any(|s| {
+            s.id == watched
+                && snapshot
+                    .client(s.owner)
+                    .is_some_and(|o| Some(o.channel) == channel)
+        });
+        if !still_there {
+            self.screen.watch(None);
+        }
     }
 
     /// Spricht jemand oder ist das Mikrofon laut? Dann laufen Pegel und
@@ -327,6 +425,9 @@ impl Client {
         while let Some(error) = self.voice.poll() {
             self.error("Ton", &error);
         }
+        while let Some(error) = self.screen.poll() {
+            self.error("Bildschirm", &error);
+        }
         while let Some(event) = self.link.next_event() {
             self.handle(event);
         }
@@ -344,6 +445,7 @@ impl Client {
         let snapshot = self.link.snapshot();
         self.chat
             .set_current_channel(snapshot.own_channel().map_or(0, |c| c.id));
+        self.forget_vanished_screen(&snapshot);
         if let Some(cue) = self.channel_cues.update(&snapshot)
             && self.settings.sounds.join_leave
         {
@@ -355,6 +457,8 @@ impl Client {
         match event {
             EventKind::Connected { server_name } => {
                 self.voice.reset();
+                self.screen.stop_sharing();
+                self.screen.watch(None);
                 self.chat.clear();
                 self.chat.load(self.link.history());
                 self.chat
@@ -369,6 +473,8 @@ impl Client {
             }
             EventKind::Disconnected { reason, was_error } => {
                 self.voice.reset();
+                self.screen.stop_sharing();
+                self.screen.watch(None);
                 let kind = if was_error {
                     SystemKind::Error
                 } else {
@@ -409,6 +515,10 @@ impl Client {
                 let text = format!("{invoker} hat dich nach „{to}“ verschoben.");
                 self.chat.system(SystemKind::Info, &text);
             }
+            EventKind::KeyframeRequested {
+                stream_id,
+                kind: StreamKind::Screen,
+            } => self.screen.keyframe_requested(stream_id),
             EventKind::OlderHistory { .. }
             | EventKind::ClientMoved { .. }
             | EventKind::ClientJoined { .. }
@@ -420,6 +530,7 @@ impl Client {
             | EventKind::BoardEdited { .. }
             | EventKind::BoardPresence { .. }
             | EventKind::BoardPointer { .. }
+            // Kino teilt dieser Client nicht.
             | EventKind::KeyframeRequested { .. } => {}
             EventKind::Poke { from, text, .. } => {
                 let line = ChatLine {

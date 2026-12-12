@@ -23,6 +23,7 @@ echo-media.workspace = true
 echo-protocol.workspace = true
 echo-storage.workspace = true
 gpui-kit.workspace = true
+image.workspace = true
 png.workspace = true
 parking_lot.workspace = true
 serde.workspace = true

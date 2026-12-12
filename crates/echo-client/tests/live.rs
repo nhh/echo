@@ -205,3 +205,114 @@ fn until_present(link: &LiveLink, name: &str) -> u16 {
         .map(|c| c.id)
         .unwrap()
 }
+
+/// Bildschirm teilen von Anfang bis Ende (echo-264): Alice kodiert Bilder
+/// mit dem echten Encoder und schickt sie ueber den Server; Bob schaut mit
+/// `LiveScreen` zu und bekommt das dekodierte Bild in voller Groesse.
+#[test]
+fn a_shared_screen_arrives_decoded_at_the_viewer() {
+    use echo_client::screen::{LiveScreen, Screen};
+    use echo_client::voice::WakeCell;
+    use echo_media::video::{I420, VideoEncoder, VideoSize};
+    use echo_protocol::StreamKind;
+
+    let setup = Setup::new();
+    let (alice_start, _a) = setup.client();
+    let (bob_start, _b) = setup.client();
+    let mut alice = setup.link(&alice_start);
+    let mut bob = setup.link(&bob_start);
+    connect(&mut alice, &setup.address(), "Alice");
+    connect(&mut bob, &setup.address(), "Bob");
+    until_present(&bob, "Alice");
+
+    let mut screen = LiveScreen::new(
+        bob_start.session.clone(),
+        setup.runtime.handle().clone(),
+        WakeCell::new(),
+    );
+    let uplink = setup
+        .runtime
+        .block_on(
+            alice_start
+                .session
+                .open_video_uplink(StreamKind::Screen, "Bildschirm"),
+        )
+        .unwrap();
+    until(&bob, |s| {
+        s.streams.iter().any(|st| st.id == uplink.stream_id())
+    });
+    screen.watch(Some(uplink.stream_id()));
+
+    let size = VideoSize {
+        width: 64,
+        height: 48,
+    };
+    let mut coder = VideoEncoder::new(size, 30).unwrap();
+    let picture = I420::black(64, 48);
+    let deadline = Instant::now() + TIMEOUT;
+    let shown = loop {
+        // Der Server reicht ab dem ersten Keyframe nach dem Zuschauen weiter.
+        coder.request_keyframe();
+        let packet = coder.encode(&picture).unwrap();
+        uplink.send(&packet.data, packet.keyframe, 64, 48);
+        if let Some(shown) = screen.picture() {
+            break shown;
+        }
+        assert!(Instant::now() < deadline, "kein Bild beim Zuschauer");
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    assert_eq!((shown.width, shown.height), (64, 48));
+    assert_eq!(screen.poll(), None);
+    drop(uplink);
+}
+
+/// Der eigene Bildschirm mit echter Aufnahme, Encoder und Medienverbindung
+/// bis zum Bild beim Zuschauer. Ohne Bildschirm (CI ohne Anzeige, Linux)
+/// wird uebersprungen.
+#[test]
+fn the_own_screen_is_captured_encoded_and_seen() {
+    use echo_client::screen::{LiveScreen, Screen, ScreenSource};
+    use echo_client::voice::WakeCell;
+
+    let setup = Setup::new();
+    let (alice_start, _a) = setup.client();
+    let (bob_start, _b) = setup.client();
+    let mut alice = setup.link(&alice_start);
+    let mut bob = setup.link(&bob_start);
+    connect(&mut alice, &setup.address(), "Alice");
+    connect(&mut bob, &setup.address(), "Bob");
+    until_present(&bob, "Alice");
+
+    let handle = setup.runtime.handle().clone();
+    let mut sender = LiveScreen::new(alice_start.session.clone(), handle.clone(), WakeCell::new());
+    let mut viewer = LiveScreen::new(bob_start.session.clone(), handle, WakeCell::new());
+    sender.share(&ScreenSource::Primary);
+    if let Some(error) = sender.poll() {
+        eprintln!("kein Bildschirm, uebersprungen: {error}");
+        return;
+    }
+    assert!(sender.sharing());
+    until(&bob, |s| {
+        s.streams
+            .iter()
+            .any(|st| st.kind == echo_protocol::StreamKind::Screen)
+    });
+    let stream = bob.snapshot().streams[0].id;
+    viewer.watch(Some(stream));
+    let deadline = Instant::now() + TIMEOUT * 3;
+    let shown = loop {
+        if let Some(shown) = viewer.picture() {
+            break shown;
+        }
+        assert_eq!(sender.poll(), None);
+        assert!(Instant::now() < deadline, "kein Bild beim Zuschauer");
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    assert!(shown.width >= 2 && shown.height >= 2);
+    assert!(
+        shown.width <= 1920 && shown.height <= 1080,
+        "auf 1080p verkleinert"
+    );
+    sender.stop_sharing();
+    assert!(!sender.sharing());
+}

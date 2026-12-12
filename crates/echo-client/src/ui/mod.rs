@@ -6,6 +6,7 @@
 
 mod chat;
 mod dialogs;
+mod screen;
 mod settings;
 mod sidebar;
 mod tree;
@@ -22,7 +23,7 @@ use gpui_kit::component::{
 use gpui_kit::{
     AppContext as _, AsyncWindowContext, Context, Entity, InteractiveElement as _, IntoElement,
     ParentElement as _, Render, Styled as _, Subscription, WeakEntity, Window, WindowAppearance,
-    div, px,
+    div, prelude::FluentBuilder as _, px, relative,
 };
 use tokio::sync::Notify;
 
@@ -37,6 +38,8 @@ const METER_REFRESH: Duration = Duration::from_millis(50);
 /// Eigenleiste nicht mehr.
 const MIN_SIDEBAR: f32 = 240.0;
 const MAX_SIDEBAR: f32 = 640.0;
+/// So viel der Hoehe bekommt ein geteilter Bildschirm; der Chat den Rest.
+const STAGE_SHARE: f32 = 0.6;
 
 /// Wie der Client gerade aussieht; fuer `--shot` und den Start.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -54,6 +57,7 @@ pub struct ClientView {
     client: Client,
     tree: TreeState,
     chat: Entity<ChatPane>,
+    stage: screen::StageImage,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -79,6 +83,7 @@ impl ClientView {
             client,
             tree: TreeState::default(),
             chat,
+            stage: screen::StageImage::default(),
             _subscriptions: vec![sent, appearance],
         };
         view.apply_theme(window, cx);
@@ -219,10 +224,27 @@ impl Render for ClientView {
         let sidebar = sidebar::render(self, &snapshot, window, cx);
         let main = if self.client.connected() {
             self.chat.update(cx, |pane, cx| pane.sync(&self.client, cx));
+            let streams = self.client.screen_streams();
+            let watched = self.client.watched_screen();
+            let image = self.stage.update(self.client.screen_picture(), window);
+            let buttons = screen::stream_buttons(&streams, watched, cx);
+            let stage = watched
+                .and_then(|id| streams.iter().find(|s| s.id == id))
+                .map(|s| screen::stage(&s.owner, image, cx));
+            let chat = self.chat.clone();
             v_flex()
                 .size_full()
-                .child(welcome::channel_header(&snapshot, cx))
-                .child(self.chat.clone())
+                .child(welcome::channel_header(&snapshot, buttons, cx))
+                .when_some(stage, |col, stage| {
+                    col.child(
+                        div()
+                            .h(relative(STAGE_SHARE))
+                            .flex_none()
+                            .overflow_hidden()
+                            .child(stage),
+                    )
+                })
+                .child(chat)
                 .into_any_element()
         } else {
             welcome::render(self.client.favorites(), cx).into_any_element()

@@ -9,7 +9,7 @@ use echo_core::ConnectOptions;
 use gpui_kit::{App, AppContext as _, AsyncApp, Bounds, WindowBounds, WindowOptions, px, size};
 
 use crate::client::{Client, HostKeyPrompt, Prompt};
-use crate::demo::{DemoLink, DemoVoice};
+use crate::demo::{DEMO_SCREEN, DemoLink, DemoScreen, DemoVoice};
 use crate::settings::Appearance;
 use crate::ui::{ClientView, Scene};
 use crate::voice::{Silent, Voice};
@@ -33,15 +33,18 @@ pub enum View {
     HostKey,
     /// Die Einstellungen ueber dem Chat.
     Settings,
+    /// Man schaut dem Bildschirm von Sylvanas zu.
+    Screen,
 }
 
 impl View {
-    pub const ALL: [View; 5] = [
+    pub const ALL: [View; 6] = [
         View::Chat,
         View::Disconnected,
         View::Connect,
         View::HostKey,
         View::Settings,
+        View::Screen,
     ];
 
     #[must_use]
@@ -52,6 +55,7 @@ impl View {
             View::Connect => "verbinden",
             View::HostKey => "hostschluessel",
             View::Settings => "einstellungen",
+            View::Screen => "bildschirm",
         }
     }
 
@@ -61,12 +65,12 @@ impl View {
     }
 
     fn connected(self) -> bool {
-        matches!(self, View::Chat | View::Settings)
+        matches!(self, View::Chat | View::Settings | View::Screen)
     }
 
     fn scene(self) -> Scene {
         match self {
-            View::Chat | View::Disconnected | View::HostKey => Scene::Live,
+            View::Chat | View::Disconnected | View::HostKey | View::Screen => Scene::Live,
             View::Connect => Scene::Connect,
             View::Settings => Scene::Settings,
         }
@@ -92,6 +96,10 @@ impl View {
             Appearance::Light
         };
         client.preview_settings(&settings);
+        if self == View::Screen {
+            client = client.with_screen(Box::new(DemoScreen::default()));
+            client.watch_screen(Some(DEMO_SCREEN));
+        }
         client
     }
 

@@ -9,8 +9,8 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _};
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::{
-    Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
-    StatefulInteractiveElement as _, Styled as _, div, px,
+    AnyElement, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
+    SharedString, StatefulInteractiveElement as _, Styled as _, div, px,
 };
 
 use super::ClientView;
@@ -98,8 +98,10 @@ pub(super) fn render(favorites: &[Favorite], cx: &mut Context<ClientView>) -> im
         )
 }
 
+/// `streams` sind die Knoepfe fuer geteilte Bildschirme im Kanal.
 pub(super) fn channel_header(
     snapshot: &ServerSnapshot,
+    streams: AnyElement,
     cx: &mut Context<ClientView>,
 ) -> impl IntoElement {
     let channel = snapshot.own_channel();
@@ -144,5 +146,6 @@ pub(super) fn channel_header(
                         .child(path),
                 ),
         )
+        .child(streams)
         .child(stack)
 }
