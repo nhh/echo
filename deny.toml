@@ -2,11 +2,12 @@
 # "reines Rust" (CLAUDE.md 5). Laeuft in CI und vor jedem Commit.
 
 [graph]
-# Der Client ist eine Windows-Exe, der Server laeuft auch unter Linux.
+# Client und Server fuer Windows, Linux und macOS (echo-260).
 targets = [
   "x86_64-pc-windows-msvc",
   "x86_64-unknown-linux-gnu",
   "aarch64-unknown-linux-gnu",
+  "aarch64-apple-darwin",
 ]
 all-features = false
 
@@ -40,7 +41,9 @@ multiple-versions = "warn"
 wildcards = "deny"
 # Pfade zwischen den eigenen, unveroeffentlichten Crates sind keine Wildcards.
 allow-wildcard-paths = true
-# Reines Rust: nichts, was C, C++ oder Assembler baut oder mitbringt.
+# Plattformen vor reinem Rust (echo-260): `cc`, `bindgen` und `-sys`-Crates
+# fuer GPUI und cpal sind erlaubt. Verboten bleibt, was echo in Rust selbst
+# mitbringt: TLS, SQLite, Codecs.
 deny = [
   { crate = "ring", reason = "C und Assembler; echo-quic bringt den Provider mit" },
   { crate = "aws-lc-rs", reason = "C; echo-quic bringt den Provider mit" },
@@ -52,12 +55,7 @@ deny = [
   { crate = "simsimd", reason = "C" },
   { crate = "audiopus_sys", reason = "C; Opus in Rust nehmen" },
   { crate = "ffmpeg-sys-next", reason = "C, und echo kommt ohne ffmpeg aus" },
-  { crate = "cmake", reason = "baut C oder C++" },
-  { crate = "bindgen", reason = "bindet C ein" },
   { crate = "nasm-rs", reason = "Assembler" },
-  # aegis bringt cc mit, bricht sein Build-Skript mit `pure-rust` aber ab,
-  # bevor etwas kompiliert wird (echo-226).
-  { crate = "cc", wrappers = ["aegis"], reason = "baut C; nur unter aegis mit pure-rust geduldet" },
 ]
 
 [sources]

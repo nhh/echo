@@ -22,18 +22,15 @@ Was der Rust-Port von echo benutzt und warum (echo-224).
   gemerkte Server legt man einmal neu an.
 - **Opus in reinem Rust** hinter dem Trait `VoiceCodec`, damit das Crate
   tauschbar bleibt; libopus nur als Rueckfall.
-- **Zeichnen ueber wgpu** nach dem Vorbild von picasso.net, einem anderen
-  Projekt des Maintainers, das denselben Weg schon gegangen ist: eine
-  Zeichenliste, abgespielt auf vello (GPU) oder vello_cpu (ohne GPU, fuer
-  `--shot` und Tests); Text mit harfrust und skrifa. Kein Skia, kein OpenGL.
-- **Reines Rust:** in die Binaries wird kein C, C++ oder Assembler
-  kompiliert; kein Crate mit `cc`, `cmake` oder `bindgen` im Build. Alle
-  Codecs (Opus, H.264, AC-3, DTS, mp3/aac/flac) sind Rust. Das
-  Betriebssystem wird ueber das `windows`-Crate nur fuer Geraete gerufen:
-  Audio-Ein- und -Ausgabe (WASAPI), Bildschirmaufnahme (Windows Graphics
-  Capture ueber `windows-capture`), Fenster und
-  GPU (ueber wgpu). Kein Media Foundation, kein ring, kein aws-lc-rs, kein
-  libsqlite3, kein libopus, kein ffmpeg.
+- **Oberflaeche mit GPUI und gpui-component** (echo-260, 2026-12-12): ein
+  UI-Framework fuer Windows, Linux und macOS mit fertigen Komponenten.
+  `--shot` zeichnet ueber `Window::render_to_image`. Das fruehere eigene
+  `echo-ui` (vello, harfrust) entfaellt.
+- **Plattformen vor reinem Rust** (echo-260): GPUI und cpal duerfen `cc`,
+  `bindgen` und `-sys`-Crates mitbringen. Alle Codecs (Opus, H.264, AC-3,
+  DTS, mp3/aac/flac) bleiben Rust. Kein Media Foundation, kein ring, kein
+  aws-lc-rs, kein libsqlite3, kein libopus, kein ffmpeg.
+- **Audio ueber cpal** auf allen Plattformen (WASAPI, CoreAudio, ALSA).
 - **Eine Datei:** nichts wird zur Laufzeit ausgepackt oder nachgeladen.
 - **Video kodiert und dekodiert echo selbst** und zeichnet es ueber wgpu:
   der Empfaenger braucht keinen Codec vom System. **Welcher Codec, ist
@@ -52,7 +49,7 @@ Was der Rust-Port von echo benutzt und warum (echo-224).
 | Opus | `rusty-opus` 1.0 | geprueft (echo-239): reines Rust ohne Abhaengigkeiten, BSD-3, `cargo deny` gruen; in-band FEC, PLC, bit-genau auf den RFC-Vektoren. Der Decoder allokiert nach dem Anlaufen nicht mehr (angelaufen wird beim Anlegen); Grenze (echo-248): FEC (`decode_fec`) und die Schaetzung im Hybrid-Modus legen je Luecke kleine `Vec`s an, mit der API nicht zu vermeiden; `crates/echo-media/tests/realtime.rs` haelt fest, dass alles andere auf den Audio-Threads ohne Allokation laeuft |
 | Rauschunterdrueckung | `nnnoiseless` ohne Default-Features | RNNoise in Rust, Modell des ersten RNNoise: Grundrauschen (-35 dBFS) senkt es um ueber 10 dB, lautes weisses Rauschen (-15 dBFS) nur um etwa 5 dB, und die ersten 200 ms davon haelt es fuer Sprache |
 | Audio zwischen Threads | `rtrb` | lockfreier SPSC-Ringpuffer: Netz -> Render-Thread fuer Pakete, neue und fertige Quellen hin und zurueck, damit der Render-Thread nie allokiert oder freigibt |
-| Audio-Ein-/Ausgabe | `wasapi` 0.26, dazu `windows` | in `echo-devices` (echo-246): Shared Mode, ereignisgesteuert, je Strom ein Thread mit MMCSS ("Pro Audio"); Mixformat, sonst Float 48 kHz stereo mit AUTOCONVERTPCM. Process Loopback fuer ein Programm mit Kindprozessen oder den ganzen Systemton ohne echo (echo-218, echo-221), Programmliste aus den Audio-Sitzungen. `wasapi` ist reines Rust ueber `windows`, `cargo deny` gruen; MMCSS, Prozessnamen und Tastenzustand ruft `echo-devices` selbst |
+| Audio-Ein-/Ausgabe | `cpal` (Umstellung: echo-260); bisher `wasapi` 0.26, dazu `windows` | in `echo-devices` (echo-246): Shared Mode, ereignisgesteuert, je Strom ein Thread mit MMCSS ("Pro Audio"); Mixformat, sonst Float 48 kHz stereo mit AUTOCONVERTPCM. Process Loopback fuer ein Programm mit Kindprozessen oder den ganzen Systemton ohne echo (echo-218, echo-221), Programmliste aus den Audio-Sitzungen. `wasapi` ist reines Rust ueber `windows`, `cargo deny` gruen; MMCSS, Prozessnamen und Tastenzustand ruft `echo-devices` selbst |
 | Resampling | `rubato` | |
 | Musik dekodieren | `symphonia` | mp3, aac, flac, ogg, wav, mp4, mkv |
 | AC-3, E-AC-3, DTS | eigener Port | aus `WowTs3.Core/Audio/Dolby` und `Dts` |
@@ -63,11 +60,7 @@ Was der Rust-Port von echo benutzt und warum (echo-224).
 | Bildschirmaufnahme | `windows-capture` 2.0 | Windows Graphics Capture in reinem Rust: Bildschirm, einzelne Fenster, Mauszeiger, BGRA an einen `FrameSink` (echo-246). Das Crate enthaelt auch einen Kodierer ueber Media Foundation; echo ruft ihn nie. Jedes Bild geht ueber eine Staging-Textur in den Speicher. Falle: windows-core legt WinRT-Fabriken prozessweit in einen Cache; endet das MTA mit dem letzten Aufnahme-Thread, stuerzt der naechste Aufruf ab. `echo-devices` haelt das MTA darum mit `CoIncrementMTAUsage` am Leben. Linux/macOS offen (echo-230) |
 | SQLite, sqlar | `turso_core` ohne Default-Features (`fs`, `json`, `time`, `uuid`, `pure-rust-crypto`), `flate2` mit `miniz_oxide` | SQLite neu in Rust, gleiches Dateiformat, siehe unten |
 | JSON | `serde_json` | Einstellungen des Servers und Formen der Tafeln liegen als JSON in den Archiven |
-| Fenster | `winit` 0.30 ohne Default-Features (`rwh_06`, `x11`), `pollster` | Hauptfenster, Toast, Randleiste, Vollbild; Host wie in picasso.net und echo-pbx (echo-251). Ohne Wayland: `wayland-backend` baut C ueber `cc`. `pollster` wartet einmal beim Oeffnen auf die GPU |
-| GPU | `wgpu` ueber `vello` 0.10 | D3D12 unter Windows |
-| 2D-Zeichnen | `vello`, `vello_cpu`, `kurbo`, `peniko` | Zeichenliste mit zwei Backends wie `picasso-gfx`; `--shot` ueber `vello_cpu` |
-| Text | `harfrust`, `skrifa` | Formung wie HarfBuzz; Selawik (OFL 1.1) eingebettet, Systemschriften nur als Rueckfall |
-| Widgets | Fluent 2 wie `picasso-ui` | dort ist skiasilk schon nach Rust portiert |
+| Oberflaeche | `gpui-pre` 0.3.16 (als `gpui`), `gpui-pre-platform` 0.3.16, `gpui-component` 0.13 | echo-260. `gpui-component` haengt fest an `gpui-pre`, nicht an Zeds `gpui` 0.3.0; beide brauchen Rust 1.100 (`str::trim_prefix`). Fenster, Text, Widgets und GPU kommen alle von dort |
 | Bilder | `image` | PNG, JPEG, GIF/WebP animiert, BMP |
 | Tray, Dialog, Zwischenablage | `tray-icon`, `rfd`, `arboard` (ohne Default-Features, nur Text) | Push-to-Talk ueber `GetAsyncKeyState` in `echo-devices` |
 | Serverzustand | `parking_lot`, `arc-swap` | |
