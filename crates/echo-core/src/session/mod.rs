@@ -10,12 +10,14 @@
 mod commands;
 mod data_connection;
 mod handler;
+mod media;
 mod remote_file;
 mod streams;
 mod transfers;
 
 pub use commands::FileListing;
 pub use data_connection::{RemoteRead, TransferError, TransferProgress};
+pub use media::{Queued, ReceivedVideo, VideoUplink};
 pub use remote_file::RemoteFile;
 pub use streams::StreamTicket;
 
@@ -30,7 +32,7 @@ use arc_swap::ArcSwap;
 use bytes::Bytes;
 use echo_protocol::{
     ChannelDto, ClientDto, Envelope, FrameKind, Identity, Message, PasswordProof, StreamDto,
-    VoiceFrame, Wire, encode, hello_payload, read_message, write_message,
+    VideoFrame, VoiceFrame, Wire, encode, hello_payload, read_message, write_message,
 };
 use echo_storage::{ClientDatabase, HostVerdict, file_key};
 use parking_lot::Mutex;
@@ -102,6 +104,7 @@ pub struct ReceivedVoice {
 
 type Callback = Arc<dyn Fn() + Send + Sync>;
 type VoiceSink = Arc<dyn Fn(ReceivedVoice) + Send + Sync>;
+type VideoSink = Arc<dyn Fn(ReceivedVideo) + Send + Sync>;
 
 /// Der Stand, aus dem Schnappschuesse entstehen.
 #[derive(Debug, Default)]
@@ -142,6 +145,7 @@ struct Shared {
     round_trip: RoundTripMeter,
     on_change: Mutex<Option<Callback>>,
     on_voice: Mutex<Option<VoiceSink>>,
+    on_video: Mutex<Option<VideoSink>>,
     live: Mutex<Option<Arc<Live>>>,
     voice_sequence: AtomicU16,
     version: AtomicU64,
@@ -179,6 +183,7 @@ impl Session {
                 round_trip: RoundTripMeter::default(),
                 on_change: Mutex::new(None),
                 on_voice: Mutex::new(None),
+                on_video: Mutex::new(None),
                 live: Mutex::new(None),
                 voice_sequence: AtomicU16::new(0),
                 version: AtomicU64::new(0),
@@ -558,14 +563,25 @@ impl Session {
         }
     }
 
-    /// Sprache als eigener Stream je Frame, wenn Datagramme nicht gehen.
+    /// Unidirektionale Streams vom Server: Sprache als eigener Stream je
+    /// Frame, wenn Datagramme nicht gehen, oder ein Bildstrom, der mit
+    /// [`VideoFrame::STREAM_START`] beginnt.
     async fn voice_stream_loop(&self, live: &Live) -> String {
         loop {
             match live.connection.accept_uni().await {
                 Ok(mut stream) => {
                     let session = self.clone();
                     tokio::spawn(async move {
-                        if let Ok(bytes) = stream.read_to_end(MAX_VOICE_PACKET).await {
+                        let mut first = [0u8; 1];
+                        if stream.read_exact(&mut first).await.is_err() {
+                            return;
+                        }
+                        if first[0] == VideoFrame::STREAM_START {
+                            session.read_video(&mut stream).await;
+                        } else if let Ok(rest) = stream.read_to_end(MAX_VOICE_PACKET - 1).await {
+                            let mut bytes = Vec::with_capacity(1 + rest.len());
+                            bytes.push(first[0]);
+                            bytes.extend_from_slice(&rest);
                             session.deliver_voice(&bytes);
                         }
                     });

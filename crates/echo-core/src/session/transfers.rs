@@ -199,7 +199,7 @@ impl Session {
         }
     }
 
-    fn data_target(&self) -> Result<DataTarget, TransferError> {
+    pub(super) fn data_target(&self) -> Result<DataTarget, TransferError> {
         let live = self.live().ok_or(TransferError::NotConnected)?;
         Ok(DataTarget {
             address: live.connection.remote_address(),

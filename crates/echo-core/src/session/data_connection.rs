@@ -143,11 +143,11 @@ pub(super) struct DataTarget {
     pub(super) fingerprint: String,
 }
 
-/// Eine angemeldete Datenverbindung.
-struct DataLink {
+/// Eine angemeldete Daten- oder Medienverbindung.
+pub(super) struct DataLink {
     // Haelt den Endpunkt am Leben, solange die Verbindung laeuft.
     _endpoint: quinn::Endpoint,
-    connection: quinn::Connection,
+    pub(super) connection: quinn::Connection,
     send: quinn::SendStream,
     recv: quinn::RecvStream,
 }
@@ -155,6 +155,19 @@ struct DataLink {
 impl DataLink {
     /// Verbindung aufbauen und die Eintrittskarte einloesen.
     async fn open(target: &DataTarget, token: &str) -> Result<Self, TransferError> {
+        let hello = Message::TransferHello {
+            token: token.to_owned(),
+        };
+        Self::open_with(target, hello, "Der Server nahm die Übertragung nicht an.").await
+    }
+
+    /// Verbindung aufbauen und mit `hello` anmelden; `refused` ist der
+    /// Text, wenn der Server etwas anderes als eine Quittung schickt.
+    pub(super) async fn open_with(
+        target: &DataTarget,
+        hello: Message,
+        refused: &str,
+    ) -> Result<Self, TransferError> {
         let endpoint = data_endpoint(target.address)?;
         let connecting = endpoint
             .connect(target.address, &target.host)
@@ -169,9 +182,7 @@ impl DataLink {
         let (mut send, recv) = connection.open_bi().await.map_err(quic)?;
         let hello = Envelope {
             request_id: 1,
-            message: Message::TransferHello {
-                token: token.to_owned(),
-            },
+            message: hello,
         };
         write_message(&mut send, &hello).await?;
         let mut link = Self {
@@ -180,8 +191,7 @@ impl DataLink {
             send,
             recv,
         };
-        link.expect_ok("Der Server nahm die Übertragung nicht an.")
-            .await?;
+        link.expect_ok(refused).await?;
         Ok(link)
     }
 

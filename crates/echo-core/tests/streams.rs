@@ -1,7 +1,7 @@
 //! Streams anmelden, zuschauen und um Keyframes bitten ueber die Session,
 //! gegen den echten Streamserver im Prozess. Die Medienverbindung baut hier
-//! der Test selbst auf (nur `StreamHello`, keine Rahmen): sie gehoert nicht
-//! zur Session.
+//! der Test selbst auf (nur `StreamHello`, keine Rahmen); Bilder ueber
+//! `VideoUplink` prueft `video.rs`.
 
 #![allow(clippy::unwrap_used, clippy::panic)]
 
