@@ -11,6 +11,7 @@ publish.workspace = true
 
 [dependencies]
 arc-swap.workspace = true
+atomic-waker.workspace = true
 bytes.workspace = true
 echo-protocol.workspace = true
 echo-quic.workspace = true
@@ -18,6 +19,7 @@ echo-storage.workspace = true
 getrandom.workspace = true
 parking_lot.workspace = true
 quinn.workspace = true
+rtrb.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
 thiserror.workspace = true
@@ -26,6 +28,7 @@ tokio = { workspace = true, features = ["rt-multi-thread", "macros", "net", "tim
 tokio-util.workspace = true
 
 [dev-dependencies]
+assert_no_alloc.workspace = true
 echo-server.workspace = true
 insta.workspace = true
 proptest.workspace = true

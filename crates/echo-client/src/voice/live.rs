@@ -16,7 +16,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 use std::time::Instant;
 
-use echo_core::{ConnectionState, ReceivedVoice, Session};
+use echo_core::{ConnectionState, ReceivedVoice, Session, VoiceSender};
 use echo_devices::DeviceError;
 use echo_devices::audio::{
     AudioDevice, CaptureStream, DeviceWatcher, Direction, RenderStream, VoiceCapture, list_devices,
@@ -38,6 +38,8 @@ use crate::settings::{Settings, Transmit};
 /// Aufnahme-Thread.
 struct SessionHost {
     session: Session,
+    /// Lockfrei ins Netz (echo-257); `session` nur fuer den Zustand.
+    voice: VoiceSender,
     push_to_talk: Arc<AtomicBool>,
 }
 
@@ -55,7 +57,7 @@ impl CaptureHost for SessionHost {
     }
 
     fn send_voice(&mut self, opus: &[u8]) {
-        self.session.send_voice(opus);
+        self.voice.send(opus);
     }
 }
 
@@ -190,6 +192,7 @@ impl LiveVoice {
             let slot = Arc::clone(&slot);
             let host = SessionHost {
                 session: self.session.clone(),
+                voice: self.session.voice_sender(),
                 push_to_talk: Arc::clone(&self.push_to_talk),
             };
             let wake = Arc::clone(&self.wake);

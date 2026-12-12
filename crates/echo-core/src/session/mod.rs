@@ -14,12 +14,14 @@ mod media;
 mod remote_file;
 mod streams;
 mod transfers;
+mod voice_out;
 
 pub use commands::{ChannelDraft, FileListing};
 pub use data_connection::{RemoteRead, TransferError, TransferProgress};
 pub use media::{Queued, ReceivedVideo, VideoUplink};
 pub use remote_file::RemoteFile;
 pub use streams::StreamTicket;
+pub use voice_out::VoiceSender;
 
 use std::collections::{HashMap, VecDeque};
 use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr};
@@ -148,6 +150,7 @@ struct Shared {
     on_video: Mutex<Option<VideoSink>>,
     live: Mutex<Option<Arc<Live>>>,
     voice_sequence: AtomicU16,
+    voice_out: Arc<voice_out::VoiceOutbox>,
     version: AtomicU64,
     mirror: Mutex<Option<Arc<ChatMirror>>>,
     peer_names: Mutex<HashMap<String, String>>,
@@ -186,6 +189,7 @@ impl Session {
                 on_video: Mutex::new(None),
                 live: Mutex::new(None),
                 voice_sequence: AtomicU16::new(0),
+                voice_out: Arc::default(),
                 version: AtomicU64::new(0),
                 mirror: Mutex::new(None),
                 peer_names: Mutex::new(HashMap::new()),
@@ -518,6 +522,7 @@ impl Session {
             reason = self.read_loop(recv) => Some(reason),
             reason = self.datagram_loop(&live) => Some(reason),
             reason = self.voice_stream_loop(&live) => Some(reason),
+            reason = self.voice_out_loop(&live) => Some(reason),
             reason = self.ping_loop() => Some(reason),
         };
         // Ein `disconnect` hat schon aufgeraeumt.
@@ -621,26 +626,28 @@ impl Session {
 
     // --- Sprache --------------------------------------------------------------
 
-    /// Ein kodierter Opus-Frame (20 ms) an den eigenen Kanal; leer = Ende des
-    /// Sprechens. Synchron und thread-sicher, vom Aufnahme-Thread gerufen.
-    /// Als Datagramm, sonst ein Frame je unidirektionalem Stream.
-    pub fn send_voice(&self, opus: &[u8]) {
-        let Some(live) = self.shared.live.lock().clone() else {
-            return;
-        };
-        let elapsed = u32::try_from(live.started.elapsed().as_millis()).unwrap_or(u32::MAX);
-        let frame = VoiceFrame {
-            kind: FrameKind::Voice,
-            sender: 0,
-            sequence: self.shared.voice_sequence.fetch_add(1, Ordering::Relaxed),
-            timestamp_ms: elapsed,
-            opus,
-        };
-        let bytes = Bytes::from(frame.to_bytes());
-        match live.connection.send_datagram(bytes.clone()) {
-            Ok(()) | Err(quinn::SendDatagramError::ConnectionLost(_)) => {}
-            Err(_) => send_voice_stream(&live, bytes),
-        }
+    /// Der Weg der Sprache vom Aufnahme-Thread in den eigenen Kanal
+    /// (echo-257). Gehoert der Aufnahme; eine neue Aufnahme holt sich einen
+    /// neuen, der alte verfaellt. Gilt ueber Neuverbindungen hinweg.
+    #[must_use]
+    pub fn voice_sender(&self) -> VoiceSender {
+        self.shared.voice_out.sender()
+    }
+
+    /// Schickt die Rahmen des Aufnahme-Rings; als Datagramm, sonst ein
+    /// Frame je unidirektionalem Stream.
+    async fn voice_out_loop(&self, live: &Arc<Live>) -> String {
+        let outbox = Arc::clone(&self.shared.voice_out);
+        let sequence = || self.shared.voice_sequence.fetch_add(1, Ordering::Relaxed);
+        outbox
+            .run(live.started, sequence, |bytes| {
+                let bytes = Bytes::from(bytes);
+                match live.connection.send_datagram(bytes.clone()) {
+                    Ok(()) | Err(quinn::SendDatagramError::ConnectionLost(_)) => {}
+                    Err(_) => send_voice_stream(live, bytes),
+                }
+            })
+            .await
     }
 
     // --- Intern ---------------------------------------------------------------

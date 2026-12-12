@@ -303,8 +303,9 @@ async fn voice_goes_to_the_others_in_the_channel() {
     });
 
     let alice_id = alice.session.snapshot().own_client_id;
-    alice.session.send_voice(&[1, 2, 3]);
-    alice.session.send_voice(&[]);
+    let mut voice = alice.session.voice_sender();
+    voice.send(&[1, 2, 3]);
+    voice.send(&[]);
     let first = tokio::time::timeout(common::TIMEOUT, heard.recv())
         .await
         .unwrap()
@@ -320,7 +321,7 @@ async fn voice_goes_to_the_others_in_the_channel() {
 
     // Ohne Verbindung geht nichts raus, und nichts bricht.
     bob.session.disconnect().await;
-    bob.session.send_voice(&[1]);
+    bob.session.voice_sender().send(&[1]);
     server.server.stop().await;
 }
 

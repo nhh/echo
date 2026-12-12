@@ -75,6 +75,9 @@ rusty-opus = "1.0.2"
 nnnoiseless = { version = "0.5", default-features = false }
 # Lockfreier SPSC-Ringpuffer zwischen Netz und Audio-Thread.
 rtrb = "0.4"
+# Weckt den Sendetask aus dem Audio-Thread ohne Lock (echo-257); kam schon
+# ueber quinn in den Baum.
+atomic-waker = "1.1"
 # Nur fuer Tests (echo-248): zaehlt Allokationen auf dem Audio-Pfad, statt
 # einen eigenen Allocator mit `unsafe` zu schreiben. Zaehlen statt abbrechen,
 # in Debug und Release.

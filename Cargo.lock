@@ -2072,6 +2072,8 @@ name = "echo-core"
 version = "0.1.0"
 dependencies = [
  "arc-swap",
+ "assert_no_alloc",
+ "atomic-waker",
  "bytes",
  "echo-protocol",
  "echo-quic",
@@ -2082,6 +2084,7 @@ dependencies = [
  "parking_lot",
  "proptest",
  "quinn",
+ "rtrb",
  "serde_json",
  "sha2 0.10.9",
  "tempfile",

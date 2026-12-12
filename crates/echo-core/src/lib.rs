@@ -30,6 +30,7 @@ pub use round_trip::{RoundTripMeter, SMOOTHING};
 pub use session::{
     ChannelDraft, ConnectOptions, FileListing, Queued, ReceivedVideo, ReceivedVoice, RemoteFile,
     RemoteRead, Session, SessionConfig, StreamTicket, TransferError, TransferProgress, VideoUplink,
+    VoiceSender,
 };
 pub use snapshot::{ChannelInfo, ClientInfo, ServerSnapshot, StreamInfo};
 pub use transfer_rate::{RATE_WINDOW, TransferRate};
