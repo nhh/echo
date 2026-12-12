@@ -12,7 +12,7 @@ use echo_core::{
     ChannelDraft, ChatLine, ChatScope, ConnectOptions, ConnectionState, EventKind, ServerSnapshot,
     SystemKind, children_of,
 };
-use echo_protocol::StreamKind;
+use echo_protocol::{ApprovalDto, Role, StreamKind};
 use echo_storage::{ClientDatabase, Favorite};
 use time::UtcOffset;
 
@@ -180,6 +180,10 @@ pub struct Client {
     was_connected: bool,
     notices: Vec<Notice>,
     prompts: Vec<Prompt>,
+    /// So viele klopfen an (echo-39); nur fuer Admins von Belang.
+    pending_approvals: u32,
+    /// Die zuletzt geholte Liste; `None`, solange der Dialog zu ist.
+    approvals: Option<Vec<ApprovalDto>>,
 }
 
 impl std::fmt::Debug for Client {
@@ -212,6 +216,8 @@ impl Client {
             was_connected: false,
             notices: Vec::new(),
             prompts: Vec::new(),
+            pending_approvals: 0,
+            approvals: None,
         };
         client.load_store();
         client.voice.apply(&client.settings);
@@ -526,7 +532,6 @@ impl Client {
             | EventKind::ClientMoved { .. }
             | EventKind::ClientJoined { .. }
             | EventKind::ClientLeft { .. }
-            | EventKind::ApprovalsChanged { .. }
             | EventKind::FilesChanged { .. }
             | EventKind::BoardsChanged { .. }
             | EventKind::BoardOpened { .. }
@@ -535,6 +540,12 @@ impl Client {
             | EventKind::BoardPointer { .. }
             // Kino teilt dieser Client nicht.
             | EventKind::KeyframeRequested { .. } => {}
+            EventKind::ApprovalsChanged { pending } => self.approvals_changed(pending),
+            EventKind::Approvals(entries) => {
+                if self.approvals.is_some() {
+                    self.approvals = Some(entries);
+                }
+            }
             EventKind::Poke { from, text, .. } => {
                 let line = ChatLine {
                     from: from.clone(),
@@ -785,6 +796,85 @@ impl Client {
                 after,
             });
         }
+    }
+
+    // --- Personen und Rechte (echo-277) --------------------------------------
+
+    pub fn poke(&mut self, client: u16, text: &str) {
+        self.link.perform(Action::Poke {
+            client,
+            text: text.trim().to_owned(),
+        });
+    }
+
+    /// Holt `client` in den eigenen Kanal.
+    pub fn fetch(&mut self, client: u16) {
+        if let Some(channel) = self.link.snapshot().own_channel().map(|c| c.id) {
+            self.link.perform(Action::MoveClient { client, channel });
+        }
+    }
+
+    pub fn kick(&mut self, client: u16, from_server: bool, reason: &str) {
+        self.link.perform(Action::Kick {
+            client,
+            from_server,
+            reason: reason.trim().to_owned(),
+        });
+    }
+
+    pub fn ban(&mut self, client: u16, reason: &str, duration_seconds: u32) {
+        self.link.perform(Action::Ban {
+            client,
+            reason: reason.trim().to_owned(),
+            duration_seconds,
+        });
+    }
+
+    /// Rollen haengen am Fingerabdruck, nicht an der Verbindung.
+    pub fn set_role(&mut self, client: u16, role: Role) {
+        let snapshot = self.link.snapshot();
+        if let Some(c) = snapshot.client(client) {
+            self.link.perform(Action::SetRole {
+                fingerprint: c.fingerprint.clone(),
+                role,
+            });
+        }
+    }
+
+    #[must_use]
+    pub fn pending_approvals(&self) -> u32 {
+        self.pending_approvals
+    }
+
+    /// Die Liste fuer den Dialog; `None`, solange er zu ist.
+    #[must_use]
+    pub fn approvals(&self) -> Option<&[ApprovalDto]> {
+        self.approvals.as_deref()
+    }
+
+    /// Der Dialog geht auf: Liste holen und aktuell halten.
+    pub fn open_approvals(&mut self) {
+        self.approvals = Some(Vec::new());
+        self.link.perform(Action::LoadApprovals);
+    }
+
+    /// Mit offenem Dialog gleich die neue Liste holen.
+    fn approvals_changed(&mut self, pending: u32) {
+        self.pending_approvals = pending;
+        if self.approvals.is_some() {
+            self.link.perform(Action::LoadApprovals);
+        }
+    }
+
+    pub fn close_approvals(&mut self) {
+        self.approvals = None;
+    }
+
+    pub fn decide_approval(&mut self, fingerprint: &str, allow: bool) {
+        self.link.perform(Action::DecideApproval {
+            fingerprint: fingerprint.to_owned(),
+            allow,
+        });
     }
 
     /// Oeffnet das private Gespraech mit `client`.

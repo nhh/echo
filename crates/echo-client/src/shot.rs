@@ -49,10 +49,14 @@ pub enum View {
     Dock,
     /// "Kanal bearbeiten" fuer den Raid-Kanal.
     Channel,
+    /// "Bannen" fuer Arthas.
+    Ban,
+    /// Die Freigaben mit zwei Wartenden.
+    Approvals,
 }
 
 impl View {
-    pub const ALL: [View; 10] = [
+    pub const ALL: [View; 12] = [
         View::Chat,
         View::Disconnected,
         View::Connect,
@@ -63,6 +67,8 @@ impl View {
         View::EdgeBar,
         View::Dock,
         View::Channel,
+        View::Ban,
+        View::Approvals,
     ];
 
     #[must_use]
@@ -78,6 +84,8 @@ impl View {
             View::EdgeBar => "leiste",
             View::Dock => "andocken",
             View::Channel => "kanal",
+            View::Ban => "bannen",
+            View::Approvals => "freigaben",
         }
     }
 
@@ -95,6 +103,8 @@ impl View {
                 | View::NarrowChat
                 | View::EdgeBar
                 | View::Channel
+                | View::Ban
+                | View::Approvals
         )
     }
 
@@ -107,6 +117,8 @@ impl View {
             View::Settings => Scene::Settings,
             View::Dock => Scene::Dock,
             View::Channel => Scene::Channel,
+            View::Ban => Scene::Ban,
+            View::Approvals => Scene::Approvals,
             View::NarrowChat => Scene::NarrowChat,
         }
     }
@@ -219,6 +231,9 @@ async fn capture(shot: &Shot, cx: &mut AsyncApp) -> Result<(), ShotError> {
         entity.update(cx, |v, cx| {
             v.pump(window, cx);
             v.open_scene(view.scene(), window, cx);
+            // Was die Szene beim Demo-Link anfragt (Freigaben), kommt erst
+            // mit dem naechsten Pumpen an.
+            v.pump(window, cx);
             if let Some(prompt) = view.prompt() {
                 v.open_prompt(prompt, window, cx);
             }

@@ -294,6 +294,16 @@ impl Session {
         }
     }
 
+    /// Holt die Liste und legt sie als [`EventKind::Approvals`] in die
+    /// Queue; so braucht die Oberflaeche nicht auf die Antwort zu warten.
+    pub async fn load_approvals(&self) -> Result<(), String> {
+        let entries = self.approvals().await.inspect_err(|error| {
+            self.publish(EventKind::Error(format!("Freigaben: {error}")));
+        })?;
+        self.publish(EventKind::Approvals(entries));
+        Ok(())
+    }
+
     // --- Dateien (echo-20) ----------------------------------------------------
 
     pub async fn list_files(&self, channel: u64, folder: &str) -> Result<FileListing, String> {

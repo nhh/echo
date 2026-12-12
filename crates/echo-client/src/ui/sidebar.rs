@@ -23,6 +23,7 @@ use super::ClientView;
 use crate::channels::{ChannelRights, top_level_rights};
 use crate::client::{Me, Presence, ServerInfo};
 use crate::dock::Edge;
+use crate::people::may_approve;
 
 const HEADER_H: f32 = 64.0;
 const METER_H: f32 = 4.0;
@@ -59,6 +60,7 @@ pub(super) fn render(
             &info,
             panel_state(view),
             top_level_rights(snapshot),
+            approvals_entry(view, snapshot),
             cx,
         ))
         .children(narrow_tabs)
@@ -155,10 +157,16 @@ fn panel_buttons(panel: PanelState, cx: &mut Context<ClientView>) -> impl IntoEl
         )
 }
 
+/// "Freigaben …" mit der Zahl der Wartenden, nur fuer wer zulassen darf.
+fn approvals_entry(view: &ClientView, snapshot: &ServerSnapshot) -> Option<u32> {
+    (view.client.connected() && may_approve(snapshot)).then(|| view.client.pending_approvals())
+}
+
 fn header(
     info: &ServerInfo,
     panel: PanelState,
     rights: ChannelRights,
+    approvals: Option<u32>,
     cx: &mut Context<ClientView>,
 ) -> impl IntoElement {
     let connected = info.state != ConnectionState::Disconnected;
@@ -175,7 +183,7 @@ fn header(
         .tooltip("Menü")
         .dropdown_menu(move |menu, _, _| {
             let (connect, settings, disconnect) = (view.clone(), view.clone(), view.clone());
-            let (dock, channel) = (view.clone(), view.clone());
+            let (dock, channel, approve) = (view.clone(), view.clone(), view.clone());
             menu.item(
                 PopupMenuItem::new("Verbinden …").on_click(move |_, window, cx| {
                     connect.update(cx, |v, cx| v.open_connect(window, cx));
@@ -200,6 +208,17 @@ fn header(
                         super::channel_dialog::open_create(channel.clone(), 0, rights, window, cx);
                     }),
             )
+            .when_some(approvals, |menu, pending| {
+                let label = if pending == 0 {
+                    "Freigaben …".to_owned()
+                } else {
+                    format!("Freigaben ({pending}) …")
+                };
+                menu.item(PopupMenuItem::new(label).on_click(move |_, window, cx| {
+                    approve.update(cx, |v, _| v.client.open_approvals());
+                    super::people_dialog::open_approvals(approve.clone(), window, cx);
+                }))
+            })
             .separator()
             .item(PopupMenuItem::new("Trennen").disabled(!connected).on_click(
                 move |_, window, cx| {

@@ -18,8 +18,9 @@ use gpui_kit::{
     prelude::FluentBuilder as _, px,
 };
 
-use super::{ClientView, channel_dialog};
+use super::{ClientView, channel_dialog, person_menu};
 use crate::channels::{ChannelRights, Zone, rights, zone};
+use crate::people::{PersonRights, person_rights};
 use crate::tree::{
     Activation, Mark, Row, Selection, SpacerLook, activation, marks, occupancy, pills, rows,
     spacer_look, streams_in,
@@ -123,17 +124,7 @@ pub(super) fn render(
             }
             _ => line,
         };
-        let line = match *row {
-            Row::Channel { channel, .. } if !channel.is_spacer() => {
-                let (info, owner) = (channel.clone(), cx.entity());
-                let rights = rights(snapshot, channel);
-                draggable(line, channel, rights, cx)
-                    .context_menu(move |menu, _, _| channel_menu(menu, &info, rights, &owner))
-                    .into_any_element()
-            }
-            _ => line.into_any_element(),
-        };
-        list = list.child(line);
+        list = list.child(with_menu(line, row, snapshot, cx));
     }
     list.overflow_y_scrollbar().into_any_element()
 }
@@ -211,6 +202,35 @@ fn channel_menu(
         );
     }
     menu
+}
+
+/// Haengt das passende Kontextmenue an eine Zeile: Kanaele lassen sich
+/// ausserdem ziehen, Personen nur, wenn man mit ihnen etwas darf.
+fn with_menu(
+    line: Stateful<Div>,
+    row: &Row<'_>,
+    snapshot: &ServerSnapshot,
+    cx: &mut Context<ClientView>,
+) -> AnyElement {
+    let owner = cx.entity();
+    match *row {
+        Row::Channel { channel, .. } if !channel.is_spacer() => {
+            let (info, rights) = (channel.clone(), rights(snapshot, channel));
+            draggable(line, channel, rights, cx)
+                .context_menu(move |menu, _, _| channel_menu(menu, &info, rights, &owner))
+                .into_any_element()
+        }
+        Row::Client { client, .. } => {
+            let rights = person_rights(snapshot, client);
+            if rights == PersonRights::default() {
+                return line.into_any_element();
+            }
+            let info = client.clone();
+            line.context_menu(move |menu, _, _| person_menu::build(menu, &info, &rights, &owner))
+                .into_any_element()
+        }
+        Row::Channel { .. } => line.into_any_element(),
+    }
 }
 
 /// Was beim Ziehen am Zeiger haengt.

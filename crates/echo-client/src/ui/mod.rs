@@ -10,6 +10,8 @@ mod dialogs;
 mod dock_dialog;
 mod docking;
 mod edge;
+mod people_dialog;
+mod person_menu;
 
 pub use edge::EdgeBar;
 mod screen;
@@ -70,6 +72,10 @@ pub enum Scene {
     Dock,
     /// "Kanal bearbeiten" fuer den eigenen Kanal ist offen.
     Channel,
+    /// "Bannen" fuer die erste andere Person ist offen.
+    Ban,
+    /// Die Freigaben sind offen.
+    Approvals,
 }
 
 /// Das Fenster des Clients.
@@ -171,6 +177,20 @@ impl ClientView {
             Scene::Settings => self.open_settings(window, cx),
             Scene::NarrowChat => self.narrow_tab = sidebar::NarrowTab::Chat,
             Scene::Dock => self.open_dock(window, cx),
+            Scene::Ban => {
+                let snapshot = self.client.snapshot();
+                if let Some(c) = snapshot
+                    .clients
+                    .iter()
+                    .find(|c| c.id != snapshot.own_client_id)
+                {
+                    people_dialog::open_ban(cx.entity(), c.id, c.name.clone(), window, cx);
+                }
+            }
+            Scene::Approvals => {
+                self.client.open_approvals();
+                people_dialog::open_approvals(cx.entity(), window, cx);
+            }
             Scene::Channel => {
                 if let Some(channel) = self.client.snapshot().own_channel().cloned() {
                     channel_dialog::open_edit(cx.entity(), &channel, window, cx);

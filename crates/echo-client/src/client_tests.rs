@@ -820,3 +820,84 @@ fn channels_are_created_edited_moved_and_deleted() {
         Some(Action::MoveChannel { channel, parent: 0, .. }) if *channel == child.id
     ));
 }
+
+#[test]
+fn people_are_poked_fetched_promoted_kicked_and_banned() {
+    let mut h = Harness::new(true, Store::memory());
+    let snapshot = demo::snapshot();
+    let own = snapshot.own_channel().unwrap().id;
+    let other = snapshot
+        .clients
+        .iter()
+        .find(|c| c.channel != own)
+        .unwrap()
+        .clone();
+    h.client.poke(other.id, "  Raid!  ");
+    h.client.fetch(other.id);
+    h.client.set_role(other.id, echo_protocol::Role::Admin);
+    h.client.set_role(60_000, echo_protocol::Role::Admin);
+    h.client.kick(other.id, true, " weg ");
+    h.client.ban(other.id, "", 3600);
+    assert_eq!(
+        h.actions(),
+        [
+            Action::Poke {
+                client: other.id,
+                text: "Raid!".into()
+            },
+            Action::MoveClient {
+                client: other.id,
+                channel: own
+            },
+            Action::SetRole {
+                fingerprint: other.fingerprint.clone(),
+                role: echo_protocol::Role::Admin
+            },
+            Action::Kick {
+                client: other.id,
+                from_server: true,
+                reason: "weg".into()
+            },
+            Action::Ban {
+                client: other.id,
+                reason: String::new(),
+                duration_seconds: 3600
+            },
+        ]
+    );
+}
+
+#[test]
+fn approvals_load_only_while_the_dialog_is_open() {
+    let mut h = Harness::new(true, Store::memory());
+    let entry = echo_protocol::ApprovalDto {
+        fingerprint: "SHA256:x".into(),
+        name: "Bob".into(),
+        requested: 0,
+        state: echo_protocol::ApprovalState::Pending,
+    };
+    h.event(EventKind::ApprovalsChanged { pending: 2 });
+    h.event(EventKind::Approvals(vec![entry.clone()]));
+    assert_eq!(h.client.pending_approvals(), 2);
+    assert!(h.client.approvals().is_none(), "Dialog zu");
+    assert!(h.actions().is_empty());
+
+    h.client.open_approvals();
+    h.event(EventKind::Approvals(vec![entry.clone()]));
+    assert_eq!(h.client.approvals(), Some(&[entry][..]));
+    h.event(EventKind::ApprovalsChanged { pending: 1 });
+    h.client.decide_approval("SHA256:x", true);
+    h.client.close_approvals();
+    assert!(h.client.approvals().is_none());
+    assert_eq!(
+        h.actions(),
+        [
+            Action::LoadApprovals,
+            Action::LoadApprovals,
+            Action::DecideApproval {
+                fingerprint: "SHA256:x".into(),
+                allow: true
+            },
+        ]
+    );
+}

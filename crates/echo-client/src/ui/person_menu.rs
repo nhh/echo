@@ -1,0 +1,161 @@
+//! Das Kontextmenue einer Person im Baum (echo-277), wie im C#-Client:
+//! Kontakt, Holen, Rollen, Moderation. Es zeigt nur, was
+//! `people::person_rights` erlaubt; die Dialoge liegen in `people_dialog`.
+
+use echo_core::ClientInfo;
+use echo_protocol::Role;
+use gpui_kit::assets::IconName;
+use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
+use gpui_kit::{App, Entity, Window};
+
+use super::ClientView;
+use super::people_dialog::{self, Ask};
+use crate::client::Client;
+use crate::people::{PersonRights, role_action};
+
+pub(super) fn build(
+    menu: PopupMenu,
+    client: &ClientInfo,
+    rights: &PersonRights,
+    owner: &Entity<ClientView>,
+) -> PopupMenu {
+    let mut menu = menu;
+    if rights.contact {
+        menu = contact(menu, client, owner);
+    }
+    if rights.fetch {
+        menu = menu.item(act(
+            "In meinen Kanal holen",
+            IconName::ArrowDownToLine,
+            client.id,
+            owner,
+            Client::fetch,
+        ));
+    }
+    if !rights.roles.is_empty() {
+        menu = menu.separator();
+        for role in &rights.roles {
+            menu = menu.item(role_item(*role, client.id, owner));
+        }
+    }
+    if rights.moderate {
+        menu = moderation(menu.separator(), client, owner);
+    }
+    menu
+}
+
+/// Ein Eintrag, der sofort etwas am Client tut.
+fn act(
+    label: &'static str,
+    icon: IconName,
+    id: u16,
+    owner: &Entity<ClientView>,
+    run: fn(&mut Client, u16),
+) -> PopupMenuItem {
+    let owner = owner.clone();
+    PopupMenuItem::new(label)
+        .icon(icon)
+        .on_click(move |_, window, cx| {
+            owner.update(cx, |v, cx| {
+                run(v.client_mut(), id);
+                v.after_change(window, cx);
+            });
+        })
+}
+
+/// Ein Eintrag, der erst nach einem Text fragt.
+fn ask(
+    label: &'static str,
+    icon: IconName,
+    id: u16,
+    owner: &Entity<ClientView>,
+    ask: Ask,
+) -> PopupMenuItem {
+    let owner = owner.clone();
+    PopupMenuItem::new(label)
+        .icon(icon)
+        .on_click(move |_, window: &mut Window, cx: &mut App| {
+            people_dialog::open_text(owner.clone(), id, ask.clone(), window, cx);
+        })
+}
+
+fn contact(menu: PopupMenu, client: &ClientInfo, owner: &Entity<ClientView>) -> PopupMenu {
+    menu.item(act(
+        "Nachricht schreiben",
+        IconName::MessageSquare,
+        client.id,
+        owner,
+        Client::open_private,
+    ))
+    .item(ask(
+        "Anstupsen …",
+        IconName::Bell,
+        client.id,
+        owner,
+        Ask {
+            title: format!("{} anstupsen", client.name),
+            label: "Nachricht",
+            confirm: "Anstupsen",
+            run: Client::poke,
+        },
+    ))
+}
+
+fn role_item(role: Role, id: u16, owner: &Entity<ClientView>) -> PopupMenuItem {
+    let owner = owner.clone();
+    PopupMenuItem::new(role_action(role))
+        .icon(IconName::UserCog)
+        .on_click(move |_, window, cx| {
+            owner.update(cx, |v, cx| {
+                v.client_mut().set_role(id, role);
+                v.after_change(window, cx);
+            });
+        })
+}
+
+fn moderation(menu: PopupMenu, client: &ClientInfo, owner: &Entity<ClientView>) -> PopupMenu {
+    let (id, name) = (client.id, client.name.clone());
+    let kick = |from_server: bool| Ask {
+        title: if from_server {
+            format!("{name} vom Server werfen")
+        } else {
+            format!("{name} aus dem Kanal werfen")
+        },
+        label: "Grund",
+        confirm: "Werfen",
+        run: if from_server {
+            |c, id, reason| c.kick(id, true, reason)
+        } else {
+            |c, id, reason| c.kick(id, false, reason)
+        },
+    };
+    let ban = owner.clone();
+    menu.item(
+        ask(
+            "Aus dem Kanal werfen …",
+            IconName::LogOut,
+            id,
+            owner,
+            kick(false),
+        )
+        .danger(),
+    )
+    .item(
+        ask(
+            "Vom Server werfen …",
+            IconName::UserX,
+            id,
+            owner,
+            kick(true),
+        )
+        .danger(),
+    )
+    .item(
+        PopupMenuItem::new("Bannen …")
+            .icon(IconName::Ban)
+            .danger()
+            .on_click(move |_, window, cx| {
+                people_dialog::open_ban(ban.clone(), id, name.clone(), window, cx);
+            }),
+    )
+}

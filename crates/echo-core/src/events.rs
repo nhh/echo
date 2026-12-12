@@ -83,6 +83,8 @@ pub enum EventKind {
     ApprovalsChanged {
         pending: u32,
     },
+    /// Die Liste der Anklopfenden, nach `Session::load_approvals`.
+    Approvals(Vec<echo_protocol::ApprovalDto>),
     FilesChanged {
         channel: u64,
     },

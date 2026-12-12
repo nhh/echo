@@ -12,6 +12,7 @@ use std::time::Duration;
 use echo_core::{
     ChannelDraft, ChatLine, ConnectOptions, ConnectionState, EventKind, ServerSnapshot, Session,
 };
+use echo_protocol::Role;
 
 /// Wohin eine Chatnachricht geht.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -62,6 +63,35 @@ pub enum Action {
         channel: u64,
         parent: u64,
         after: u64,
+    },
+    Poke {
+        client: u16,
+        text: String,
+    },
+    Kick {
+        client: u16,
+        from_server: bool,
+        reason: String,
+    },
+    /// `duration_seconds` 0 heisst fuer immer.
+    Ban {
+        client: u16,
+        reason: String,
+        duration_seconds: u32,
+    },
+    MoveClient {
+        client: u16,
+        channel: u64,
+    },
+    SetRole {
+        fingerprint: String,
+        role: Role,
+    },
+    /// Holt die Liste der Anklopfenden; sie kommt als `EventKind::Approvals`.
+    LoadApprovals,
+    DecideApproval {
+        fingerprint: String,
+        allow: bool,
     },
     /// Nimmt nach `HostKeyChanged` den gezeigten Schluessel an und
     /// verbindet neu (echo-2).
@@ -194,6 +224,29 @@ impl Link for LiveLink {
             } => self.spawn(|s| async move { s.move_channel(channel, parent, after).await }),
             Action::DeleteChannel { channel } => {
                 self.spawn(|s| async move { s.delete_channel(channel).await });
+            }
+            Action::Poke { client, text } => {
+                self.spawn(|s| async move { s.poke(client, &text).await });
+            }
+            Action::Kick {
+                client,
+                from_server,
+                reason,
+            } => self.spawn(|s| async move { s.kick(client, from_server, &reason).await }),
+            Action::Ban {
+                client,
+                reason,
+                duration_seconds,
+            } => self.spawn(|s| async move { s.ban(client, &reason, duration_seconds).await }),
+            Action::MoveClient { client, channel } => {
+                self.spawn(|s| async move { s.move_client(client, channel).await });
+            }
+            Action::SetRole { fingerprint, role } => {
+                self.spawn(|s| async move { s.set_role(&fingerprint, role).await });
+            }
+            Action::LoadApprovals => self.spawn(|s| async move { s.load_approvals().await }),
+            Action::DecideApproval { fingerprint, allow } => {
+                self.spawn(|s| async move { s.decide_approval(&fingerprint, allow).await });
             }
             // Der Schluessel geht vor dem Verbinden in die eigene Datei; das
             // ist ein kurzer Schreibzugriff auf der Platte, kein Netz.

@@ -529,7 +529,12 @@ async fn approvals_are_listed_and_decided() {
     })
     .await;
     assert_eq!(pending, 1);
-    let entries = alice.session.approvals().await.unwrap();
+    alice.session.load_approvals().await.unwrap();
+    let entries = event(&alice.session, |k| match k {
+        EventKind::Approvals(entries) => Some(entries.clone()),
+        _ => None,
+    })
+    .await;
     assert_eq!(entries[0].name, "Bob");
     alice
         .session

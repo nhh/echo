@@ -11,6 +11,7 @@ pub mod demo;
 pub mod dock;
 pub mod link;
 pub mod paths;
+pub mod people;
 pub mod screen;
 pub mod selftest;
 pub mod settings;
