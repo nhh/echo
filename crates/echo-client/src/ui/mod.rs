@@ -40,7 +40,7 @@ use gpui_kit::{
 use tokio::sync::Notify;
 
 use self::chat::ChatPane;
-use crate::client::{Client, Intent, Notice, Prompt};
+use crate::client::{Client, Intent, Notice, Prompt, SoundFrame};
 use crate::tree::TreeState;
 use crate::voice::Direction;
 
@@ -101,6 +101,8 @@ pub struct ClientView {
     stage: screen::StageImage,
     narrow_tab: sidebar::NarrowTab,
     feature: Feature,
+    /// Zuletzt gezeichnete Pegel und Sprechringe.
+    sound: SoundFrame,
     docking: docking::Docking,
     _subscriptions: Vec<Subscription>,
 }
@@ -140,6 +142,7 @@ impl ClientView {
             stage: screen::StageImage::default(),
             narrow_tab: sidebar::NarrowTab::default(),
             feature: Feature::default(),
+            sound: SoundFrame::default(),
             docking,
             _subscriptions: vec![sent, appearance, activation],
         };
@@ -168,8 +171,13 @@ impl ClientView {
                     // Ereignis der Session.
                     if !this.client.transfers().is_empty() {
                         this.pump(window, cx);
-                    } else if this.client.sound_running() {
-                        cx.notify();
+                    } else if this.client.sound_running() || this.sound != SoundFrame::default() {
+                        // Nur zeichnen, was sich sichtbar aendert.
+                        let frame = this.client.sound_frame();
+                        if frame != this.sound {
+                            this.sound = frame;
+                            cx.notify();
+                        }
                     }
                 });
                 if running.is_err() {

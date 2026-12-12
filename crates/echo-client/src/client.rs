@@ -36,6 +36,17 @@ const LEAVE_NOTICE: Duration = Duration::from_secs(4);
 const INFO_NOTICE: Duration = Duration::from_secs(4);
 /// Darunter gilt das Mikrofon als still; die Anzeige muss nicht nachlaufen.
 const SILENT_LEVEL: f32 = 0.001;
+/// So fein zeigt die Pegelleiste; feinere Schwankungen zeichnen nicht neu.
+const LEVEL_STEPS: f32 = 20.0;
+
+/// Was Pegel und Sprechringe gerade zeigen. Gleich heisst: nichts neu
+/// zeichnen.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SoundFrame {
+    level: u8,
+    transmitting: bool,
+    talking: Vec<u16>,
+}
 /// Grenzen fuer den Anteil der Seitenleiste am Fenster.
 pub const MIN_TREE_SHARE: f64 = 0.1;
 pub const MAX_TREE_SHARE: f64 = 0.7;
@@ -407,6 +418,29 @@ impl Client {
         self.voice.input_level() > SILENT_LEVEL
             || self.voice.transmitting()
             || self.voice.anyone_talking()
+    }
+
+    /// Der sichtbare Stand von Pegel und Sprechringen.
+    #[must_use]
+    pub fn sound_frame(&self) -> SoundFrame {
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // 0 bis 20.
+        let level = (self.voice.input_level().clamp(0.0, 1.0) * LEVEL_STEPS).round() as u8;
+        let talking = if self.voice.anyone_talking() {
+            self.link
+                .snapshot()
+                .clients
+                .iter()
+                .filter(|c| self.voice.talking(c.id))
+                .map(|c| c.id)
+                .collect()
+        } else {
+            Vec::new()
+        };
+        SoundFrame {
+            level,
+            transmitting: self.voice.transmitting(),
+            talking,
+        }
     }
 
     /// Spricht `client` gerade? Bei einem selbst zaehlt das Senden.

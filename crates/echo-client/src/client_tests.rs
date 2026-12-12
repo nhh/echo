@@ -1133,3 +1133,16 @@ fn images_from_the_file_area_open_when_loaded() {
     h.client.pump();
     assert_eq!(h.client.take_opened(), [target]);
 }
+
+#[test]
+fn the_sound_frame_ignores_changes_too_small_to_see() {
+    let h = Harness::new(true, Store::memory());
+    let quiet = h.client.sound_frame();
+    assert_eq!(quiet, SoundFrame::default());
+    h.voice.level.set(0.301);
+    let a = h.client.sound_frame();
+    h.voice.level.set(0.304);
+    assert_eq!(h.client.sound_frame(), a, "unter einer Stufe");
+    h.voice.level.set(0.6);
+    assert_ne!(h.client.sound_frame(), a, "Stufe und Senden");
+}
