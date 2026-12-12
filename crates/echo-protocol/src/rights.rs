@@ -19,6 +19,12 @@ impl Rights {
         actor > target
     }
 
+    /// Eigene Emojis anlegen und loeschen (echo-284).
+    #[must_use]
+    pub fn may_manage_emojis(role: Role) -> bool {
+        role >= Role::Admin
+    }
+
     /// Moderieren: werfen, bannen, andere verschieben.
     #[must_use]
     pub fn may_moderate(role: Role) -> bool {

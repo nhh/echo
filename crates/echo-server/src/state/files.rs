@@ -6,9 +6,12 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use echo_protocol::{ArchiveRef, ChatScope, FileEntryDto, ImageFormat, Message, Rights, Wire};
-use echo_storage::{ArchivedImage, ContentReader, is_valid_id};
+use echo_storage::{ArchivedEmoji, ArchivedImage, ContentReader, is_valid_id};
 
-use super::{Inner, Refusal, ServerState, broadcast, publish, readable, route, storage_refusal};
+use super::{
+    Inner, Refusal, ServerState, broadcast, emojis_message, publish, readable, route,
+    storage_refusal,
+};
 use crate::files::{self, FileRecord, MAX_DEPTH, is_valid_folder, is_valid_name, new_id};
 use crate::ticks;
 use crate::transfers::{Direction, PendingImage, PendingTransfer, TransferRequest};
@@ -326,7 +329,10 @@ impl ServerState {
         temp: &Path,
     ) -> Result<(), Refusal> {
         if let Some(image) = &transfer.image {
-            let result = self.complete_chat_image(transfer, image, temp);
+            let result = match &image.emoji {
+                Some(name) => self.complete_emoji(transfer, image, name, temp),
+                None => self.complete_chat_image(transfer, image, temp),
+            };
             let _ = std::fs::remove_file(temp);
             return result;
         }
@@ -524,6 +530,7 @@ impl ServerState {
             width: request.width,
             height: request.height,
             peer: String::new(),
+            emoji: None,
         };
         let transfer = issue(
             &mut inner,
@@ -540,6 +547,78 @@ impl ServerState {
             },
         )?;
         Ok(ticket(&transfer))
+    }
+
+    /// Ein eigenes Emoji hochladen (echo-284); es landet im Server-Archiv.
+    pub(crate) fn begin_emoji_upload(
+        &self,
+        by: &crate::client::Client,
+        request: &EmojiRequest,
+    ) -> Result<Message, Refusal> {
+        let mut inner = self.inner.lock();
+        if !Rights::may_manage_emojis(by.role()) {
+            return Err("Keine Berechtigung.".into());
+        }
+        if !Wire::is_emoji_name(&request.name) {
+            return Err("Namen bestehen aus 2 bis 32 Zeichen: a–z, 0–9 und _.".into());
+        }
+        if request.size == 0 || request.size > Wire::MAX_EMOJI_BYTES {
+            return Err(format!(
+                "Emojis dürfen höchstens {} MB groß sein.",
+                Wire::MAX_EMOJI_BYTES / MEGABYTE
+            ));
+        }
+        let side_ok = |side: u32| (1..=Wire::MAX_EMOJI_SIDE).contains(&side);
+        if !side_ok(request.width) || !side_ok(request.height) {
+            return Err(format!(
+                "Emojis dürfen höchstens {0} × {0} Pixel groß sein.",
+                Wire::MAX_EMOJI_SIDE
+            ));
+        }
+        let image = PendingImage {
+            id: new_id(),
+            scope: ChatScope::Server,
+            channel: 0,
+            target: 0,
+            from: by.id(),
+            width: request.width,
+            height: request.height,
+            peer: String::new(),
+            emoji: Some(request.name.clone()),
+        };
+        let transfer = issue(
+            &mut inner,
+            TransferRequest {
+                direction: Direction::Upload,
+                channel: 0,
+                folder: String::new(),
+                name: image.id.clone(),
+                size: request.size,
+                file_id: None,
+                by: by.fingerprint().to_owned(),
+                by_name: by.name(),
+                image: Some(image),
+            },
+        )?;
+        Ok(ticket(&transfer))
+    }
+
+    pub(crate) fn delete_emoji(
+        &self,
+        by: &crate::client::Client,
+        name: &str,
+    ) -> Result<(), Refusal> {
+        let inner = self.inner.lock();
+        if !Rights::may_manage_emojis(by.role()) {
+            return Err("Keine Berechtigung.".into());
+        }
+        inner
+            .archives
+            .server()
+            .delete_emoji(name)
+            .map_err(storage_refusal)?;
+        broadcast(&inner, &emojis_message(&inner), None);
+        Ok(())
     }
 
     pub(crate) fn begin_image_download(
@@ -563,6 +642,7 @@ impl ServerState {
             width: u32::try_from(image.width).unwrap_or(0),
             height: u32::try_from(image.height).unwrap_or(0),
             peer: archive.peer.clone(),
+            emoji: None,
         };
         let transfer = issue(
             &mut inner,
@@ -582,6 +662,44 @@ impl ServerState {
             },
         )?;
         Ok(ticket(&transfer))
+    }
+
+    /// Das Emoji ist da: ins Server-Archiv und allen die neue Liste.
+    fn complete_emoji(
+        &self,
+        transfer: &PendingTransfer,
+        image: &PendingImage,
+        name: &str,
+        temp: &Path,
+    ) -> Result<(), Refusal> {
+        if sniff(temp).is_none() {
+            return Err("Das ist kein Bild (erlaubt sind PNG, JPEG, GIF, WebP und BMP).".into());
+        }
+        let inner = self.inner.lock();
+        let server = inner.archives.server();
+        let archived = ArchivedImage {
+            id: image.id.clone(),
+            width: i64::from(image.width),
+            height: i64::from(image.height),
+            size: transfer.size,
+        };
+        let mut content = std::fs::File::open(temp).map_err(|e| e.to_string())?;
+        server
+            .put_image(&archived, &mut content)
+            .map_err(storage_refusal)?;
+        server
+            .save_emoji(&ArchivedEmoji {
+                name: name.to_owned(),
+                image: image.id.clone(),
+                created_by: transfer.by.clone(),
+                created_at: ticks::unix_millis_now(),
+            })
+            .map_err(storage_refusal)?;
+        inner
+            .db
+            .log_event("emoji", &format!("{} legt :{name}: an", transfer.by_name));
+        broadcast(&inner, &emojis_message(&inner), None);
+        Ok(())
     }
 
     /// Das Bild ist da: pruefen, in das Archiv seiner Nachricht legen und als
@@ -708,4 +826,13 @@ fn sniff(path: &Path) -> Option<ImageFormat> {
         }
     }
     ImageFormat::sniff(&head[..read])
+}
+
+/// Was `RequestEmojiUpload` will.
+#[derive(Debug, Clone)]
+pub(crate) struct EmojiRequest {
+    pub(crate) name: String,
+    pub(crate) size: u64,
+    pub(crate) width: u32,
+    pub(crate) height: u32,
 }

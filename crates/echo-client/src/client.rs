@@ -11,7 +11,8 @@ use std::time::Duration;
 
 use echo_core::{
     ChannelDraft, ChatArchive, ChatImage, ChatImageLoader, ChatImageState, ChatLine, ChatScope,
-    ConnectOptions, ConnectionState, EventKind, ServerSnapshot, SystemKind, children_of,
+    ConnectOptions, ConnectionState, CustomEmoji, EventKind, ServerSnapshot, SystemKind,
+    children_of, custom_name,
 };
 use echo_protocol::{ApprovalDto, Role, StreamKind};
 use echo_storage::{ClientDatabase, Favorite};
@@ -205,6 +206,8 @@ pub struct Client {
     files: FilesModel,
     /// Chatbilder unterwegs; ihre Fehler stehen schon im Chat.
     image_sends: Transfers,
+    emojis: Vec<CustomEmoji>,
+    emoji_revision: u64,
     files_shown: bool,
     transfers: Transfers,
     /// Downloads, die danach im Bildbetrachter aufgehen sollen.
@@ -248,6 +251,8 @@ impl Client {
             images: None,
             files: FilesModel::default(),
             image_sends: Transfers::default(),
+            emojis: Vec::new(),
+            emoji_revision: 0,
             files_shown: false,
             transfers: Transfers::default(),
             to_view: Vec::new(),
@@ -298,6 +303,7 @@ impl Client {
     pub fn demo(link: Box<dyn Link>, voice: Box<dyn Voice>) -> Self {
         let mut client = Self::new(link, voice, Store::memory(), UtcOffset::UTC);
         client.favorites = crate::demo::favorites();
+        client.emojis = crate::demo::emojis();
         client.settings.nickname = "Thrall".into();
         client
     }
@@ -549,9 +555,12 @@ impl Client {
         }
     }
 
-    /// Was nach dem Laden an bekannten Nachrichten dazukommt.
-    fn chat_changed(&mut self, event: EventKind) {
+    /// Was nach dem Verbinden am Inhalt dazukommt: aeltere Nachrichten,
+    /// Reaktionen, Emojis und der Dateibereich.
+    fn content_changed(&mut self, event: EventKind) {
         match event {
+            EventKind::Files(listing) => self.files.received(listing),
+            EventKind::FilesChanged { channel } => self.files_changed(channel),
             EventKind::OlderHistory { archive, lines } => self.chat.add_older(archive, lines),
             EventKind::Reactions {
                 archive,
@@ -559,6 +568,10 @@ impl Client {
                 reactions,
             } => {
                 self.chat.set_reactions(&archive, seq, reactions);
+            }
+            EventKind::Emojis(emojis) => {
+                self.emojis = emojis;
+                self.emoji_revision += 1;
             }
             _ => {}
         }
@@ -631,11 +644,11 @@ impl Client {
                 stream_id,
                 kind: StreamKind::Screen,
             } => self.screen.keyframe_requested(stream_id),
-            later @ (EventKind::OlderHistory { .. } | EventKind::Reactions { .. }) => {
-                self.chat_changed(later);
-            }
-            EventKind::Files(listing) => self.files.received(listing),
-            EventKind::FilesChanged { channel } => self.files_changed(channel),
+            later @ (EventKind::OlderHistory { .. }
+            | EventKind::Reactions { .. }
+            | EventKind::Emojis(_)
+            | EventKind::Files(_)
+            | EventKind::FilesChanged { .. }) => self.content_changed(later),
             EventKind::ClientMoved { .. }
             | EventKind::ClientJoined { .. }
             | EventKind::ClientLeft { .. }
@@ -1022,6 +1035,51 @@ impl Client {
         if let Some((archive, before)) = self.chat.want_older() {
             self.link.perform(Action::LoadOlder { archive, before });
         }
+    }
+
+    /// Die eigenen Emojis des Servers (echo-284).
+    #[must_use]
+    pub fn emojis(&self) -> &[CustomEmoji] {
+        &self.emojis
+    }
+
+    /// Steigt mit jeder neuen Emoji-Liste.
+    #[must_use]
+    pub fn emoji_revision(&self) -> u64 {
+        self.emoji_revision
+    }
+
+    /// Das Bild zu `:name:`; stoesst das Laden an. `None` fuer Unicode und
+    /// unbekannte Namen.
+    #[must_use]
+    pub fn emoji_image(&self, emoji: &str) -> Option<ChatImageState> {
+        let name = custom_name(emoji)?;
+        let found = self.emojis.iter().find(|e| e.name == name)?;
+        Some(self.image_state(&ChatArchive::server(), &found.image))
+    }
+
+    /// Legt Bilder als eigene Emojis an; der Name kommt aus dem Dateinamen
+    /// (`party-parrot.gif` wird `:party_parrot:`).
+    pub fn upload_emojis(&mut self, paths: Vec<PathBuf>) {
+        for path in paths {
+            let stem = path
+                .file_stem()
+                .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+            let Some(name) = echo_protocol::Wire::emoji_name_from(&stem) else {
+                self.error("Emojis", &format!("„{stem}“ ergibt keinen Emoji-Namen."));
+                continue;
+            };
+            let transfer = self.image_sends.add(crate::files::Direction::Up, &name);
+            self.link.perform(Action::UploadEmoji {
+                name,
+                path,
+                transfer,
+            });
+        }
+    }
+
+    pub fn delete_emoji(&mut self, name: &str) {
+        self.link.perform(Action::DeleteEmoji(name.to_owned()));
     }
 
     /// Setzt oder nimmt ein Emoji unter einer Nachricht (echo-283).

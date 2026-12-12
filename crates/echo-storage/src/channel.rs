@@ -25,7 +25,7 @@ const IMAGE_PREFIX: &str = "images/";
 const FILE_PREFIX: &str = "files/";
 const MAX_ID_LENGTH: usize = 64;
 
-const SCHEMA: [&str; 6] = [
+const SCHEMA: [&str; 7] = [
     "CREATE TABLE IF NOT EXISTS messages(
         seq INTEGER PRIMARY KEY,
         time INTEGER NOT NULL,
@@ -67,6 +67,13 @@ const SCHEMA: [&str; 6] = [
         author_name TEXT NOT NULL,
         time INTEGER NOT NULL,
         PRIMARY KEY(seq, emoji, author))",
+    // Eigene Emojis des Servers (echo-284), nur im Server-Archiv benutzt;
+    // das Bild liegt wie ein Chatbild unter `images/`.
+    "CREATE TABLE IF NOT EXISTS emojis(
+        name TEXT PRIMARY KEY,
+        image TEXT NOT NULL,
+        created_by TEXT NOT NULL,
+        created_at INTEGER NOT NULL)",
 ];
 
 const MESSAGE_COLUMNS: &str = "seq, time, author, author_name, text, image";
@@ -133,6 +140,15 @@ pub struct ArchivedReaction {
     pub emoji: String,
     pub author: String,
     pub author_name: String,
+}
+
+/// Ein eigenes Emoji: `:name:` zeigt das Bild `image`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ArchivedEmoji {
+    pub name: String,
+    pub image: String,
+    pub created_by: String,
+    pub created_at: i64,
 }
 
 #[derive(Debug)]
@@ -510,6 +526,50 @@ impl ChannelArchive {
                 })
             })
             .collect()
+    }
+
+    // --- Eigene Emojis (echo-284) ---------------------------------------------
+
+    /// Alle eigenen Emojis, nach Namen.
+    pub fn emojis(&self) -> Result<Vec<ArchivedEmoji>, StorageError> {
+        let rows = self.archive.read(|c| {
+            c.query(
+                "SELECT name, image, created_by, created_at FROM emojis ORDER BY name",
+                &[],
+            )
+        })?;
+        rows.iter()
+            .map(|row| {
+                Ok(ArchivedEmoji {
+                    name: row.text(0)?.to_owned(),
+                    image: row.text(1)?.to_owned(),
+                    created_by: row.text(2)?.to_owned(),
+                    created_at: row.int(3)?,
+                })
+            })
+            .collect()
+    }
+
+    /// Legt ein Emoji an oder ersetzt sein Bild; das alte Bild bleibt, weil
+    /// es noch in Nachrichten stehen kann.
+    pub fn save_emoji(&self, emoji: &ArchivedEmoji) -> Result<(), StorageError> {
+        check_id(&emoji.image)?;
+        self.archive.write(|c| {
+            c.execute(
+                "INSERT OR REPLACE INTO emojis(name, image, created_by, created_at) VALUES(?1, ?2, ?3, ?4)",
+                &[
+                    param::text(&emoji.name),
+                    param::text(&emoji.image),
+                    param::text(&emoji.created_by),
+                    param::int(emoji.created_at),
+                ],
+            )
+        })
+    }
+
+    pub fn delete_emoji(&self, name: &str) -> Result<(), StorageError> {
+        self.archive
+            .write(|c| c.execute("DELETE FROM emojis WHERE name = ?1", &[param::text(name)]))
     }
 
     // --- Tafeln (echo-183) ----------------------------------------------------

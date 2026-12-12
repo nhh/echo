@@ -7,8 +7,8 @@
 
 use echo_protocol::{
     ApprovalDto, ApprovalState, ArchiveRef, BoardDto, ChannelDto, ChatImageDto, ChatMessageDto,
-    ChatScope, ClientDto, DmSummary, Envelope, FileEntryDto, LeaveReason, Message, ReactionDto,
-    ReactorDto, Role, ShapeDto, StreamDto, StreamKind, decode, encode,
+    ChatScope, ClientDto, DmSummary, EmojiDto, Envelope, FileEntryDto, LeaveReason, Message,
+    ReactionDto, ReactorDto, Role, ShapeDto, StreamDto, StreamKind, decode, encode,
 };
 
 fn channel() -> ChannelDto {
@@ -263,6 +263,19 @@ fn every_message() -> Vec<Message> {
             emoji: ":pog:".into(),
             on: true,
         },
+        Message::RequestEmojiUpload {
+            name: "pog".into(),
+            size: 900,
+            width: 64,
+            height: 64,
+        },
+        Message::DeleteEmoji { name: "pog".into() },
+        Message::Emojis {
+            emojis: vec![EmojiDto {
+                name: "pog".into(),
+                image: chat_message().image.unwrap(),
+            }],
+        },
         Message::Reactions {
             archive: archive(),
             seq: 41,
@@ -413,8 +426,9 @@ fn every_message() -> Vec<Message> {
 fn every_message_survives_the_wire() {
     let messages = every_message();
     // 73 Nachrichten im C#-Vorgaenger, ohne DatagramOffer (echo-231), mit
-    // MoveChannel (echo-275), React und Reactions (echo-283).
-    assert_eq!(messages.len(), 75);
+    // MoveChannel (echo-275), React und Reactions (echo-283), die drei zu
+    // eigenen Emojis (echo-284).
+    assert_eq!(messages.len(), 78);
     for (index, message) in messages.into_iter().enumerate() {
         let envelope = Envelope {
             request_id: u32::try_from(index).unwrap() + 1,

@@ -15,7 +15,7 @@ impl Wire {
     /// MemoryPack nicht versionstolerant ist. Server und Client werden
     /// zusammen ausgeliefert. Der Rust-Port setzt die Zaehlung des
     /// C#-Vorgaengers (21) fort, mit dem er nicht spricht.
-    pub const VERSION: u32 = 25;
+    pub const VERSION: u32 = 26;
 
     pub const DEFAULT_PORT: u16 = 9988;
 
@@ -35,4 +35,59 @@ impl Wire {
 
     /// Mehr zeigt kein Bildschirm, und der Empfaenger muss es dekodieren koennen.
     pub const MAX_CHAT_IMAGE_SIDE: u32 = 16384;
+
+    /// Eigene Emojis (echo-284) sind klein; ein animiertes GIF wie auf
+    /// slackmojis.com bleibt meist unter einem Megabyte.
+    pub const MAX_EMOJI_BYTES: u64 = 2 * 1024 * 1024;
+    pub const MAX_EMOJI_SIDE: u32 = 512;
+
+    /// Ein Emoji-Name: 2 bis 32 Zeichen aus a-z, 0-9 und '_', wie in Slack.
+    #[must_use]
+    pub fn is_emoji_name(name: &str) -> bool {
+        (2..=32).contains(&name.len())
+            && name
+                .bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+    }
+
+    /// Macht aus einem Dateinamen einen Emoji-Namen: klein, Trenner werden
+    /// '_', alles andere faellt weg. `None`, wenn nichts Brauchbares bleibt.
+    #[must_use]
+    pub fn emoji_name_from(stem: &str) -> Option<String> {
+        let mut name = String::new();
+        for c in stem.chars().flat_map(char::to_lowercase) {
+            match c {
+                'a'..='z' | '0'..='9' => name.push(c),
+                'ä' => name.push_str("ae"),
+                'ö' => name.push_str("oe"),
+                'ü' => name.push_str("ue"),
+                'ß' => name.push_str("ss"),
+                '_' | '-' | ' ' | '.' if !name.ends_with('_') && !name.is_empty() => {
+                    name.push('_');
+                }
+                _ => {}
+            }
+        }
+        let name: String = name.trim_end_matches('_').chars().take(32).collect();
+        Self::is_emoji_name(&name).then_some(name)
+    }
+}
+
+#[cfg(test)]
+mod emoji_name_tests {
+    use super::Wire;
+
+    #[test]
+    fn names_follow_slack() {
+        assert!(Wire::is_emoji_name("party_parrot"));
+        assert!(!Wire::is_emoji_name("a"));
+        assert!(!Wire::is_emoji_name("Pog"));
+        assert!(!Wire::is_emoji_name(&"x".repeat(33)));
+        assert_eq!(
+            Wire::emoji_name_from("Party-Parrot (1)").as_deref(),
+            Some("party_parrot_1")
+        );
+        assert_eq!(Wire::emoji_name_from("Grüße").as_deref(), Some("gruesse"));
+        assert_eq!(Wire::emoji_name_from("!!"), None);
+    }
 }

@@ -43,6 +43,9 @@ const GROUP_GAP: f32 = 12.0;
 /// Groesser zeigt der Verlauf kein Bild; kleinere bleiben, wie sie sind.
 const IMAGE_MAX_W: f32 = 360.0;
 const IMAGE_MAX_H: f32 = 280.0;
+/// Ein Reaktionsknopf: Hoehe und Groesse eines eigenen Emojis darin.
+const REACTION_H: f32 = 26.0;
+const REACTION_IMAGE: f32 = 18.0;
 /// Gruppe einer Zeile im Verlauf, fuer den Knopf, der beim Darueberfahren
 /// erscheint.
 const LINE_GROUP: &str = "chat-line";
@@ -231,6 +234,16 @@ struct ConversationTab {
 }
 
 /// Der Chat mit Eingabe und Scrollstand.
+/// Die eigenen Emojis des Servers, wie der Chat sie zeigt.
+#[derive(Debug, Default)]
+struct OwnEmojis {
+    /// `:name:` mit Bild, sobald es geladen ist.
+    list: Vec<(String, Option<PathBuf>)>,
+    revision: Option<u64>,
+    /// Ein Bild laedt noch: der naechste Abgleich fragt wieder nach.
+    pending: bool,
+}
+
 pub(crate) struct ChatPane {
     input: Entity<InputState>,
     scroll: ScrollHandle,
@@ -250,6 +263,7 @@ pub(crate) struct ChatPane {
     has_older: bool,
     placeholder: String,
     picker: Entity<EmojiPicker>,
+    emojis: OwnEmojis,
     /// Fuer welche Nachricht der Picker offen ist.
     picking: Option<(ChatArchive, i64)>,
     _subscriptions: Vec<Subscription>,
@@ -292,6 +306,7 @@ impl ChatPane {
             has_older: false,
             placeholder: String::new(),
             picker,
+            emojis: OwnEmojis::default(),
             picking: None,
             _subscriptions: vec![enter, on_pick],
         }
@@ -299,8 +314,47 @@ impl ChatPane {
 
     /// Uebernimmt den Stand des Chats, wenn er sich geaendert hat oder ein
     /// Bild noch laedt.
+    /// Die eigenen Emojis mit ihren Bildern, fuer Reaktionen und Picker;
+    /// fragt nach, solange eins laedt.
+    fn sync_emojis(&mut self, client: &Client, cx: &mut Context<Self>) {
+        let revision = client.emoji_revision();
+        if self.emojis.revision == Some(revision) && !self.emojis.pending {
+            return;
+        }
+        self.emojis.revision = Some(revision);
+        let states: Vec<_> = client
+            .emojis()
+            .iter()
+            .map(|e| (e.code(), client.emoji_image(&e.code())))
+            .collect();
+        self.emojis.pending = states
+            .iter()
+            .any(|(_, s)| matches!(s, Some(ChatImageState::Loading)));
+        self.emojis.list = states
+            .into_iter()
+            .map(|(code, s)| match s {
+                Some(ChatImageState::Ready(path)) => (code, Some(path)),
+                _ => (code, None),
+            })
+            .collect();
+        let custom = self.emojis.list.clone();
+        self.picker.update(cx, |p, cx| p.set_custom(custom, cx));
+        // Die Reaktionen zeigen die Bilder; der Verlauf zeichnet neu.
+        self.revision = None;
+    }
+
+    /// Das Bild eines eigenen Emojis, wenn es geladen ist.
+    fn custom_image(&self, emoji: &str) -> Option<PathBuf> {
+        self.emojis
+            .list
+            .iter()
+            .find(|(code, _)| code == emoji)
+            .and_then(|(_, path)| path.clone())
+    }
+
     pub(crate) fn sync(&mut self, client: &Client, window: &mut Window, cx: &mut Context<Self>) {
         let chat = client.chat();
+        self.sync_emojis(client, cx);
         if self.revision == Some(chat.revision()) && !self.images_pending {
             return;
         }
@@ -313,14 +367,12 @@ impl ChatPane {
                 .as_ref()
                 .map(|i| client.image_state(&line.archive, i))
         });
-        self.images_pending = entries.iter().any(|e| {
-            matches!(
-                e,
-                Entry::Message {
-                    image: Some(ChatImageState::Loading),
-                    ..
-                }
-            )
+        self.images_pending = entries.iter().any(|e| match e {
+            Entry::Message { image, .. } => matches!(image, Some(ChatImageState::Loading)),
+            Entry::Gallery { items, .. } => items
+                .iter()
+                .any(|(_, s)| matches!(s, ChatImageState::Loading)),
+            _ => false,
         });
         self.follow(&entries, switched);
         self.entries = entries;
@@ -572,12 +624,37 @@ impl ChatPane {
                 reaction.emoji.clone(),
                 reaction.mine,
             );
-            let pill = Button::new(("reaction", i))
-                .small()
-                .label(format!("{} {}", reaction.emoji, reaction.by.len()))
-                .tooltip(reaction.by.join(", "))
-                .when(mine, ButtonVariants::primary)
-                .when(!mine, Button::outline)
+            let count = reaction.by.len();
+            let names = reaction.by.join(", ");
+            let face = match self.custom_image(&reaction.emoji) {
+                Some(path) => img(path)
+                    .size(px(REACTION_IMAGE))
+                    .object_fit(ObjectFit::Contain)
+                    .into_any_element(),
+                None => div().child(reaction.emoji.clone()).into_any_element(),
+            };
+            let (border, fill) = if mine {
+                (cx.theme().primary, cx.theme().primary.opacity(0.12))
+            } else {
+                (cx.theme().border, cx.theme().background)
+            };
+            let pill = h_flex()
+                .id(("reaction", i))
+                .h(px(REACTION_H))
+                .px_2()
+                .gap_1()
+                .rounded_full()
+                .border_1()
+                .border_color(border)
+                .bg(fill)
+                .text_sm()
+                .cursor_pointer()
+                .hover(|s| s.bg(cx.theme().accent))
+                .tooltip(move |window, cx| {
+                    gpui_kit::component::tooltip::Tooltip::new(names.clone()).build(window, cx)
+                })
+                .child(face)
+                .child(count.to_string())
                 .on_click(cx.listener(move |_, _, _, cx| {
                     cx.emit(ChatEvent::React {
                         archive: archive.clone(),

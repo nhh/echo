@@ -93,6 +93,13 @@ pub enum Action {
         archive: ChatArchive,
         before: i64,
     },
+    /// Ein eigenes Emoji anlegen (echo-284).
+    UploadEmoji {
+        name: String,
+        path: PathBuf,
+        transfer: Transfer,
+    },
+    DeleteEmoji(String),
     /// Emoji unter einer Nachricht setzen oder nehmen (echo-283).
     React {
         archive: ChatArchive,
@@ -163,6 +170,29 @@ pub enum Action {
         offered: String,
         options: ConnectOptions,
     },
+}
+
+impl Action {
+    /// Chatbilder, Reaktionen, Emojis, Verlauf und Dateibereich: was
+    /// `perform_content` erledigt.
+    fn is_content(&self) -> bool {
+        matches!(
+            self,
+            Action::SendImage { .. }
+                | Action::React { .. }
+                | Action::UploadEmoji { .. }
+                | Action::DeleteEmoji(_)
+                | Action::LoadOlder { .. }
+                | Action::LoadFiles { .. }
+                | Action::CreateFolder { .. }
+                | Action::RenameFile { .. }
+                | Action::DeleteFile(_)
+                | Action::MoveFile { .. }
+                | Action::Upload { .. }
+                | Action::UploadTree { .. }
+                | Action::Download { .. }
+        )
+    }
 }
 
 /// Was die App vom Server liest und wohin sie ihre Absichten schickt.
@@ -256,6 +286,36 @@ impl LiveLink {
     }
 
     /// Prueft das Bild abseits der UI und schickt es dann.
+    /// Misst das Bild abseits der UI und laedt es als Emoji hoch.
+    fn upload_emoji(&self, name: String, path: PathBuf, transfer: Transfer) {
+        let session = self.session.clone();
+        let failures = self.failures.clone();
+        self.runtime.spawn(async move {
+            let checked = {
+                let path = path.clone();
+                tokio::task::spawn_blocking(move || check_image(&path)).await
+            };
+            let outcome = match checked {
+                Ok(Ok(size)) => {
+                    transfer.set_state(TransferState::Running);
+                    session
+                        .upload_emoji(&name, &path, size, &transfer.progress)
+                        .await
+                        .map_err(|e| e.to_string())
+                }
+                Ok(Err(refusal)) => Err(refusal.to_string()),
+                Err(e) => Err(e.to_string()),
+            };
+            match outcome {
+                Ok(()) => transfer.set_state(TransferState::Done),
+                Err(e) => {
+                    transfer.set_state(TransferState::Failed(e.clone()));
+                    let _ = failures.send(EventKind::Error(format!(":{name}: {e}")));
+                }
+            }
+        });
+    }
+
     fn send_image(&self, target: ChatTarget, path: PathBuf, transfer: Transfer) {
         let session = self.session.clone();
         let failures = self.failures.clone();
@@ -325,6 +385,14 @@ impl LiveLink {
                 emoji,
                 on,
             } => self.spawn(move |s| async move { s.react(&archive, seq, &emoji, on).await }),
+            Action::UploadEmoji {
+                name,
+                path,
+                transfer,
+            } => self.upload_emoji(name, path, transfer),
+            Action::DeleteEmoji(name) => {
+                self.spawn(move |s| async move { s.delete_emoji(&name).await });
+            }
             Action::LoadOlder { archive, before } => {
                 let session = self.session.clone();
                 self.runtime
@@ -401,17 +469,6 @@ impl Link for LiveLink {
 
     fn perform(&mut self, action: Action) {
         match action {
-            content @ (Action::SendImage { .. }
-            | Action::React { .. }
-            | Action::LoadOlder { .. }
-            | Action::LoadFiles { .. }
-            | Action::CreateFolder { .. }
-            | Action::RenameFile { .. }
-            | Action::DeleteFile(_)
-            | Action::MoveFile { .. }
-            | Action::Upload { .. }
-            | Action::UploadTree { .. }
-            | Action::Download { .. }) => self.perform_content(content),
             Action::Connect(options) => self.spawn(|s| async move { s.connect(options).await }),
             Action::Disconnect => self.spawn(|s| async move {
                 s.disconnect().await;
@@ -500,6 +557,11 @@ impl Link for LiveLink {
                     .local
                     .push_back(EventKind::Error(format!("Serverschlüssel merken: {e}"))),
             },
+            // Alles Uebrige ist Inhalt; `is_content` haelt die Liste.
+            content => {
+                debug_assert!(content.is_content(), "{content:?}");
+                self.perform_content(content);
+            }
         }
     }
 }

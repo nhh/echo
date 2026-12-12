@@ -23,6 +23,8 @@ pub(crate) struct PendingImage {
     pub(crate) width: u32,
     pub(crate) height: u32,
     pub(crate) peer: String,
+    /// Ein eigenes Emoji mit diesem Namen statt einer Nachricht (echo-284).
+    pub(crate) emoji: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

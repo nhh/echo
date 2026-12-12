@@ -185,6 +185,14 @@ pub struct ReactionDto {
     pub by: Vec<ReactorDto>,
 }
 
+/// Ein eigenes Emoji des Servers (echo-284): `:name:` zeigt das Bild, das
+/// wie ein Chatbild im Serverchat liegt.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EmojiDto {
+    pub name: String,
+    pub image: ChatImageDto,
+}
+
 /// Wer reagiert hat: Fingerabdruck und Name zu der Zeit.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ReactorDto {
@@ -411,6 +419,21 @@ pub enum Message {
         seq: i64,
         emoji: String,
         on: bool,
+    },
+    /// Ein eigenes Emoji hochladen (Admins); die Antwort ist ein
+    /// `TransferTicket`. Ein vorhandener Name bekommt das neue Bild.
+    RequestEmojiUpload {
+        name: String,
+        size: u64,
+        width: u32,
+        height: u32,
+    },
+    DeleteEmoji {
+        name: String,
+    },
+    /// Alle eigenen Emojis: nach dem `Welcome` und nach jeder Aenderung.
+    Emojis {
+        emojis: Vec<EmojiDto>,
     },
     /// Alle Reaktionen einer Nachricht nach einer Aenderung.
     Reactions {

@@ -261,3 +261,54 @@ async fn chat_images_reach_the_others_and_load_on_demand() {
     bob.session.disconnect().await;
     server.server.stop().await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn admins_add_custom_emojis_that_everyone_sees() {
+    let server = TestServer::start(settings());
+    let alice = TestClient::connect(&server, "Alice").await;
+    let bob = TestClient::connect(&server, "Bob").await;
+    let emojis = |session| async move {
+        event(session, |k| match k {
+            EventKind::Emojis(list) => Some(list.clone()),
+            _ => None,
+        })
+        .await
+    };
+    // Gleich nach dem Verbinden: noch keine.
+    assert!(emojis(&bob.session).await.is_empty());
+
+    let gif = alice.dir.path().join("party-parrot.gif");
+    std::fs::write(&gif, fake_gif(4000)).unwrap();
+    let progress = TransferProgress::default();
+    alice
+        .session
+        .upload_emoji("party_parrot", &gif, (64, 64), &progress)
+        .await
+        .unwrap();
+    let seen = emojis(&bob.session).await;
+    assert_eq!(seen[0].name, "party_parrot");
+    assert_eq!(seen[0].code(), ":party_parrot:");
+    assert_eq!((seen[0].image.width, seen[0].image.height), (64, 64));
+
+    // Mitglieder duerfen nicht, und Unsinn geht nicht.
+    let refused = bob
+        .session
+        .upload_emoji("nope", &gif, (64, 64), &progress)
+        .await;
+    assert!(
+        matches!(refused, Err(TransferError::Refused(_))),
+        "{refused:?}"
+    );
+    let too_big = alice
+        .session
+        .upload_emoji("riesig", &gif, (2048, 64), &progress)
+        .await;
+    assert!(
+        matches!(too_big, Err(TransferError::Refused(_))),
+        "{too_big:?}"
+    );
+    assert!(bob.session.delete_emoji("party_parrot").await.is_err());
+
+    alice.session.delete_emoji("party_parrot").await.unwrap();
+    assert!(emojis(&bob.session).await.is_empty());
+}

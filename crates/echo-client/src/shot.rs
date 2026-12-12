@@ -59,10 +59,12 @@ pub enum View {
     Viewer,
     /// Der Emoji-Picker an einer Nachricht.
     React,
+    /// Die eigenen Emojis des Servers.
+    Emojis,
 }
 
 impl View {
-    pub const ALL: [View; 15] = [
+    pub const ALL: [View; 16] = [
         View::Chat,
         View::Disconnected,
         View::Connect,
@@ -78,6 +80,7 @@ impl View {
         View::Files,
         View::Viewer,
         View::React,
+        View::Emojis,
     ];
 
     #[must_use]
@@ -98,6 +101,7 @@ impl View {
             View::Files => "dateien",
             View::Viewer => "galerie",
             View::React => "reagieren",
+            View::Emojis => "emojis",
         }
     }
 
@@ -120,6 +124,7 @@ impl View {
                 | View::Files
                 | View::Viewer
                 | View::React
+                | View::Emojis
         )
     }
 
@@ -137,6 +142,7 @@ impl View {
             View::Files => Scene::Files,
             View::Viewer => Scene::Viewer,
             View::React => Scene::React,
+            View::Emojis => Scene::Emojis,
             View::NarrowChat => Scene::NarrowChat,
         }
     }

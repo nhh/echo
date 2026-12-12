@@ -20,7 +20,7 @@ use tokio_util::sync::CancellationToken;
 use crate::client::{Client, ClientLink, Frame, MAX_VIDEO_QUEUED};
 use crate::media::{self, SoundStreams};
 use crate::state::{Admission, ChannelEdit, ChannelRequest, ServerState, StateChange};
-use crate::state::{ImageRequest, UploadRequest};
+use crate::state::{EmojiRequest, ImageRequest, UploadRequest};
 use crate::streams::SharedFrame;
 use crate::transfer;
 
@@ -462,6 +462,8 @@ fn answer(state: &Arc<ServerState>, client: &Client, message: Message) -> Answer
         | Message::RequestUpload { .. }
         | Message::RequestDownload { .. }
         | Message::RequestChatImage { .. }
+        | Message::RequestEmojiUpload { .. }
+        | Message::DeleteEmoji { .. }
         | Message::RequestImageDownload { .. }) => file_request(state, client, request),
         request @ (Message::ListBoards { .. }
         | Message::CreateBoard { .. }
@@ -675,6 +677,23 @@ fn file_request(state: &Arc<ServerState>, client: &Client, message: Message) -> 
                 },
             )
             .map(Some),
+        Message::RequestEmojiUpload {
+            name,
+            size,
+            width,
+            height,
+        } => state
+            .begin_emoji_upload(
+                client,
+                &EmojiRequest {
+                    name,
+                    size,
+                    width,
+                    height,
+                },
+            )
+            .map(Some),
+        Message::DeleteEmoji { name } => done(state.delete_emoji(client, &name)),
         Message::RequestImageDownload { archive, image_id } => state
             .begin_image_download(client, &archive, &image_id)
             .map(Some),

@@ -115,6 +115,31 @@ pub struct ChatLine {
     pub reactions: Vec<Reaction>,
 }
 
+/// Ein eigenes Emoji des Servers (echo-284): `:name:` zeigt `image`, das wie
+/// ein Chatbild im Serverchat liegt.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CustomEmoji {
+    pub name: String,
+    pub image: ChatImage,
+}
+
+impl CustomEmoji {
+    /// Wie das Emoji in Reaktionen steht.
+    #[must_use]
+    pub fn code(&self) -> String {
+        format!(":{}:", self.name)
+    }
+}
+
+/// Der Name in `:name:`, wenn `emoji` ein eigenes ist.
+#[must_use]
+pub fn custom_name(emoji: &str) -> Option<&str> {
+    emoji
+        .strip_prefix(':')
+        .and_then(|e| e.strip_suffix(':'))
+        .filter(|n| !n.is_empty())
+}
+
 /// Ein Emoji unter einer Nachricht: wer es gesetzt hat und ob man selbst
 /// dabei ist (dann nimmt ein Klick es zurueck).
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -213,6 +213,23 @@ pub fn history() -> Vec<ChatLine> {
 /// Kennung des Bildes im Verlauf von `--shot`.
 const DEMO_IMAGE: &str = "d3e0";
 
+/// Eigene Emojis der Vorschau; das Bild ist das des Verlaufs.
+#[must_use]
+pub fn emojis() -> Vec<echo_core::CustomEmoji> {
+    ["abendrot", "raid_ready"]
+        .into_iter()
+        .map(|name| echo_core::CustomEmoji {
+            name: name.into(),
+            image: ChatImage {
+                id: DEMO_IMAGE.into(),
+                width: 640,
+                height: 360,
+                size: 1,
+            },
+        })
+        .collect()
+}
+
 /// Ein Lader, der das Bild des Verlaufs schon im Cache hat: ein Verlauf
 /// von Abendrot zu Nacht, ohne Netz.
 #[must_use]
@@ -283,6 +300,11 @@ pub fn unread() -> Vec<ChatLine> {
                     emoji: "👍".into(),
                     by: vec!["Thrall".into(), "Jaina".into(), "Arthas".into()],
                     mine: true,
+                },
+                Reaction {
+                    emoji: ":abendrot:".into(),
+                    by: vec!["Jaina".into()],
+                    mine: false,
                 },
                 Reaction {
                     emoji: "⚔️".into(),

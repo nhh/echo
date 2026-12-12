@@ -10,6 +10,7 @@ mod dialogs;
 mod dock_dialog;
 mod docking;
 mod edge;
+mod emoji_dialog;
 mod emoji_picker;
 mod files;
 mod people_dialog;
@@ -90,6 +91,8 @@ pub enum Scene {
     Viewer,
     /// Der Emoji-Picker an der letzten Textnachricht.
     React,
+    /// Der Dialog der eigenen Emojis.
+    Emojis,
 }
 
 /// Was unter dem Kanalkopf steht.
@@ -236,6 +239,7 @@ impl ClientView {
                 let images = self.client.ready_images();
                 self.open_viewer(images, 1, window, cx);
             }
+            Scene::Emojis => emoji_dialog::open(&cx.entity(), window, cx),
             Scene::React => {
                 self.narrow_tab = sidebar::NarrowTab::Chat;
                 let last = self

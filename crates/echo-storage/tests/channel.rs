@@ -241,6 +241,36 @@ fn continues_the_chat_of_a_csharp_archive() {
 }
 
 #[test]
+fn emojis_are_listed_by_name_replaced_and_deleted() {
+    let (_dir, archive) = archive();
+    let emoji = |name: &str, image: &str| echo_storage::ArchivedEmoji {
+        name: name.into(),
+        image: image.into(),
+        created_by: ALICE.into(),
+        created_at: T0,
+    };
+    archive.save_emoji(&emoji("pog", "img1")).unwrap();
+    archive.save_emoji(&emoji("kekw", "img2")).unwrap();
+    archive.save_emoji(&emoji("pog", "img3")).unwrap();
+    let names: Vec<_> = archive
+        .emojis()
+        .unwrap()
+        .into_iter()
+        .map(|e| (e.name, e.image))
+        .collect();
+    assert_eq!(
+        names,
+        [
+            ("kekw".into(), "img2".into()),
+            ("pog".into(), "img3".into())
+        ]
+    );
+    archive.delete_emoji("kekw").unwrap();
+    assert_eq!(archive.emojis().unwrap().len(), 1);
+    assert!(archive.save_emoji(&emoji("x", "../boese")).is_err());
+}
+
+#[test]
 fn reactions_come_and_go_per_person_and_emoji() {
     let (_dir, archive) = archive();
     let seq = archive.append(T0, ALICE, "Alice", "gg", None).unwrap().seq;

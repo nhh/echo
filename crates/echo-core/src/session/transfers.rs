@@ -152,6 +152,41 @@ impl Session {
         .await
     }
 
+    /// Legt ein eigenes Emoji an oder ersetzt sein Bild (echo-284); die neue
+    /// Liste kommt als `Emojis`.
+    pub async fn upload_emoji(
+        &self,
+        name: &str,
+        path: &Path,
+        size: (u32, u32),
+        progress: &TransferProgress,
+    ) -> Result<(), TransferError> {
+        let bytes = file_size(path).await.ok_or(TransferError::MissingImage)?;
+        if sniff(path).await.is_none() {
+            return Err(TransferError::NotAnImage);
+        }
+        let ticket = self
+            .ticket(Message::RequestEmojiUpload {
+                name: name.to_owned(),
+                size: bytes,
+                width: size.0,
+                height: size.1,
+            })
+            .await?;
+        if let Some(cache) = &self.shared.config.image_cache {
+            // Ohne Kopie holt der Lader es spaeter vom Server.
+            let _ = cache.adopt(&ticket.name, path);
+        }
+        data_connection::upload(
+            &self.data_target()?,
+            &ticket.token,
+            path,
+            progress,
+            &self.shared.upload_limit,
+        )
+        .await
+    }
+
     /// Holt ein Chatbild aus seinem Archiv nach `target`.
     pub async fn download_image(
         &self,

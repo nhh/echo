@@ -345,6 +345,14 @@ impl Session {
         }
     }
 
+    /// Loescht ein eigenes Emoji (echo-284).
+    pub async fn delete_emoji(&self, name: &str) -> Result<(), String> {
+        let request = Message::DeleteEmoji {
+            name: name.to_owned(),
+        };
+        self.run(request, "Emoji löschen").await
+    }
+
     /// Reaktion setzen oder zuruecknehmen (echo-283); der neue Stand kommt
     /// als `Reactions`-Ereignis.
     pub async fn react(

@@ -6,15 +6,18 @@ use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::{
     AppContext as _, Context, Div, Entity, EventEmitter, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, Stateful, StatefulInteractiveElement as _, Styled as _,
-    Subscription, Window, div, prelude::FluentBuilder as _, px,
+    ObjectFit, ParentElement as _, Render, Stateful, StatefulInteractiveElement as _, Styled as _,
+    StyledImage as _, Subscription, Window, div, img, prelude::FluentBuilder as _, px,
 };
+
+use std::path::PathBuf;
 
 use crate::emoji::{QUICK, search};
 
 const PICKER_W: f32 = 296.0;
 const LIST_H: f32 = 220.0;
 const CELL: f32 = 32.0;
+const CUSTOM_IMAGE: f32 = 24.0;
 
 /// Ein Emoji wurde gewaehlt.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -23,6 +26,8 @@ pub(crate) struct Picked(pub(crate) String);
 pub(crate) struct EmojiPicker {
     search: Entity<InputState>,
     query: String,
+    /// Die eigenen des Servers als `:name:`, mit Bild, sobald geladen.
+    custom: Vec<(String, Option<PathBuf>)>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -40,8 +45,28 @@ impl EmojiPicker {
         Self {
             search,
             query: String::new(),
+            custom: Vec::new(),
             _subscriptions: vec![typed],
         }
+    }
+
+    pub(crate) fn set_custom(
+        &mut self,
+        custom: Vec<(String, Option<PathBuf>)>,
+        cx: &mut Context<Self>,
+    ) {
+        self.custom = custom;
+        cx.notify();
+    }
+
+    /// Die eigenen, deren Name zur Suche passt.
+    fn custom_found(&self) -> Vec<(String, Option<PathBuf>)> {
+        let query = self.query.trim().to_lowercase();
+        self.custom
+            .iter()
+            .filter(|(code, _)| query.is_empty() || code.contains(&query))
+            .cloned()
+            .collect()
     }
 
     /// Leert die Suche, bevor der Picker wieder aufgeht.
@@ -74,6 +99,40 @@ impl EmojiPicker {
 impl Render for EmojiPicker {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let found = search(&self.query);
+        let mut own = h_flex().flex_wrap().gap_0p5();
+        let custom = self.custom_found();
+        for (i, (code, path)) in custom.iter().enumerate() {
+            let pick = code.clone();
+            let face = match path {
+                Some(path) => img(path.clone())
+                    .size(px(CUSTOM_IMAGE))
+                    .object_fit(ObjectFit::Contain)
+                    .into_any_element(),
+                None => div().text_xs().child("…").into_any_element(),
+            };
+            own = own.child(
+                div()
+                    .id(("custom", i))
+                    .size(px(CELL))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded_md()
+                    .cursor_pointer()
+                    .hover(|s| s.bg(cx.theme().accent))
+                    .tooltip({
+                        let code = code.clone();
+                        move |window, cx| {
+                            gpui_kit::component::tooltip::Tooltip::new(code.clone())
+                                .build(window, cx)
+                        }
+                    })
+                    .child(face)
+                    .on_click(cx.listener(move |_, _, _, cx| cx.emit(Picked(pick.clone())))),
+            );
+        }
+        let muted = cx.theme().muted_foreground;
+        let has_custom = !custom.is_empty();
         let mut quick = h_flex().gap_1();
         for (i, emoji) in QUICK.into_iter().enumerate() {
             quick = quick.child(Self::cell(("quick", i), emoji, cx));
@@ -94,8 +153,13 @@ impl Render for EmojiPicker {
                     .id("emoji-list")
                     .h(px(LIST_H))
                     .overflow_y_scroll()
+                    .when(has_custom, |d| {
+                        d.child(div().text_xs().text_color(muted).child("Server"))
+                            .child(own)
+                            .child(div().mt_1().text_xs().text_color(muted).child("Standard"))
+                    })
                     .child(list)
-                    .when(empty, |d| {
+                    .when(empty && !has_custom, |d| {
                         d.child(
                             div()
                                 .text_sm()

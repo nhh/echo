@@ -184,6 +184,7 @@ fn header(
         .dropdown_menu(move |menu, _, _| {
             let (connect, settings, disconnect) = (view.clone(), view.clone(), view.clone());
             let (dock, channel, approve) = (view.clone(), view.clone(), view.clone());
+            let emojis = view.clone();
             menu.item(
                 PopupMenuItem::new("Verbinden …").on_click(move |_, window, cx| {
                     connect.update(cx, |v, cx| v.open_connect(window, cx));
@@ -218,6 +219,12 @@ fn header(
                     approve.update(cx, |v, _| v.client.open_approvals());
                     super::people_dialog::open_approvals(approve.clone(), window, cx);
                 }))
+                // Wer zulassen darf, ist Admin und pflegt auch die Emojis.
+                .item(
+                    PopupMenuItem::new("Eigene Emojis …").on_click(move |_, window, cx| {
+                        super::emoji_dialog::open(&emojis, window, cx);
+                    }),
+                )
             })
             .separator()
             .item(PopupMenuItem::new("Trennen").disabled(!connected).on_click(

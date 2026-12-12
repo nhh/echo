@@ -52,6 +52,9 @@ pub enum EventKind {
     Chat(ChatLine),
     /// Aeltere Nachrichten, nachgeladen beim Hochscrollen (echo-182); leer
     /// heisst: es gibt nichts Aelteres.
+    /// Die eigenen Emojis des Servers (echo-284), nach dem Verbinden und
+    /// nach jeder Aenderung.
+    Emojis(Vec<crate::CustomEmoji>),
     /// Neue Reaktionen auf eine Nachricht (echo-283).
     Reactions {
         archive: ChatArchive,

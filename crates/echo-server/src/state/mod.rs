@@ -11,7 +11,7 @@ mod boards;
 mod files;
 mod streams;
 
-pub(crate) use files::{ImageRequest, UploadRequest};
+pub(crate) use files::{EmojiRequest, ImageRequest, UploadRequest};
 
 use std::collections::HashSet;
 use std::path::PathBuf;
@@ -20,7 +20,8 @@ use std::sync::Arc;
 use arc_swap::{ArcSwap, Guard};
 use echo_protocol::{
     ApprovalDto, ApprovalState, ArchiveRef, ChatImageDto, ChatMessageDto, ChatScope, DmSummary,
-    Envelope, LeaveReason, Message, PasswordProof, ReactionDto, ReactorDto, Rights, Role, encode,
+    EmojiDto, Envelope, LeaveReason, Message, PasswordProof, ReactionDto, ReactorDto, Rights, Role,
+    encode,
 };
 use echo_storage::{ArchivedMessage, ArchivedReaction, ChannelArchive, StorageError};
 use parking_lot::Mutex;
@@ -292,6 +293,7 @@ impl ServerState {
     /// welche privaten Gespraeche es gibt, damit der Client nachholen kann.
     pub(crate) fn greet(&self, client: &Client) {
         let inner = self.inner.lock();
+        client.send(emojis_message(&inner));
         let pending = inner.db.pending_approvals();
         if Rights::may_approve(client.role()) && pending > 0 {
             client.send(Message::ApprovalsChanged { pending });
@@ -1257,6 +1259,29 @@ fn to_dto(store: &ChannelArchive, message: &ArchivedMessage) -> ChatMessageDto {
         image,
         reactions: reactions(store, message.seq),
     }
+}
+
+/// Alle eigenen Emojis mit ihren Bildern; ein Lesefehler zeigt keine.
+fn emojis_message(inner: &Inner) -> Message {
+    let server = inner.archives.server();
+    let emojis = server
+        .emojis()
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|e| {
+            let image = server.image(&e.image).ok().flatten()?;
+            Some(EmojiDto {
+                name: e.name,
+                image: ChatImageDto {
+                    id: image.id,
+                    width: u32::try_from(image.width).unwrap_or(0),
+                    height: u32::try_from(image.height).unwrap_or(0),
+                    size: image.size,
+                },
+            })
+        })
+        .collect();
+    Message::Emojis { emojis }
 }
 
 /// Je Emoji, wer reagiert hat; ein Lesefehler zeigt keine.

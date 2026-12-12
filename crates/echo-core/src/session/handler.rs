@@ -7,7 +7,9 @@ use echo_protocol::{ChatMessageDto, Envelope, LeaveReason, Message, ReactionDto}
 use echo_storage::{ArchivedImage, ArchivedMessage, ArchivedReaction};
 
 use super::Session;
-use crate::chat::{ChatArchive, ChatImage, ChatLine, ChatScope, Reaction, group_reactions};
+use crate::chat::{
+    ChatArchive, ChatImage, ChatLine, ChatScope, CustomEmoji, Reaction, group_reactions,
+};
 use crate::events::EventKind;
 use crate::mirror::Entry;
 
@@ -88,6 +90,7 @@ impl Session {
                 seq,
                 reactions,
             } => self.reacted(&archive, seq, &reactions),
+            Message::Emojis { emojis } => self.emojis(emojis),
             Message::DmConversations { conversations } => self.conversations(conversations),
             Message::Poked {
                 from_id,
@@ -447,6 +450,22 @@ impl Session {
             seq: message.seq,
             reactions: self.reactions(&entry.reactions),
         }
+    }
+
+    fn emojis(&self, emojis: Vec<echo_protocol::EmojiDto>) {
+        let emojis = emojis
+            .into_iter()
+            .map(|e| CustomEmoji {
+                name: e.name,
+                image: ChatImage {
+                    id: e.image.id,
+                    width: e.image.width,
+                    height: e.image.height,
+                    size: e.image.size,
+                },
+            })
+            .collect();
+        self.publish(EventKind::Emojis(emojis));
     }
 
     /// Der neue Stand der Reaktionen: in den Spiegel und an die UI.
