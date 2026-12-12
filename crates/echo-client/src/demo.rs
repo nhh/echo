@@ -36,6 +36,8 @@ fn channel(id: u64, parent: u64, order: u64, name: &str) -> ChannelInfo {
         is_default: id == 2,
         max_clients: -1,
         needed_talk_power: 0,
+        permanent: true,
+        created_by: 0,
     }
 }
 

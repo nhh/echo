@@ -468,7 +468,8 @@ fn answer(state: &Arc<ServerState>, client: &Client, message: Message) -> Answer
         request @ (Message::JoinChannel { .. }
         | Message::CreateChannel { .. }
         | Message::EditChannel { .. }
-        | Message::DeleteChannel { .. }) => channel_request(state, client, request),
+        | Message::DeleteChannel { .. }
+        | Message::MoveChannel { .. }) => channel_request(state, client, request),
         request @ (Message::Kick { .. }
         | Message::Ban { .. }
         | Message::MoveClient { .. }
@@ -515,6 +516,7 @@ fn channel_request(state: &ServerState, client: &Client, message: Message) -> An
             change_password,
             password,
             needed_talk_power,
+            max_clients,
         } => {
             let edit = ChannelEdit {
                 channel_id,
@@ -523,10 +525,16 @@ fn channel_request(state: &ServerState, client: &Client, message: Message) -> An
                 change_password,
                 password,
                 needed_talk_power,
+                max_clients,
             };
             done(state.edit_channel(client, edit))
         }
         Message::DeleteChannel { channel_id } => done(state.delete_channel(client, channel_id)),
+        Message::MoveChannel {
+            channel_id,
+            parent,
+            after,
+        } => done(state.move_channel(client, channel_id, parent, after)),
         _ => Err(UNKNOWN.into()),
     }
 }

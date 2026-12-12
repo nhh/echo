@@ -20,6 +20,7 @@ use gpui_kit::{
 };
 
 use super::ClientView;
+use crate::channels::{ChannelRights, top_level_rights};
 use crate::client::{Me, Presence, ServerInfo};
 use crate::dock::Edge;
 
@@ -54,7 +55,12 @@ pub(super) fn render(
         .when(narrow_tabs.is_none(), |col| {
             col.border_r_1().border_color(cx.theme().sidebar_border)
         })
-        .child(header(&info, panel_state(view), cx))
+        .child(header(
+            &info,
+            panel_state(view),
+            top_level_rights(snapshot),
+            cx,
+        ))
         .children(narrow_tabs)
         .child(div().flex_1().min_h_0().child(middle))
         .child(self_bar(&me, view.client.sharing(), cx))
@@ -149,7 +155,12 @@ fn panel_buttons(panel: PanelState, cx: &mut Context<ClientView>) -> impl IntoEl
         )
 }
 
-fn header(info: &ServerInfo, panel: PanelState, cx: &mut Context<ClientView>) -> impl IntoElement {
+fn header(
+    info: &ServerInfo,
+    panel: PanelState,
+    rights: ChannelRights,
+    cx: &mut Context<ClientView>,
+) -> impl IntoElement {
     let connected = info.state != ConnectionState::Disconnected;
     let name = if info.name.is_empty() {
         "echo".to_owned()
@@ -184,10 +195,9 @@ fn header(info: &ServerInfo, panel: PanelState, cx: &mut Context<ClientView>) ->
             )
             .item(
                 PopupMenuItem::new("Kanal anlegen …")
-                    .disabled(!connected)
+                    .disabled(!connected || !rights.create)
                     .on_click(move |_, window, cx| {
-                        let may = channel.read(cx).client.may_create_permanent();
-                        super::channel_dialog::open_create(channel.clone(), 0, may, window, cx);
+                        super::channel_dialog::open_create(channel.clone(), 0, rights, window, cx);
                     }),
             )
             .separator()

@@ -48,6 +48,7 @@ impl Channel {
             permanent: self.permanent,
             max_clients: self.max_clients,
             needed_talk_power: self.needed_talk_power,
+            created_by: if self.permanent { 0 } else { self.created_by },
         }
     }
 
@@ -254,6 +255,64 @@ impl ChannelRegistry {
         id
     }
 
+    /// Ob `id` unter `ancestor` liegt (oder er selbst ist).
+    #[must_use]
+    pub(crate) fn is_within(&self, id: u64, ancestor: u64) -> bool {
+        let mut at = id;
+        // Die Kette endet an der Wurzel; mehr Schritte als Kanaele hiesse
+        // eine kaputte Kette, dann lieber "ja" und ablehnen.
+        for _ in 0..=self.channels.len() {
+            if at == ancestor {
+                return true;
+            }
+            match self.channels.get(&at) {
+                Some(c) if c.parent != 0 => at = c.parent,
+                _ => return false,
+            }
+        }
+        true
+    }
+
+    /// Haengt `id` unter `parent` hinter `after` (0 = an den Anfang) und
+    /// schliesst die Luecke am alten Platz. Gibt die Kanaele zurueck, deren
+    /// `parent` oder `order` sich geaendert hat. Pruefen muss der Aufrufer:
+    /// es gibt `id`, `parent` liegt nicht darunter, `after` ist ein
+    /// Geschwister unter `parent`.
+    pub(crate) fn move_to(&mut self, id: u64, parent: u64, after: u64) -> Vec<u64> {
+        let Some(old) = self.channels.get(&id).cloned() else {
+            return Vec::new();
+        };
+        if old.parent == parent && old.order == after {
+            return Vec::new();
+        }
+        let mut changed = vec![id];
+        for next in self.successors(id) {
+            if let Some(c) = self.channels.get_mut(&next) {
+                c.order = old.order;
+                changed.push(next);
+            }
+        }
+        let displaced: Vec<u64> = self
+            .channels
+            .values()
+            .filter(|c| c.id != id && c.parent == parent && c.order == after)
+            .map(|c| c.id)
+            .collect();
+        for next in displaced {
+            if let Some(c) = self.channels.get_mut(&next) {
+                c.order = id;
+                if !changed.contains(&next) {
+                    changed.push(next);
+                }
+            }
+        }
+        if let Some(c) = self.channels.get_mut(&id) {
+            c.parent = parent;
+            c.order = after;
+        }
+        changed
+    }
+
     /// Die ID des letzten Geschwisterkanals (Ende der Kette), 0 wenn keiner.
     fn last_sibling(&self, parent: u64) -> u64 {
         let siblings: Vec<_> = self
@@ -282,6 +341,46 @@ mod tests {
             topic: None,
             created_by: 7,
         }
+    }
+
+    /// Die Geschwister unter `parent` in der Reihenfolge der Kette.
+    fn chain(registry: &ChannelRegistry, parent: u64) -> Vec<String> {
+        let mut out = Vec::new();
+        let mut previous = 0;
+        while let Some(c) = registry
+            .all()
+            .find(|c| c.parent == parent && c.order == previous)
+        {
+            out.push(c.name.clone());
+            previous = c.id;
+        }
+        out
+    }
+
+    #[test]
+    fn channels_move_within_and_between_parents() {
+        let (mut registry, _) = ChannelRegistry::load(Vec::new());
+        let a = registry.add(new("A", 0)).id;
+        let b = registry.add(new("B", 0)).id;
+        let c = registry.add(new("C", 0)).id;
+        let kid = registry.add(new("Kind", a)).id;
+        assert_eq!(chain(&registry, 0), ["Lobby", "A", "B", "C"]);
+
+        let changed = registry.move_to(c, 0, 1);
+        assert_eq!(chain(&registry, 0), ["Lobby", "C", "A", "B"]);
+        assert!(changed.contains(&c) && changed.contains(&a));
+
+        registry.move_to(b, a, 0);
+        assert_eq!(chain(&registry, 0), ["Lobby", "C", "A"]);
+        assert_eq!(chain(&registry, a), ["B", "Kind"]);
+
+        registry.move_to(c, a, kid);
+        assert_eq!(chain(&registry, a), ["B", "Kind", "C"]);
+        assert!(registry.move_to(c, a, kid).is_empty(), "schon dort");
+
+        assert!(registry.is_within(kid, a));
+        assert!(registry.is_within(a, a));
+        assert!(!registry.is_within(a, kid));
     }
 
     #[test]

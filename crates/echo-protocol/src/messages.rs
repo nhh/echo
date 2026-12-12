@@ -68,6 +68,9 @@ pub struct ChannelDto {
     pub permanent: bool,
     pub max_clients: i32,
     pub needed_talk_power: i32,
+    /// Wer einen temporaeren Kanal angelegt hat (Client-ID); er darf ihn
+    /// aendern und loeschen. 0 bei dauerhaften Kanaelen.
+    pub created_by: u16,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -290,9 +293,18 @@ pub enum Message {
         change_password: bool,
         password: Option<String>,
         needed_talk_power: i32,
+        /// -1 = unbegrenzt.
+        max_clients: i32,
     },
     DeleteChannel {
         channel_id: u64,
+    },
+    /// Haengt einen Kanal um: unter `parent` (0 = oberste Ebene), direkt
+    /// hinter `after` (0 = an den Anfang). Unterkanaele ziehen mit.
+    MoveChannel {
+        channel_id: u64,
+        parent: u64,
+        after: u64,
     },
     MoveClient {
         client_id: u16,

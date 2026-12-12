@@ -9,7 +9,9 @@ use std::collections::VecDeque;
 use std::sync::Arc;
 use std::time::Duration;
 
-use echo_core::{ChatLine, ConnectOptions, ConnectionState, EventKind, ServerSnapshot, Session};
+use echo_core::{
+    ChannelDraft, ChatLine, ConnectOptions, ConnectionState, EventKind, ServerSnapshot, Session,
+};
 
 /// Wohin eine Chatnachricht geht.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -40,12 +42,8 @@ pub enum Action {
         away: bool,
         message: String,
     },
-    /// Legt einen Kanal unter `parent` an (0 = oberste Ebene).
-    CreateChannel {
-        name: String,
-        parent: u64,
-        permanent: bool,
-    },
+    /// Legt einen Kanal an.
+    CreateChannel(ChannelDraft),
     /// Aendert Name, Thema und Passwort; `password` `None` laesst es,
     /// `Some("")` entfernt es (echo-30).
     EditChannel {
@@ -54,9 +52,16 @@ pub enum Action {
         topic: Option<String>,
         password: Option<String>,
         needed_talk_power: i32,
+        max_clients: i32,
     },
     DeleteChannel {
         channel: u64,
+    },
+    /// Unter `parent` hinter `after` (0 = an den Anfang).
+    MoveChannel {
+        channel: u64,
+        parent: u64,
+        after: u64,
     },
     /// Nimmt nach `HostKeyChanged` den gezeigten Schluessel an und
     /// verbindet neu (echo-2).
@@ -161,21 +166,32 @@ impl Link for LiveLink {
             Action::SetAway { away, message } => {
                 self.spawn(|s| async move { s.set_away(away, &message).await });
             }
-            Action::CreateChannel {
-                name,
-                parent,
-                permanent,
-            } => self.spawn(|s| async move { s.create_channel(&name, parent, permanent).await }),
+            Action::CreateChannel(draft) => {
+                self.spawn(|s| async move { s.create_channel(draft).await });
+            }
             Action::EditChannel {
                 channel,
                 name,
                 topic,
                 password,
                 needed_talk_power,
+                max_clients,
             } => self.spawn(|s| async move {
-                s.edit_channel(channel, &name, topic, password, needed_talk_power)
-                    .await
+                s.edit_channel(
+                    channel,
+                    &name,
+                    topic,
+                    password,
+                    needed_talk_power,
+                    max_clients,
+                )
+                .await
             }),
+            Action::MoveChannel {
+                channel,
+                parent,
+                after,
+            } => self.spawn(|s| async move { s.move_channel(channel, parent, after).await }),
             Action::DeleteChannel { channel } => {
                 self.spawn(|s| async move { s.delete_channel(channel).await });
             }

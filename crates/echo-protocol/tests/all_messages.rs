@@ -22,6 +22,7 @@ fn channel() -> ChannelDto {
         is_default: false,
         permanent: true,
         max_clients: 10,
+        created_by: 0,
         needed_talk_power: 0,
     }
 }
@@ -167,8 +168,14 @@ fn every_message() -> Vec<Message> {
             change_password: true,
             password: Some(String::new()),
             needed_talk_power: 3,
+            max_clients: 25,
         },
         Message::DeleteChannel { channel_id: 2 },
+        Message::MoveChannel {
+            channel_id: 2,
+            parent: 1,
+            after: 3,
+        },
         Message::MoveClient {
             client_id: 8,
             channel_id: 3,
@@ -387,8 +394,9 @@ fn every_message() -> Vec<Message> {
 #[test]
 fn every_message_survives_the_wire() {
     let messages = every_message();
-    // 73 Nachrichten im C#-Vorgaenger, ohne DatagramOffer (echo-231).
-    assert_eq!(messages.len(), 72);
+    // 73 Nachrichten im C#-Vorgaenger, ohne DatagramOffer (echo-231), mit
+    // MoveChannel (echo-275).
+    assert_eq!(messages.len(), 73);
     for (index, message) in messages.into_iter().enumerate() {
         let envelope = Envelope {
             request_id: u32::try_from(index).unwrap() + 1,

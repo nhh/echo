@@ -730,19 +730,32 @@ fn docking_is_saved() {
     assert_eq!(saved.dock_edge, crate::dock::Edge::Left);
 }
 
+fn draft(name: &str, permanent: bool) -> ChannelDraft {
+    ChannelDraft {
+        name: name.into(),
+        parent: 7,
+        permanent,
+        password: Some(String::new()),
+        max_clients: -5,
+        topic: Some("  Thema ".into()),
+    }
+}
+
 #[test]
-fn channels_are_created_edited_and_deleted() {
+fn channels_are_created_edited_moved_and_deleted() {
     let mut h = Harness::new(true, Store::memory());
-    assert!(h.client.may_create_permanent(), "Thrall ist Besitzer");
-    h.client.create_channel(7, "  Raidplanung ", false);
-    h.client.create_channel(7, "   ", true);
+    h.client.create_channel(draft("  Raidplanung ", false));
+    h.client.create_channel(draft("   ", true));
     assert_eq!(
         h.actions(),
-        [Action::CreateChannel {
+        [Action::CreateChannel(ChannelDraft {
             name: "Raidplanung".into(),
             parent: 7,
             permanent: false,
-        }]
+            password: None,
+            max_clients: -1,
+            topic: Some("Thema".into()),
+        })]
     );
     assert!(
         h.client
@@ -752,19 +765,19 @@ fn channels_are_created_edited_and_deleted() {
         "leerer Name wird abgewiesen"
     );
 
-    let channel = demo::snapshot().channels[1].clone();
-    h.client.edit_channel(ChannelEdit {
-        channel: channel.id,
-        name: "Neu".into(),
+    let snapshot = demo::snapshot();
+    let channel = snapshot.channels[1].clone();
+    let edit = |channel: u64, name: &str| ChannelEdit {
+        channel,
+        name: name.into(),
         topic: "  ".into(),
         password: Some(String::new()),
-    });
-    h.client.edit_channel(ChannelEdit {
-        channel: 999_999,
-        name: "Weg".into(),
-        topic: String::new(),
-        password: None,
-    });
+        needed_talk_power: -3,
+        max_clients: 25,
+    };
+    h.client.edit_channel(edit(channel.id, "Neu"));
+    h.client.edit_channel(edit(channel.id, " "));
+    h.client.edit_channel(edit(999_999, "Weg"));
     h.client.delete_channel(channel.id);
     h.client.delete_channel(999_999);
     assert_eq!(
@@ -775,17 +788,35 @@ fn channels_are_created_edited_and_deleted() {
                 name: "Neu".into(),
                 topic: None,
                 password: Some(String::new()),
-                needed_talk_power: channel.needed_talk_power,
+                needed_talk_power: 0,
+                max_clients: 25,
             },
             Action::DeleteChannel {
                 channel: channel.id
             },
         ]
     );
-}
 
-#[test]
-fn a_member_may_not_create_permanent_channels() {
-    let h = Harness::new(false, Store::memory());
-    assert!(!h.client.may_create_permanent(), "nicht verbunden");
+    // Erster Kanal oben: nach oben geht nicht, nach unten schon.
+    let first = echo_core::children_of(&snapshot.channels, 0)[0].id;
+    let second = echo_core::children_of(&snapshot.channels, 0)[1].id;
+    h.client.step_channel(first, true);
+    h.client.step_channel(first, false);
+    h.client
+        .drop_channel(first, first, crate::channels::Zone::Into);
+    h.client.lift_channel(first);
+    assert_eq!(
+        h.actions()[3..],
+        [Action::MoveChannel {
+            channel: first,
+            parent: 0,
+            after: second,
+        }]
+    );
+    let child = snapshot.channels.iter().find(|c| c.parent != 0).unwrap();
+    h.client.lift_channel(child.id);
+    assert!(matches!(
+        h.actions().last(),
+        Some(Action::MoveChannel { channel, parent: 0, .. }) if *channel == child.id
+    ));
 }

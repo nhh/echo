@@ -9,12 +9,14 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use echo_core::{
-    ChatLine, ChatScope, ConnectOptions, ConnectionState, EventKind, ServerSnapshot, SystemKind,
+    ChannelDraft, ChatLine, ChatScope, ConnectOptions, ConnectionState, EventKind, ServerSnapshot,
+    SystemKind, children_of,
 };
-use echo_protocol::{Rights, StreamKind};
+use echo_protocol::StreamKind;
 use echo_storage::{ClientDatabase, Favorite};
 use time::UtcOffset;
 
+use crate::channels::{Zone, placement, step};
 use crate::chat::{ChatModel, ConversationKind};
 use crate::dock::{BarInfo, Edge, MuteLevel, Person};
 use crate::link::{Action, ChatTarget, Link};
@@ -707,53 +709,81 @@ impl Client {
         }
     }
 
-    /// Ob der eigene Nutzer dauerhafte Kanaele anlegen darf; temporaere
-    /// darf jedes Mitglied. Der Server prueft es ohnehin, der Dialog zeigt
-    /// den Schalter nur, wo er etwas bewirken kann.
-    #[must_use]
-    pub fn may_create_permanent(&self) -> bool {
-        self.link
-            .snapshot()
-            .own_role
-            .is_some_and(|role| Rights::may_create_channel(role, true))
-    }
-
-    /// Legt einen Kanal unter `parent` an (0 = oberste Ebene).
-    pub fn create_channel(&mut self, parent: u64, name: &str, permanent: bool) {
-        let Some(name) = channel_name(name) else {
+    /// Legt einen Kanal an. Leerraum aussen faellt weg, ein leeres
+    /// Thema oder Passwort heisst keins.
+    pub fn create_channel(&mut self, draft: ChannelDraft) {
+        let Some(name) = channel_name(&draft.name) else {
             self.error("Kanal anlegen", MISSING_NAME);
             return;
         };
-        self.link.perform(Action::CreateChannel {
+        self.link.perform(Action::CreateChannel(ChannelDraft {
             name,
-            parent,
-            permanent,
-        });
+            topic: draft.topic.as_deref().and_then(optional_text),
+            password: draft.password.filter(|p| !p.is_empty()),
+            max_clients: draft.max_clients.max(UNLIMITED),
+            ..draft
+        }));
     }
 
-    /// Aendert einen Kanal; die noetige Sprechberechtigung bleibt, wie sie ist.
+    /// Aendert einen Kanal.
     pub fn edit_channel(&mut self, edit: ChannelEdit) {
-        let snapshot = self.link.snapshot();
-        let Some(channel) = snapshot.channel(edit.channel) else {
+        if self.link.snapshot().channel(edit.channel).is_none() {
             return;
-        };
+        }
         let Some(name) = channel_name(&edit.name) else {
             self.error("Kanal bearbeiten", MISSING_NAME);
             return;
         };
-        let topic = edit.topic.trim();
         self.link.perform(Action::EditChannel {
             channel: edit.channel,
             name,
-            topic: (!topic.is_empty()).then(|| topic.to_owned()),
+            topic: optional_text(&edit.topic),
             password: edit.password,
-            needed_talk_power: channel.needed_talk_power,
+            needed_talk_power: edit.needed_talk_power.max(0),
+            max_clients: edit.max_clients.max(UNLIMITED),
         });
     }
 
     pub fn delete_channel(&mut self, channel: u64) {
         if self.link.snapshot().channel(channel).is_some() {
             self.link.perform(Action::DeleteChannel { channel });
+        }
+    }
+
+    /// Ein gezogener Kanal faellt an `zone` von `target`.
+    pub fn drop_channel(&mut self, dragged: u64, target: u64, zone: Zone) {
+        let place = placement(&self.link.snapshot(), dragged, target, zone);
+        self.move_channel(dragged, place);
+    }
+
+    /// "Nach oben" (`up`) oder "Nach unten".
+    pub fn step_channel(&mut self, channel: u64, up: bool) {
+        let place = step(&self.link.snapshot(), channel, up);
+        self.move_channel(channel, place);
+    }
+
+    /// Auf die oberste Ebene, ans Ende.
+    pub fn lift_channel(&mut self, channel: u64) {
+        let snapshot = self.link.snapshot();
+        let last = children_of(&snapshot.channels, 0)
+            .into_iter()
+            .map(|c| c.id)
+            .rfind(|id| *id != channel)
+            .unwrap_or(0);
+        let place = snapshot
+            .channel(channel)
+            .is_some_and(|c| c.parent != 0)
+            .then_some((0, last));
+        self.move_channel(channel, place);
+    }
+
+    fn move_channel(&mut self, channel: u64, place: Option<(u64, u64)>) {
+        if let Some((parent, after)) = place {
+            self.link.perform(Action::MoveChannel {
+                channel,
+                parent,
+                after,
+            });
         }
     }
 
@@ -928,20 +958,31 @@ fn poke_text(text: &str) -> String {
 #[path = "client_tests.rs"]
 mod tests;
 
-/// Was der Kanaldialog abschickt. `password` `None` laesst das Passwort,
-/// `Some("")` entfernt es.
+/// Was der Kanaldialog beim Bearbeiten abschickt. `password` `None`
+/// laesst das Passwort, `Some("")` entfernt es; `max_clients` -1 ist
+/// unbegrenzt.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ChannelEdit {
     pub channel: u64,
     pub name: String,
     pub topic: String,
     pub password: Option<String>,
+    pub needed_talk_power: i32,
+    pub max_clients: i32,
 }
+
+/// Kein Limit fuer Plaetze im Kanal.
+pub const UNLIMITED: i32 = -1;
 
 const MISSING_NAME: &str = "Der Kanal braucht einen Namen.";
 
 /// Der Name ohne Leerraum aussen; `None`, wenn nichts bleibt.
 fn channel_name(name: &str) -> Option<String> {
-    let name = name.trim();
-    (!name.is_empty()).then(|| name.to_owned())
+    optional_text(name)
+}
+
+/// Text ohne Leerraum aussen; `None`, wenn nichts bleibt.
+fn optional_text(text: &str) -> Option<String> {
+    let text = text.trim();
+    (!text.is_empty()).then(|| text.to_owned())
 }

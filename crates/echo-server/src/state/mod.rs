@@ -27,7 +27,7 @@ use parking_lot::Mutex;
 
 use crate::archives::ArchiveSet;
 use crate::boards::BoardRegistry;
-use crate::channels::{ChannelRegistry, NewChannel};
+use crate::channels::{Channel, ChannelRegistry, NewChannel, UNLIMITED};
 use crate::client::{Client, ClientLink, Frame, NewClient};
 use crate::clients::{ClientRegistry, Members};
 use crate::files::FileStore;
@@ -85,6 +85,7 @@ pub(crate) struct ChannelEdit {
     pub(crate) change_password: bool,
     pub(crate) password: Option<String>,
     pub(crate) needed_talk_power: i32,
+    pub(crate) max_clients: i32,
 }
 
 /// Ein Grund fuer den Nutzer, warum etwas nicht ging.
@@ -488,6 +489,9 @@ impl ServerState {
         if request.parent != 0 && !inner.channels.exists(request.parent) {
             return Err("Elternkanal existiert nicht.".into());
         }
+        if request.permanent && !permanent_parent(&inner, request.parent) {
+            return Err(TEMPORARY_PARENT.into());
+        }
         let name = request.name.trim().to_owned();
         if !ChannelRegistry::is_valid_name(&name) {
             return Err("Ungültiger Kanalname.".into());
@@ -551,6 +555,7 @@ impl ServerState {
             .map(|t| t.trim().to_owned())
             .filter(|t| !t.is_empty());
         channel.needed_talk_power = edit.needed_talk_power.max(0);
+        channel.max_clients = edit.max_clients.max(UNLIMITED);
         if edit.change_password {
             channel.password = edit.password.filter(|p| !p.is_empty());
         }
@@ -566,6 +571,56 @@ impl ServerState {
         inner
             .db
             .log_event("channel", &format!("{} ändert '{}'", by.name(), dto.name));
+        Ok(())
+    }
+
+    /// Haengt einen Kanal um (`MoveChannel`); dieselben Rechte wie beim
+    /// Aendern.
+    pub(crate) fn move_channel(
+        &self,
+        by: &Client,
+        channel_id: u64,
+        parent: u64,
+        after: u64,
+    ) -> Result<(), Refusal> {
+        let mut inner = self.inner.lock();
+        let channel = inner
+            .channels
+            .get(channel_id)
+            .ok_or("Kanal existiert nicht.")?;
+        let own = !channel.permanent && channel.created_by == by.id();
+        if !Rights::may_edit_channel(by.role(), own) {
+            return Err("Keine Berechtigung.".into());
+        }
+        let permanent = channel.permanent;
+        if parent != 0 && !inner.channels.exists(parent) {
+            return Err("Elternkanal existiert nicht.".into());
+        }
+        if parent != 0 && inner.channels.is_within(parent, channel_id) {
+            return Err("Ein Kanal kann nicht in sich selbst liegen.".into());
+        }
+        let after_fits = after == 0
+            || (after != channel_id
+                && inner
+                    .channels
+                    .get(after)
+                    .is_some_and(|c| c.parent == parent));
+        if !after_fits {
+            return Err("Dieser Platz liegt nicht unter dem Elternkanal.".into());
+        }
+        if permanent && !permanent_parent(&inner, parent) {
+            return Err(TEMPORARY_PARENT.into());
+        }
+        let changed = inner.channels.move_to(channel_id, parent, after);
+        if changed.is_empty() {
+            return Ok(());
+        }
+        persist_channels(&inner)?;
+        for id in changed {
+            if let Some(dto) = inner.channels.get(id).map(Channel::to_dto) {
+                broadcast(&inner, &Message::ChannelChanged { channel: dto }, None);
+            }
+        }
         Ok(())
     }
 
@@ -959,6 +1014,14 @@ fn cleanup_temporary(inner: &mut Inner, channel_id: u64) {
     if empty_temporary {
         delete_recursive(inner, channel_id);
     }
+}
+
+const TEMPORARY_PARENT: &str = "Ein dauerhafter Kanal kann nicht unter einem temporären liegen: er wäre nach einem Neustart verwaist.";
+
+/// Ob unter `parent` ein dauerhafter Kanal liegen darf; die oberste Ebene
+/// ist immer dauerhaft.
+fn permanent_parent(inner: &Inner, parent: u64) -> bool {
+    parent == 0 || inner.channels.get(parent).is_some_and(|c| c.permanent)
 }
 
 fn persist_channels(inner: &Inner) -> Result<(), Refusal> {

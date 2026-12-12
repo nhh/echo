@@ -4,6 +4,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod channels;
 pub mod chat;
 pub mod client;
 pub mod demo;

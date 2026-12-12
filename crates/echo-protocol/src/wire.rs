@@ -15,7 +15,7 @@ impl Wire {
     /// MemoryPack nicht versionstolerant ist. Server und Client werden
     /// zusammen ausgeliefert. Der Rust-Port setzt die Zaehlung des
     /// C#-Vorgaengers (21) fort, mit dem er nicht spricht.
-    pub const VERSION: u32 = 23;
+    pub const VERSION: u32 = 24;
 
     pub const DEFAULT_PORT: u16 = 9988;
 

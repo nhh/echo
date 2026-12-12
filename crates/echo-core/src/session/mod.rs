@@ -15,7 +15,7 @@ mod remote_file;
 mod streams;
 mod transfers;
 
-pub use commands::FileListing;
+pub use commands::{ChannelDraft, FileListing};
 pub use data_connection::{RemoteRead, TransferError, TransferProgress};
 pub use media::{Queued, ReceivedVideo, VideoUplink};
 pub use remote_file::RemoteFile;

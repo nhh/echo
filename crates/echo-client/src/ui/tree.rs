@@ -12,12 +12,14 @@ use gpui_kit::component::tag::Tag;
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt};
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::{
-    AnyElement, ClickEvent, Context, ElementId, Entity, Hsla, InteractiveElement as _, IntoElement,
-    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
+    AnyElement, AppContext as _, ClickEvent, Context, Div, DragMoveEvent, ElementId, Entity, Hsla,
+    InteractiveElement as _, IntoElement, MouseButton, ParentElement as _, Render, SharedString,
+    Stateful, StatefulInteractiveElement as _, Styled as _, Window, div,
     prelude::FluentBuilder as _, px,
 };
 
 use super::{ClientView, channel_dialog};
+use crate::channels::{ChannelRights, Zone, rights, zone};
 use crate::tree::{
     Activation, Mark, Row, Selection, SpacerLook, activation, marks, occupancy, pills, rows,
     spacer_look, streams_in,
@@ -46,7 +48,20 @@ pub(super) fn render(
     }
     let all = rows(snapshot, &view.tree);
     let own = snapshot.own_channel().map(|c| c.id);
-    let mut list = v_flex().id("tree").size_full().p_1();
+    let mut list = v_flex()
+        .id("tree")
+        .size_full()
+        .p_1()
+        // Losgelassen neben einem Kanal: kein Ziel mehr anzeigen.
+        .on_mouse_up(
+            MouseButton::Left,
+            cx.listener(|v, _, _, cx| {
+                if v.tree.drop.take().is_some() {
+                    cx.notify();
+                }
+            }),
+        );
+    let dragging = cx.has_active_drag();
     for row in &all {
         let selected = view.tree.selected == Some(row.selection());
         let element = match *row {
@@ -102,10 +117,18 @@ pub(super) fn render(
                 cx.notify();
             }))
             .child(element);
+        let line = match (dragging, view.tree.drop) {
+            (true, Some((target, zone))) if row.selection() == Selection::Channel(target) => {
+                drop_hint(line, zone, cx)
+            }
+            _ => line,
+        };
         let line = match *row {
             Row::Channel { channel, .. } if !channel.is_spacer() => {
                 let (info, owner) = (channel.clone(), cx.entity());
-                line.context_menu(move |menu, _, _| channel_menu(menu, &info, &owner))
+                let rights = rights(snapshot, channel);
+                draggable(line, channel, rights, cx)
+                    .context_menu(move |menu, _, _| channel_menu(menu, &info, rights, &owner))
                     .into_any_element()
             }
             _ => line.into_any_element(),
@@ -115,50 +138,155 @@ pub(super) fn render(
     list.overflow_y_scrollbar().into_any_element()
 }
 
-/// Das Menue eines Kanals wie im C#-Client; was der Nutzer nicht darf,
-/// lehnt der Server mit Grund ab.
-fn channel_menu(menu: PopupMenu, channel: &ChannelInfo, owner: &Entity<ClientView>) -> PopupMenu {
-    let (join, edit, create, delete) = (owner.clone(), owner.clone(), owner.clone(), owner.clone());
-    let (id, info, name) = (
-        channel.id,
-        channel.clone(),
-        channel.display_name().to_owned(),
-    );
-    menu.item(
-        PopupMenuItem::new("Kanal beitreten")
-            .icon(IconName::LogIn)
+/// Das Menue eines Kanals wie im C#-Client, nur mit dem, was der eigene
+/// Nutzer darf (`channels::rights`); der Server prueft es noch einmal.
+fn channel_menu(
+    menu: PopupMenu,
+    channel: &ChannelInfo,
+    rights: ChannelRights,
+    owner: &Entity<ClientView>,
+) -> PopupMenu {
+    let id = channel.id;
+    let act = |label: &'static str, icon: IconName, run: fn(&mut ClientView, u64)| {
+        let owner = owner.clone();
+        PopupMenuItem::new(label)
+            .icon(icon)
             .on_click(move |_, window, cx| {
-                join.update(cx, |v, cx| {
-                    v.client.join(id);
+                owner.update(cx, |v, cx| {
+                    run(v, id);
                     v.after_change(window, cx);
                 });
-            }),
-    )
-    .separator()
-    .item(
-        PopupMenuItem::new("Kanal bearbeiten …")
-            .icon(IconName::Pencil)
-            .on_click(move |_, window, cx| {
-                channel_dialog::open_edit(edit.clone(), &info, window, cx);
-            }),
-    )
-    .item(
-        PopupMenuItem::new("Unterkanal anlegen …")
-            .icon(IconName::Plus)
-            .on_click(move |_, window, cx| {
-                let may = create.read(cx).client.may_create_permanent();
-                channel_dialog::open_create(create.clone(), id, may, window, cx);
-            }),
-    )
-    .item(
-        PopupMenuItem::new("Kanal löschen")
-            .icon(IconName::Trash)
-            .danger()
-            .disabled(channel.is_default)
-            .on_click(move |_, window, cx| {
-                channel_dialog::open_delete(delete.clone(), id, name.clone(), window, cx);
-            }),
-    )
+            })
+    };
+    let mut menu = menu.item(act("Kanal beitreten", IconName::LogIn, |v, id| {
+        v.client.join(id);
+    }));
+    if rights.edit || rights.create {
+        menu = menu.separator();
+    }
+    if rights.edit {
+        let (edit, info) = (owner.clone(), channel.clone());
+        menu = menu.item(
+            PopupMenuItem::new("Kanal bearbeiten …")
+                .icon(IconName::Pencil)
+                .on_click(move |_, window, cx| {
+                    channel_dialog::open_edit(edit.clone(), &info, window, cx);
+                }),
+        );
+    }
+    if rights.create {
+        let create = owner.clone();
+        menu = menu.item(
+            PopupMenuItem::new("Unterkanal anlegen …")
+                .icon(IconName::Plus)
+                .on_click(move |_, window, cx| {
+                    channel_dialog::open_create(create.clone(), id, rights, window, cx);
+                }),
+        );
+    }
+    if rights.edit {
+        menu = menu
+            .separator()
+            .item(act("Nach oben", IconName::ArrowUp, |v, id| {
+                v.client.step_channel(id, true);
+            }))
+            .item(act("Nach unten", IconName::ArrowDown, |v, id| {
+                v.client.step_channel(id, false);
+            }));
+        if channel.parent != 0 {
+            menu = menu.item(act("Auf oberste Ebene", IconName::ChevronsUp, |v, id| {
+                v.client.lift_channel(id);
+            }));
+        }
+    }
+    if rights.delete {
+        let (delete, name) = (owner.clone(), channel.display_name().to_owned());
+        menu = menu.separator().item(
+            PopupMenuItem::new("Kanal löschen")
+                .icon(IconName::Trash)
+                .danger()
+                .on_click(move |_, window, cx| {
+                    channel_dialog::open_delete(delete.clone(), id, name.clone(), window, cx);
+                }),
+        );
+    }
+    menu
+}
+
+/// Was beim Ziehen am Zeiger haengt.
+#[derive(Debug, Clone)]
+struct DraggedChannel {
+    id: u64,
+    name: SharedString,
+}
+
+impl Render for DraggedChannel {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        h_flex()
+            .px_2()
+            .py_1()
+            .gap_1()
+            .rounded_md()
+            .bg(cx.theme().popover)
+            .border_1()
+            .border_color(cx.theme().border)
+            .text_sm()
+            .child(Icon::new(IconName::Hash).xsmall())
+            .child(self.name.clone())
+    }
+}
+
+/// Jede Kanalzeile nimmt gezogene Kanaele an; ziehen laesst sich nur, was
+/// der Nutzer aendern darf.
+fn draggable(
+    line: Stateful<Div>,
+    channel: &ChannelInfo,
+    rights: ChannelRights,
+    cx: &mut Context<ClientView>,
+) -> Stateful<Div> {
+    let id = channel.id;
+    let line = line
+        .on_drag_move::<DraggedChannel>(cx.listener(
+            move |v, ev: &DragMoveEvent<DraggedChannel>, _, cx| {
+                if !ev.bounds.contains(&ev.event.position) {
+                    return;
+                }
+                let y = f32::from(ev.event.position.y - ev.bounds.top());
+                let hint = Some((id, zone(y, f32::from(ev.bounds.size.height))));
+                if v.tree.drop != hint {
+                    v.tree.drop = hint;
+                    cx.notify();
+                }
+            },
+        ))
+        .on_drop(cx.listener(move |v, dragged: &DraggedChannel, window, cx| {
+            let zone = match v.tree.drop.take() {
+                Some((target, zone)) if target == id => zone,
+                _ => Zone::Into,
+            };
+            v.client.drop_channel(dragged.id, id, zone);
+            v.after_change(window, cx);
+            cx.notify();
+        }));
+    if !rights.edit {
+        return line;
+    }
+    let dragged = DraggedChannel {
+        id,
+        name: SharedString::from(channel.display_name().to_owned()),
+    };
+    line.on_drag(dragged, |d, _, _, cx| cx.new(|_| d.clone()))
+}
+
+/// Zeigt, wohin der gezogene Kanal fiele: Linie davor oder dahinter,
+/// hinein als Rahmen.
+fn drop_hint(line: Stateful<Div>, zone: Zone, cx: &Context<ClientView>) -> Stateful<Div> {
+    let color = cx.theme().primary;
+    match zone {
+        Zone::Before => line.border_t_2().border_color(color),
+        Zone::After => line.border_b_2().border_color(color),
+        Zone::Into => line.border_1().border_color(color),
+    }
 }
 
 fn indent(depth: usize) -> f32 {

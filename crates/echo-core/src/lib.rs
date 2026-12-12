@@ -28,8 +28,8 @@ pub use events::{ConnectionState, EventKind, SessionEvent};
 pub use images::{CacheError, ChatImageCache, ChatImageLoader, ChatImageState, RETRY_AFTER};
 pub use round_trip::{RoundTripMeter, SMOOTHING};
 pub use session::{
-    ConnectOptions, FileListing, Queued, ReceivedVideo, ReceivedVoice, RemoteFile, RemoteRead,
-    Session, SessionConfig, StreamTicket, TransferError, TransferProgress, VideoUplink,
+    ChannelDraft, ConnectOptions, FileListing, Queued, ReceivedVideo, ReceivedVoice, RemoteFile,
+    RemoteRead, Session, SessionConfig, StreamTicket, TransferError, TransferProgress, VideoUplink,
 };
 pub use snapshot::{ChannelInfo, ClientInfo, ServerSnapshot, StreamInfo};
 pub use transfer_rate::{RATE_WINDOW, TransferRate};

@@ -17,6 +17,10 @@ pub struct ChannelInfo {
     /// -1 = unbegrenzt.
     pub max_clients: i32,
     pub needed_talk_power: i32,
+    /// Dauerhaft: bleibt, wenn alle gehen.
+    pub permanent: bool,
+    /// Wer einen temporaeren Kanal angelegt hat; 0 bei dauerhaften.
+    pub created_by: u16,
 }
 
 impl ChannelInfo {
@@ -58,6 +62,8 @@ impl From<&ChannelDto> for ChannelInfo {
             is_default: c.is_default,
             max_clients: c.max_clients,
             needed_talk_power: c.needed_talk_power,
+            permanent: c.permanent,
+            created_by: c.created_by,
         }
     }
 }
@@ -215,6 +221,8 @@ mod tests {
             is_default: false,
             max_clients: -1,
             needed_talk_power: 0,
+            permanent: true,
+            created_by: 0,
         }
     }
 
@@ -252,6 +260,7 @@ mod tests {
             permanent: true,
             max_clients: -1,
             needed_talk_power: 0,
+            created_by: 0,
         };
         let radio = StreamDto {
             id: 3,

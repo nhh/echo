@@ -94,6 +94,8 @@ mod tests {
             is_default: false,
             max_clients: -1,
             needed_talk_power: 0,
+            permanent: true,
+            created_by: 0,
         }
     }
 

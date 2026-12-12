@@ -24,6 +24,8 @@ pub struct TreeState {
     /// Zugeklappte Kanaele; neue sind offen.
     pub collapsed: HashSet<u64>,
     pub selected: Option<Selection>,
+    /// Wohin ein gerade gezogener Kanal fiele: Zielkanal und Zone.
+    pub drop: Option<(u64, crate::channels::Zone)>,
 }
 
 impl TreeState {

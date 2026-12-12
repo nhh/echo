@@ -333,7 +333,14 @@ async fn channels_are_created_edited_joined_and_deleted() {
 
     alice
         .session
-        .create_channel("Werkstatt", 0, true)
+        .create_channel(echo_core::ChannelDraft {
+            name: "Werkstatt".into(),
+            parent: 0,
+            permanent: true,
+            password: None,
+            max_clients: -1,
+            topic: None,
+        })
         .await
         .unwrap();
     until(&alice.session, |s| {
@@ -350,12 +357,32 @@ async fn channels_are_created_edited_joined_and_deleted() {
         .id;
     alice
         .session
-        .edit_channel(id, "Werkbank", Some("Thema".into()), Some("pw".into()), 0)
+        .edit_channel(
+            id,
+            "Werkbank",
+            Some("Thema".into()),
+            Some("pw".into()),
+            2,
+            5,
+        )
         .await
         .unwrap();
     until(&bob.session, |s| {
-        s.channel(id)
-            .is_some_and(|c| c.name == "Werkbank" && c.has_password)
+        s.channel(id).is_some_and(|c| {
+            c.name == "Werkbank" && c.has_password && c.max_clients == 5 && c.needed_talk_power == 2
+        })
+    })
+    .await;
+
+    // Die Lobby (1) unter die Werkbank und wieder zurueck an den Anfang.
+    alice.session.move_channel(1, id, 0).await.unwrap();
+    until(&bob.session, |s| {
+        s.channel(1).is_some_and(|c| c.parent == id)
+    })
+    .await;
+    alice.session.move_channel(1, 0, 0).await.unwrap();
+    until(&bob.session, |s| {
+        s.channel(1).is_some_and(|c| c.parent == 0)
     })
     .await;
 

@@ -441,6 +441,7 @@ async fn owners_edit_permanent_channels_and_the_default_stays() {
             change_password: true,
             password: Some("x".into()),
             needed_talk_power: -5,
+            max_clients: 8,
         })
         .await
         .unwrap();
@@ -455,9 +456,10 @@ async fn owners_edit_permanent_channels_and_the_default_stays() {
             channel.name.as_str(),
             channel.topic.as_deref(),
             channel.has_password,
-            channel.needed_talk_power
+            channel.needed_talk_power,
+            channel.max_clients
         ),
-        ("Archiv", Some("alt"), true, 0)
+        ("Archiv", Some("alt"), true, 0, 8)
     );
     assert_eq!(
         alice.ask(Message::DeleteChannel { channel_id: 1 }).await,
@@ -471,7 +473,8 @@ async fn owners_edit_permanent_channels_and_the_default_stays() {
                 topic: None,
                 change_password: false,
                 password: None,
-                needed_talk_power: 0
+                needed_talk_power: 0,
+                max_clients: -1
             })
             .await,
         Err("Kanal existiert nicht.".into())
@@ -828,5 +831,99 @@ async fn starts_on_the_data_of_the_csharp_server() {
     assert_eq!(
         texts,
         ["Serverchat: erste Zeile", "Zweite Zeile mit Emoji 🙂"]
+    );
+}
+
+#[tokio::test]
+async fn channels_move_but_never_into_themselves() {
+    let server = TestServer::start(settings());
+    let mut alice = connect(&server, Login::named("Alice")).await.unwrap();
+    let mut bob = connect(&server, Login::named("Bob")).await.unwrap();
+    for name in ["Raids", "PvP"] {
+        alice
+            .ask(Message::CreateChannel {
+                name: name.into(),
+                parent: 0,
+                permanent: true,
+                password: None,
+                max_clients: -1,
+                topic: None,
+            })
+            .await
+            .unwrap();
+    }
+    // PvP (3) unter Raids (2), dann Raids nicht unter PvP.
+    alice
+        .ask(Message::MoveChannel {
+            channel_id: 3,
+            parent: 2,
+            after: 0,
+        })
+        .await
+        .unwrap();
+    let moved = alice
+        .event(|m| matches!(m, Message::ChannelChanged { channel } if channel.id == 3))
+        .await;
+    assert!(matches!(moved, Message::ChannelChanged { channel } if channel.parent == 2));
+    assert_eq!(
+        alice
+            .ask(Message::MoveChannel {
+                channel_id: 2,
+                parent: 3,
+                after: 0,
+            })
+            .await,
+        Err("Ein Kanal kann nicht in sich selbst liegen.".into())
+    );
+    assert_eq!(
+        alice
+            .ask(Message::MoveChannel {
+                channel_id: 3,
+                parent: 0,
+                after: 3,
+            })
+            .await,
+        Err("Dieser Platz liegt nicht unter dem Elternkanal.".into())
+    );
+    assert_eq!(
+        bob.ask(Message::MoveChannel {
+            channel_id: 2,
+            parent: 0,
+            after: 0,
+        })
+        .await,
+        Err("Keine Berechtigung.".into())
+    );
+
+    // Ein temporaerer Kanal nimmt keinen dauerhaften auf.
+    bob.ask(Message::CreateChannel {
+        name: "Bobs".into(),
+        parent: 0,
+        permanent: false,
+        password: None,
+        max_clients: -1,
+        topic: None,
+    })
+    .await
+    .unwrap();
+    let Message::ChannelAdded { channel } = bob
+        .event(|m| matches!(m, Message::ChannelAdded { channel } if channel.name == "Bobs"))
+        .await
+    else {
+        unreachable!()
+    };
+    assert_ne!(channel.created_by, 0, "temporaer: der Ersteller steht drin");
+    assert_eq!(
+        alice
+            .ask(Message::MoveChannel {
+                channel_id: 2,
+                parent: channel.id,
+                after: 0,
+            })
+            .await,
+        Err(
+            "Ein dauerhafter Kanal kann nicht unter einem temporären liegen: er wäre nach einem Neustart verwaist."
+                .into()
+        )
     );
 }

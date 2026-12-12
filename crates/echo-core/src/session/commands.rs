@@ -11,6 +11,18 @@ use super::{REQUEST_TIMEOUT, Session, frame};
 use crate::board::BoardInfo;
 use crate::events::EventKind;
 
+/// Ein neuer Kanal, wie `CreateChannel` ihn braucht. `max_clients` -1 ist
+/// unbegrenzt; ein leeres Passwort heisst keins.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChannelDraft {
+    pub name: String,
+    pub parent: u64,
+    pub permanent: bool,
+    pub password: Option<String>,
+    pub max_clients: i32,
+    pub topic: Option<String>,
+}
+
 /// Der Inhalt eines Ordners im Dateibereich (echo-20); `used` und `limit`
 /// gelten fuer den ganzen Server.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -201,19 +213,14 @@ impl Session {
         .await
     }
 
-    pub async fn create_channel(
-        &self,
-        name: &str,
-        parent: u64,
-        permanent: bool,
-    ) -> Result<(), String> {
+    pub async fn create_channel(&self, draft: ChannelDraft) -> Result<(), String> {
         let request = Message::CreateChannel {
-            name: name.to_owned(),
-            parent,
-            permanent,
-            password: None,
-            max_clients: -1,
-            topic: None,
+            name: draft.name,
+            parent: draft.parent,
+            permanent: draft.permanent,
+            password: draft.password,
+            max_clients: draft.max_clients,
+            topic: draft.topic,
         };
         self.run(request, "Kanal anlegen").await
     }
@@ -227,6 +234,7 @@ impl Session {
         topic: Option<String>,
         password: Option<String>,
         needed_talk_power: i32,
+        max_clients: i32,
     ) -> Result<(), String> {
         let request = Message::EditChannel {
             channel_id,
@@ -235,8 +243,24 @@ impl Session {
             change_password: password.is_some(),
             password,
             needed_talk_power,
+            max_clients,
         };
         self.run(request, "Kanal ändern").await
+    }
+
+    /// Haengt einen Kanal unter `parent` hinter `after` (0 = an den Anfang).
+    pub async fn move_channel(
+        &self,
+        channel_id: u64,
+        parent: u64,
+        after: u64,
+    ) -> Result<(), String> {
+        let request = Message::MoveChannel {
+            channel_id,
+            parent,
+            after,
+        };
+        self.run(request, "Kanal verschieben").await
     }
 
     pub async fn delete_channel(&self, channel_id: u64) -> Result<(), String> {
