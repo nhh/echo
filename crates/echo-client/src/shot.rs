@@ -45,10 +45,12 @@ pub enum View {
     NarrowChat,
     /// Die Leiste am rechten Bildschirmrand, Thrall und Jaina sprechen.
     EdgeBar,
+    /// Der Dialog "Leiste am Bildschirmrand" mit den echten Bildschirmen.
+    Dock,
 }
 
 impl View {
-    pub const ALL: [View; 8] = [
+    pub const ALL: [View; 9] = [
         View::Chat,
         View::Disconnected,
         View::Connect,
@@ -57,6 +59,7 @@ impl View {
         View::Screen,
         View::NarrowChat,
         View::EdgeBar,
+        View::Dock,
     ];
 
     #[must_use]
@@ -70,6 +73,7 @@ impl View {
             View::Screen => "bildschirm",
             View::NarrowChat => "schmal",
             View::EdgeBar => "leiste",
+            View::Dock => "andocken",
         }
     }
 
@@ -92,6 +96,7 @@ impl View {
             }
             View::Connect => Scene::Connect,
             View::Settings => Scene::Settings,
+            View::Dock => Scene::Dock,
             View::NarrowChat => Scene::NarrowChat,
         }
     }

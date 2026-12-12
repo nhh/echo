@@ -143,7 +143,6 @@ pub(super) fn open(
     window: &mut Window,
     cx: &mut App,
 ) {
-    view.update(cx, |v, _| v.docking.state.configuring(true));
     let closed = view.clone();
     let form = cx.new(|_| DockForm { view, monitors });
     window.open_dialog(cx, move |dialog, _, _| {

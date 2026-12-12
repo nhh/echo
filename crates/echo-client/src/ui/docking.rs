@@ -171,13 +171,11 @@ impl ClientView {
                 bar.scale = monitor.scale;
             }
             let hot = bar.hot;
-            let alive = bar
+            // Scheitert, solange die Leiste selbst einen Klick bearbeitet;
+            // der naechste Takt holt es nach.
+            let _ = bar
                 .handle
-                .update(cx, |bar, _, cx| bar.set(info, edge, hot, cx))
-                .is_ok();
-            if !alive {
-                self.docking.bar = None;
-            }
+                .update(cx, |bar, _, cx| bar.set(info, edge, hot, cx));
             return;
         }
         if self.docking.opening {
@@ -307,8 +305,21 @@ impl ClientView {
     /// Der Griff der Leiste.
     pub(super) fn toggle_panel(&mut self, cx: &mut Context<Self>) {
         self.docking.state.toggle(Instant::now());
-        self.sync_dock(cx);
-        cx.notify();
+        Self::sync_dock_later(cx);
+    }
+
+    /// Nach dem laufenden Ereignis abgleichen: kommt der Klick aus der
+    /// Leiste, ist ihr Fenster gerade in Arbeit und laesst sich weder
+    /// aendern noch schliessen.
+    fn sync_dock_later(cx: &mut Context<Self>) {
+        cx.spawn(async move |this, cx| {
+            // Ist die Ansicht weg, gibt es nichts abzugleichen.
+            let _ = this.update(cx, |view, cx| {
+                view.sync_dock(cx);
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     pub(super) fn toggle_pin(&mut self, cx: &mut Context<Self>) {
@@ -319,8 +330,7 @@ impl ClientView {
     /// Der Stummschalter der Leiste.
     pub(super) fn cycle_mute(&mut self, cx: &mut Context<Self>) {
         self.client.cycle_mute();
-        self.sync_dock(cx);
-        cx.notify();
+        Self::sync_dock_later(cx);
     }
 
     /// Leiste aus, zurueck zum normalen Fenster; gespeichert.

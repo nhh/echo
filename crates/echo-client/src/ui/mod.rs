@@ -58,6 +58,8 @@ pub enum Scene {
     Settings,
     /// Im schmalen Fenster ist der Chat-Reiter gewaehlt.
     NarrowChat,
+    /// Der Dialog zum Andocken ist offen.
+    Dock,
 }
 
 /// Das Fenster des Clients.
@@ -158,6 +160,7 @@ impl ClientView {
             Scene::Connect => self.open_connect(window, cx),
             Scene::Settings => self.open_settings(window, cx),
             Scene::NarrowChat => self.narrow_tab = sidebar::NarrowTab::Chat,
+            Scene::Dock => self.open_dock(window, cx),
         }
     }
 
@@ -210,6 +213,9 @@ impl ClientView {
 
     fn open_dock(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let monitors = self.docking.monitors().to_vec();
+        // Hier, nicht im Dialog: die Ansicht ist gerade in Arbeit, ein
+        // zweites `update` auf sie bricht GPUI ab.
+        self.docking.state.configuring(true);
         dock_dialog::open(cx.entity(), monitors, window, cx);
     }
 
