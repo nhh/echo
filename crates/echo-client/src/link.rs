@@ -40,6 +40,24 @@ pub enum Action {
         away: bool,
         message: String,
     },
+    /// Legt einen Kanal unter `parent` an (0 = oberste Ebene).
+    CreateChannel {
+        name: String,
+        parent: u64,
+        permanent: bool,
+    },
+    /// Aendert Name, Thema und Passwort; `password` `None` laesst es,
+    /// `Some("")` entfernt es (echo-30).
+    EditChannel {
+        channel: u64,
+        name: String,
+        topic: Option<String>,
+        password: Option<String>,
+        needed_talk_power: i32,
+    },
+    DeleteChannel {
+        channel: u64,
+    },
     /// Nimmt nach `HostKeyChanged` den gezeigten Schluessel an und
     /// verbindet neu (echo-2).
     TrustHostKey {
@@ -142,6 +160,24 @@ impl Link for LiveLink {
             }
             Action::SetAway { away, message } => {
                 self.spawn(|s| async move { s.set_away(away, &message).await });
+            }
+            Action::CreateChannel {
+                name,
+                parent,
+                permanent,
+            } => self.spawn(|s| async move { s.create_channel(&name, parent, permanent).await }),
+            Action::EditChannel {
+                channel,
+                name,
+                topic,
+                password,
+                needed_talk_power,
+            } => self.spawn(|s| async move {
+                s.edit_channel(channel, &name, topic, password, needed_talk_power)
+                    .await
+            }),
+            Action::DeleteChannel { channel } => {
+                self.spawn(|s| async move { s.delete_channel(channel).await });
             }
             // Der Schluessel geht vor dem Verbinden in die eigene Datei; das
             // ist ein kurzer Schreibzugriff auf der Platte, kein Netz.

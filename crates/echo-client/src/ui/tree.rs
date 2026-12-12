@@ -6,17 +6,18 @@ use echo_core::{ChannelInfo, ClientInfo, ServerSnapshot};
 use echo_protocol::StreamKind;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::avatar::Avatar;
+use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenu, PopupMenuItem};
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::tag::Tag;
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt};
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::{
-    AnyElement, ClickEvent, Context, ElementId, Hsla, InteractiveElement as _, IntoElement,
+    AnyElement, ClickEvent, Context, ElementId, Entity, Hsla, InteractiveElement as _, IntoElement,
     ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
     prelude::FluentBuilder as _, px,
 };
 
-use super::ClientView;
+use super::{ClientView, channel_dialog};
 use crate::tree::{
     Activation, Mark, Row, Selection, SpacerLook, activation, marks, occupancy, pills, rows,
     spacer_look, streams_in,
@@ -82,29 +83,82 @@ pub(super) fn render(
         };
         let action = activation(row);
         let selection = row.selection();
-        list = list.child(
-            div()
-                .id(id)
-                .h(px(ROW_H))
-                .rounded_md()
-                .when(selected, |d| d.bg(cx.theme().list_active))
-                .hover(|d| d.bg(cx.theme().list_hover))
-                .on_click(cx.listener(move |v, ev: &ClickEvent, window, cx| {
-                    v.tree.selected = Some(selection);
-                    if ev.click_count() >= DOUBLE_CLICK {
-                        match action {
-                            Some(Activation::Join(channel)) => v.client.join(channel),
-                            Some(Activation::OpenChat(client)) => v.client.open_private(client),
-                            None => {}
-                        }
-                        v.after_change(window, cx);
+        let line = div()
+            .id(id)
+            .h(px(ROW_H))
+            .rounded_md()
+            .when(selected, |d| d.bg(cx.theme().list_active))
+            .hover(|d| d.bg(cx.theme().list_hover))
+            .on_click(cx.listener(move |v, ev: &ClickEvent, window, cx| {
+                v.tree.selected = Some(selection);
+                if ev.click_count() >= DOUBLE_CLICK {
+                    match action {
+                        Some(Activation::Join(channel)) => v.client.join(channel),
+                        Some(Activation::OpenChat(client)) => v.client.open_private(client),
+                        None => {}
                     }
-                    cx.notify();
-                }))
-                .child(element),
-        );
+                    v.after_change(window, cx);
+                }
+                cx.notify();
+            }))
+            .child(element);
+        let line = match *row {
+            Row::Channel { channel, .. } if !channel.is_spacer() => {
+                let (info, owner) = (channel.clone(), cx.entity());
+                line.context_menu(move |menu, _, _| channel_menu(menu, &info, &owner))
+                    .into_any_element()
+            }
+            _ => line.into_any_element(),
+        };
+        list = list.child(line);
     }
     list.overflow_y_scrollbar().into_any_element()
+}
+
+/// Das Menue eines Kanals wie im C#-Client; was der Nutzer nicht darf,
+/// lehnt der Server mit Grund ab.
+fn channel_menu(menu: PopupMenu, channel: &ChannelInfo, owner: &Entity<ClientView>) -> PopupMenu {
+    let (join, edit, create, delete) = (owner.clone(), owner.clone(), owner.clone(), owner.clone());
+    let (id, info, name) = (
+        channel.id,
+        channel.clone(),
+        channel.display_name().to_owned(),
+    );
+    menu.item(
+        PopupMenuItem::new("Kanal beitreten")
+            .icon(IconName::LogIn)
+            .on_click(move |_, window, cx| {
+                join.update(cx, |v, cx| {
+                    v.client.join(id);
+                    v.after_change(window, cx);
+                });
+            }),
+    )
+    .separator()
+    .item(
+        PopupMenuItem::new("Kanal bearbeiten …")
+            .icon(IconName::Pencil)
+            .on_click(move |_, window, cx| {
+                channel_dialog::open_edit(edit.clone(), &info, window, cx);
+            }),
+    )
+    .item(
+        PopupMenuItem::new("Unterkanal anlegen …")
+            .icon(IconName::Plus)
+            .on_click(move |_, window, cx| {
+                let may = create.read(cx).client.may_create_permanent();
+                channel_dialog::open_create(create.clone(), id, may, window, cx);
+            }),
+    )
+    .item(
+        PopupMenuItem::new("Kanal löschen")
+            .icon(IconName::Trash)
+            .danger()
+            .disabled(channel.is_default)
+            .on_click(move |_, window, cx| {
+                channel_dialog::open_delete(delete.clone(), id, name.clone(), window, cx);
+            }),
+    )
 }
 
 fn indent(depth: usize) -> f32 {

@@ -47,10 +47,12 @@ pub enum View {
     EdgeBar,
     /// Der Dialog "Leiste am Bildschirmrand" mit den echten Bildschirmen.
     Dock,
+    /// "Kanal bearbeiten" fuer den Raid-Kanal.
+    Channel,
 }
 
 impl View {
-    pub const ALL: [View; 9] = [
+    pub const ALL: [View; 10] = [
         View::Chat,
         View::Disconnected,
         View::Connect,
@@ -60,6 +62,7 @@ impl View {
         View::NarrowChat,
         View::EdgeBar,
         View::Dock,
+        View::Channel,
     ];
 
     #[must_use]
@@ -74,6 +77,7 @@ impl View {
             View::NarrowChat => "schmal",
             View::EdgeBar => "leiste",
             View::Dock => "andocken",
+            View::Channel => "kanal",
         }
     }
 
@@ -85,7 +89,12 @@ impl View {
     fn connected(self) -> bool {
         matches!(
             self,
-            View::Chat | View::Settings | View::Screen | View::NarrowChat | View::EdgeBar
+            View::Chat
+                | View::Settings
+                | View::Screen
+                | View::NarrowChat
+                | View::EdgeBar
+                | View::Channel
         )
     }
 
@@ -97,6 +106,7 @@ impl View {
             View::Connect => Scene::Connect,
             View::Settings => Scene::Settings,
             View::Dock => Scene::Dock,
+            View::Channel => Scene::Channel,
             View::NarrowChat => Scene::NarrowChat,
         }
     }

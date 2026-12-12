@@ -729,3 +729,63 @@ fn docking_is_saved() {
     assert!(saved.docked);
     assert_eq!(saved.dock_edge, crate::dock::Edge::Left);
 }
+
+#[test]
+fn channels_are_created_edited_and_deleted() {
+    let mut h = Harness::new(true, Store::memory());
+    assert!(h.client.may_create_permanent(), "Thrall ist Besitzer");
+    h.client.create_channel(7, "  Raidplanung ", false);
+    h.client.create_channel(7, "   ", true);
+    assert_eq!(
+        h.actions(),
+        [Action::CreateChannel {
+            name: "Raidplanung".into(),
+            parent: 7,
+            permanent: false,
+        }]
+    );
+    assert!(
+        h.client
+            .take_notices()
+            .iter()
+            .any(|n| n.body.contains("Namen")),
+        "leerer Name wird abgewiesen"
+    );
+
+    let channel = demo::snapshot().channels[1].clone();
+    h.client.edit_channel(ChannelEdit {
+        channel: channel.id,
+        name: "Neu".into(),
+        topic: "  ".into(),
+        password: Some(String::new()),
+    });
+    h.client.edit_channel(ChannelEdit {
+        channel: 999_999,
+        name: "Weg".into(),
+        topic: String::new(),
+        password: None,
+    });
+    h.client.delete_channel(channel.id);
+    h.client.delete_channel(999_999);
+    assert_eq!(
+        h.actions()[1..],
+        [
+            Action::EditChannel {
+                channel: channel.id,
+                name: "Neu".into(),
+                topic: None,
+                password: Some(String::new()),
+                needed_talk_power: channel.needed_talk_power,
+            },
+            Action::DeleteChannel {
+                channel: channel.id
+            },
+        ]
+    );
+}
+
+#[test]
+fn a_member_may_not_create_permanent_channels() {
+    let h = Harness::new(false, Store::memory());
+    assert!(!h.client.may_create_permanent(), "nicht verbunden");
+}

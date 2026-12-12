@@ -164,7 +164,7 @@ fn header(info: &ServerInfo, panel: PanelState, cx: &mut Context<ClientView>) ->
         .tooltip("Menü")
         .dropdown_menu(move |menu, _, _| {
             let (connect, settings, disconnect) = (view.clone(), view.clone(), view.clone());
-            let dock = view.clone();
+            let (dock, channel) = (view.clone(), view.clone());
             menu.item(
                 PopupMenuItem::new("Verbinden …").on_click(move |_, window, cx| {
                     connect.update(cx, |v, cx| v.open_connect(window, cx));
@@ -180,6 +180,14 @@ fn header(info: &ServerInfo, panel: PanelState, cx: &mut Context<ClientView>) ->
                     .disabled(!panel.available)
                     .on_click(move |_, window, cx| {
                         dock.update(cx, |v, cx| v.open_dock(window, cx));
+                    }),
+            )
+            .item(
+                PopupMenuItem::new("Kanal anlegen …")
+                    .disabled(!connected)
+                    .on_click(move |_, window, cx| {
+                        let may = channel.read(cx).client.may_create_permanent();
+                        super::channel_dialog::open_create(channel.clone(), 0, may, window, cx);
                     }),
             )
             .separator()

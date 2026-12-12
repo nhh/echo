@@ -4,6 +4,7 @@
 //! [`Client`]; was der Client meldet, zeigt sie, was der Nutzer tut, ruft
 //! sie dort auf. Gezeichnet wird nur, wenn die Session oder der Ton weckt.
 
+mod channel_dialog;
 mod chat;
 mod dialogs;
 mod dock_dialog;
@@ -67,6 +68,8 @@ pub enum Scene {
     NarrowChat,
     /// Der Dialog zum Andocken ist offen.
     Dock,
+    /// "Kanal bearbeiten" fuer den eigenen Kanal ist offen.
+    Channel,
 }
 
 /// Das Fenster des Clients.
@@ -168,6 +171,11 @@ impl ClientView {
             Scene::Settings => self.open_settings(window, cx),
             Scene::NarrowChat => self.narrow_tab = sidebar::NarrowTab::Chat,
             Scene::Dock => self.open_dock(window, cx),
+            Scene::Channel => {
+                if let Some(channel) = self.client.snapshot().own_channel().cloned() {
+                    channel_dialog::open_edit(cx.entity(), &channel, window, cx);
+                }
+            }
         }
     }
 
