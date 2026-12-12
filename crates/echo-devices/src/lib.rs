@@ -16,5 +16,6 @@ pub mod audio;
 pub mod hotkey;
 pub mod selftest;
 pub mod video;
+pub mod window;
 
 pub use error::DeviceError;

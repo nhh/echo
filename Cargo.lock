@@ -2058,6 +2058,7 @@ dependencies = [
  "image",
  "parking_lot",
  "png",
+ "raw-window-handle",
  "serde",
  "serde_json",
  "tempfile",
