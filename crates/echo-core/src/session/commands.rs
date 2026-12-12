@@ -306,6 +306,19 @@ impl Session {
 
     // --- Dateien (echo-20) ----------------------------------------------------
 
+    /// Wie [`Self::list_files`], die Antwort kommt als `EventKind::Files`,
+    /// ein Fehler als `EventKind::Error`.
+    pub async fn load_files(&self, channel: u64, folder: &str) -> Result<(), String> {
+        let listing = self
+            .list_files(channel, folder)
+            .await
+            .inspect_err(|error| {
+                self.publish(EventKind::Error(format!("Dateien: {error}")));
+            })?;
+        self.publish(EventKind::Files(listing));
+        Ok(())
+    }
+
     pub async fn list_files(&self, channel: u64, folder: &str) -> Result<FileListing, String> {
         match self
             .ask(Message::ListFiles {

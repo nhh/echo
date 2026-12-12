@@ -598,6 +598,20 @@ async fn the_file_area_lists_and_changes() {
         [] as [echo_protocol::FileEntryDto; 0]
     );
     assert!(alice.session.list_files(9999, "").await.is_err());
+    alice.session.load_files(channel, "Archiv").await.unwrap();
+    let shown = event(&alice.session, |k| match k {
+        EventKind::Files(listing) => Some(listing.folder.clone()),
+        _ => None,
+    })
+    .await;
+    assert_eq!(shown, "Archiv");
+    assert!(alice.session.load_files(9999, "").await.is_err());
+    let error = event(&alice.session, |k| match k {
+        EventKind::Error(text) => Some(text.clone()),
+        _ => None,
+    })
+    .await;
+    assert!(error.starts_with("Dateien: "), "{error}");
     assert!(alice.session.delete_file("gibtsnicht").await.is_err());
     server.server.stop().await;
 }

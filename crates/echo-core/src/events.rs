@@ -85,6 +85,8 @@ pub enum EventKind {
     },
     /// Die Liste der Anklopfenden, nach `Session::load_approvals`.
     Approvals(Vec<echo_protocol::ApprovalDto>),
+    /// Ein Ordner des Dateibereichs, nach `Session::load_files`.
+    Files(crate::session::FileListing),
     FilesChanged {
         channel: u64,
     },
