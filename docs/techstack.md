@@ -32,7 +32,7 @@ Was der Rust-Port von echo benutzt und warum (echo-224).
   aws-lc-rs, kein libsqlite3, kein libopus, kein ffmpeg.
 - **Audio ueber cpal** auf allen Plattformen (WASAPI, CoreAudio, ALSA).
 - **Eine Datei:** nichts wird zur Laufzeit ausgepackt oder nachgeladen.
-- **Video kodiert und dekodiert echo selbst** und zeichnet es ueber wgpu:
+- **Video kodiert und dekodiert echo selbst** und zeichnet es ueber GPUI:
   der Empfaenger braucht keinen Codec vom System. Der Bildschirm geht als
   H.264 mit rusty_h264 (echo-264, Messung echo-234); AV1 in reinem Rust
   reicht nicht, siehe unten.
