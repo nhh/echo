@@ -22,8 +22,6 @@ use super::ClientView;
 use crate::client::{Me, Presence, ServerInfo};
 
 const HEADER_H: f32 = 64.0;
-const SELF_BAR_H: f32 = 72.0;
-const METER_W: f32 = 88.0;
 const METER_H: f32 = 4.0;
 const PERCENT: f32 = 100.0;
 
@@ -139,7 +137,7 @@ fn identity(me: &Me, cx: &mut Context<ClientView>) -> impl IntoElement {
         )
         .when(me.presence != Presence::Offline, |col| {
             col.child(
-                div().w(px(METER_W)).h(px(METER_H)).child(
+                div().w_full().h(px(METER_H)).child(
                     Progress::new("level")
                         .value(me.level * PERCENT)
                         .color(meter_color),
@@ -149,14 +147,10 @@ fn identity(me: &Me, cx: &mut Context<ClientView>) -> impl IntoElement {
 }
 
 fn self_bar(me: &Me, sharing: bool, cx: &mut Context<ClientView>) -> impl IntoElement {
-    h_flex()
-        .h(px(SELF_BAR_H))
-        .px_3()
-        .gap_2()
-        .border_t_1()
-        .border_color(cx.theme().sidebar_border)
-        .child(Avatar::new().name(me.name.clone()).small())
-        .child(identity(me, cx))
+    // Zwei Zeilen: wer man ist, darunter die Knoepfe mit Luft. In einer
+    // Zeile wurden Name und Sendemodus bei schmaler Seitenleiste abgeschnitten.
+    let tools = h_flex()
+        .justify_between()
         .child(
             Button::new("mic")
                 .ghost()
@@ -222,5 +216,19 @@ fn self_bar(me: &Me, sharing: bool, cx: &mut Context<ClientView>) -> impl IntoEl
                 .icon(IconName::Settings)
                 .tooltip("Einstellungen")
                 .on_click(cx.listener(|v, _, window, cx| v.open_settings(window, cx))),
+        );
+    v_flex()
+        .px_3()
+        .pt_3()
+        .pb_2()
+        .gap_3()
+        .border_t_1()
+        .border_color(cx.theme().sidebar_border)
+        .child(
+            h_flex()
+                .gap_2()
+                .child(Avatar::new().name(me.name.clone()).small())
+                .child(identity(me, cx)),
         )
+        .child(tools)
 }
