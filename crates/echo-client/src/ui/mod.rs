@@ -230,6 +230,9 @@ impl ClientView {
         match event {
             chat::ChatEvent::Send(text) => self.client.send(text.clone()),
             chat::ChatEvent::Activate(index) => self.client.activate_conversation(*index),
+            chat::ChatEvent::Close(index) => self.client.close_conversation(*index),
+            chat::ChatEvent::SendImages(paths) => self.client.send_images(paths.clone()),
+            chat::ChatEvent::LoadOlder => self.client.load_older(),
         }
     }
 
@@ -292,7 +295,8 @@ impl Render for ClientView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let snapshot = self.client.snapshot();
         let main = if self.client.connected() {
-            self.chat.update(cx, |pane, cx| pane.sync(&self.client, cx));
+            self.chat
+                .update(cx, |pane, cx| pane.sync(&self.client, window, cx));
             let streams = self.client.screen_streams();
             let watched = self.client.watched_screen();
             let image = self.stage.update(self.client.screen_picture(), window);

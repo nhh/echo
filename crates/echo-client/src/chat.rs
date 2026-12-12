@@ -4,7 +4,7 @@
 //! Nachrichten, welches offen ist und wo die Linie "Neu" steht. Die
 //! Zeichnung liest das in [`super::chat_view`].
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use echo_core::{ChatArchive, ChatLine, ChatScope, SystemKind};
 
@@ -51,6 +51,16 @@ pub struct ChatModel {
     /// Steigt mit jeder Aenderung, die die Anzeige betrifft; die Ansicht
     /// rechnet ihr Layout nur dann neu.
     revision: u64,
+    /// Je Archiv, ob aeltere Nachrichten gerade kommen oder es keine gibt.
+    older: HashMap<ChatArchive, Older>,
+}
+
+/// Wie es um das Nachladen eines Archivs steht.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Older {
+    Loading,
+    /// Der Server hatte nichts Aelteres mehr.
+    Exhausted,
 }
 
 /// Stelle des Kanals und des Servers in [`ChatModel::conversations`]: der
@@ -72,6 +82,7 @@ impl Default for ChatModel {
             new_since: None,
             next_local: 0,
             revision: 0,
+            older: HashMap::new(),
         }
     }
 }
@@ -137,10 +148,79 @@ impl ChatModel {
         self.activate(index);
     }
 
+    /// Das Archiv des offenen Gespraechs; `None` im Kanal ohne Kanal.
+    #[must_use]
+    pub fn active_archive(&self) -> Option<ChatArchive> {
+        match self.active_kind() {
+            ConversationKind::Channel => {
+                (self.current_channel != 0).then(|| ChatArchive::channel(self.current_channel))
+            }
+            ConversationKind::Server => Some(ChatArchive::server()),
+            ConversationKind::Private(peer) => Some(ChatArchive::private(peer)),
+        }
+    }
+
+    /// Ob im offenen Gespraech noch Aelteres kommen kann.
+    #[must_use]
+    pub fn has_older(&self) -> bool {
+        self.active_archive()
+            .is_some_and(|a| self.older.get(&a) != Some(&Older::Exhausted))
+    }
+
+    /// Die Seite vor der aeltesten Nachricht des offenen Gespraechs, wenn
+    /// nicht schon eine unterwegs ist oder es nichts mehr gibt. Merkt sich
+    /// die Anfrage, bis [`Self::add_older`] die Antwort bringt.
+    pub fn want_older(&mut self) -> Option<(ChatArchive, i64)> {
+        let archive = self.active_archive()?;
+        if self.older.contains_key(&archive) {
+            return None;
+        }
+        let before = self
+            .lines
+            .iter()
+            .filter(|(_, l)| l.archive == archive && l.seq > 0)
+            .map(|(_, l)| l.seq)
+            .min()
+            .unwrap_or(i64::MAX);
+        self.older.insert(archive.clone(), Older::Loading);
+        Some((archive, before))
+    }
+
+    /// Aeltere Nachrichten; leer heisst, es gibt keine mehr.
+    pub fn add_older(&mut self, archive: ChatArchive, lines: Vec<ChatLine>) {
+        if lines.is_empty() {
+            self.older.insert(archive, Older::Exhausted);
+            self.revision += 1;
+            return;
+        }
+        self.older.remove(&archive);
+        self.load(lines);
+    }
+
+    /// Schliesst ein privates Gespraech; Kanal und Server bleiben.
+    pub fn close(&mut self, index: usize) {
+        let private = self
+            .conversations
+            .get(index)
+            .is_some_and(|c| matches!(c.kind, ConversationKind::Private(_)));
+        if !private {
+            return;
+        }
+        self.conversations.remove(index);
+        if self.active == index {
+            self.active = CHANNEL;
+            self.new_since = None;
+        } else if self.active > index {
+            self.active -= 1;
+        }
+        self.revision += 1;
+    }
+
     /// Vergisst alle Zeilen, etwa beim neuen Verbinden; die Gespraeche bleiben.
     pub fn clear(&mut self) {
         self.lines.clear();
         self.known.clear();
+        self.older.clear();
         self.new_since = None;
         for c in &mut self.conversations {
             c.unread = 0;
@@ -271,6 +351,19 @@ impl ChatModel {
     }
 }
 
+/// Der Platzhalter der Eingabe fuer das offene Gespraech.
+#[must_use]
+pub fn placeholder(conversation: &Conversation, connected: bool) -> String {
+    if !connected {
+        return "Nicht verbunden".to_owned();
+    }
+    match &conversation.kind {
+        ConversationKind::Channel => "Nachricht an den Kanal".to_owned(),
+        ConversationKind::Server => "Nachricht an den Server".to_owned(),
+        ConversationKind::Private(_) => format!("Nachricht an {}", conversation.name),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::time::{Duration, SystemTime};
@@ -311,6 +404,60 @@ mod tests {
         chat.activate(SERVER);
         assert_eq!(texts(&chat), ["server", "Verbunden"]);
         assert_eq!(*chat.active_kind(), ConversationKind::Server);
+    }
+
+    #[test]
+    fn older_pages_are_asked_once_and_end_when_empty() {
+        let mut chat = ChatModel::default();
+        chat.set_current_channel(5);
+        let archive = ChatArchive::channel(5);
+        chat.add(line(archive.clone(), "A", "neu", 7));
+        assert_eq!(chat.want_older(), Some((archive.clone(), 7)));
+        // Solange die Antwort fehlt, keine zweite Anfrage.
+        assert_eq!(chat.want_older(), None);
+        chat.add_older(archive.clone(), vec![line(archive.clone(), "A", "alt", 3)]);
+        assert_eq!(texts(&chat), ["alt", "neu"]);
+        assert_eq!(chat.want_older(), Some((archive.clone(), 3)));
+        chat.add_older(archive, Vec::new());
+        assert!(!chat.has_older());
+        assert_eq!(chat.want_older(), None);
+    }
+
+    #[test]
+    fn without_a_channel_nothing_older_is_asked() {
+        let mut chat = ChatModel::default();
+        assert_eq!(chat.active_archive(), None);
+        assert_eq!(chat.want_older(), None);
+        chat.activate(SERVER);
+        assert_eq!(chat.want_older(), Some((ChatArchive::server(), i64::MAX)));
+    }
+
+    #[test]
+    fn only_private_conversations_close() {
+        let mut chat = ChatModel::default();
+        chat.open_private("abc", "Jaina");
+        chat.open_private("def", "Thrall");
+        assert_eq!(chat.active(), 3);
+        chat.close(SERVER);
+        chat.close(CHANNEL);
+        assert_eq!(chat.conversations().len(), 4);
+        chat.close(2);
+        assert_eq!(chat.active(), 2, "das offene Gespraech rueckt nach");
+        assert_eq!(chat.conversations()[2].name, "Thrall");
+        chat.close(2);
+        assert_eq!(chat.active(), CHANNEL);
+        assert_eq!(chat.conversations().len(), 2);
+    }
+
+    #[test]
+    fn placeholders_name_the_conversation() {
+        let mut chat = ChatModel::default();
+        chat.open_private("abc", "Jaina");
+        let c = chat.conversations();
+        assert_eq!(placeholder(&c[0], true), "Nachricht an den Kanal");
+        assert_eq!(placeholder(&c[1], true), "Nachricht an den Server");
+        assert_eq!(placeholder(&c[2], true), "Nachricht an Jaina");
+        assert_eq!(placeholder(&c[2], false), "Nicht verbunden");
     }
 
     #[test]

@@ -901,3 +901,68 @@ fn approvals_load_only_while_the_dialog_is_open() {
         ]
     );
 }
+
+#[test]
+fn images_go_to_the_open_conversation_one_by_one() {
+    let mut h = Harness::new(true, Store::memory());
+    h.client.activate_conversation(1);
+    h.client.send_images(vec!["a.png".into(), "b.gif".into()]);
+    assert_eq!(
+        h.actions(),
+        [
+            Action::SendImage {
+                target: ChatTarget::Server,
+                path: "a.png".into()
+            },
+            Action::SendImage {
+                target: ChatTarget::Server,
+                path: "b.gif".into()
+            },
+        ]
+    );
+}
+
+#[test]
+fn older_pages_are_asked_once_and_sorted_in() {
+    let mut h = Harness::new(true, Store::memory());
+    h.client.activate_conversation(1);
+    h.client.load_older();
+    h.client.load_older();
+    let asked = h.actions();
+    assert_eq!(asked.len(), 1, "{asked:?}");
+    let Action::LoadOlder { archive, .. } = asked[0].clone() else {
+        panic!("{asked:?}");
+    };
+    h.link.events.borrow_mut().push(EventKind::OlderHistory {
+        archive,
+        lines: Vec::new(),
+    });
+    h.client.pump();
+    assert!(!h.client.chat().has_older());
+    h.client.load_older();
+    assert_eq!(h.actions().len(), 1, "nichts Aelteres mehr");
+}
+
+#[test]
+fn private_conversations_close_and_name_the_input() {
+    let mut h = Harness::new(true, Store::memory());
+    assert_eq!(h.client.chat_placeholder(), "Nachricht an den Kanal");
+    h.client.open_private(5);
+    assert!(h.client.chat_placeholder().starts_with("Nachricht an "));
+    let open = h.client.chat().active();
+    h.client.close_conversation(open);
+    assert_eq!(h.client.chat_placeholder(), "Nachricht an den Kanal");
+    let shown = h.client.image_state(
+        &echo_core::ChatArchive::server(),
+        &echo_core::ChatImage {
+            id: "ab".into(),
+            width: 1,
+            height: 1,
+            size: 1,
+        },
+    );
+    assert_eq!(
+        shown,
+        echo_core::ChatImageState::Failed("Bild nicht verfügbar.".into())
+    );
+}

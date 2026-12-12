@@ -23,7 +23,8 @@ echo-media.workspace = true
 echo-protocol.workspace = true
 echo-storage.workspace = true
 gpui-kit.workspace = true
-image.workspace = true
+# Nur Formate, die GPUI ohnehin mitbringt: keine neue Crate.
+image = { workspace = true, features = ["png", "jpeg", "gif", "webp", "bmp"] }
 png.workspace = true
 raw-window-handle.workspace = true
 parking_lot.workspace = true

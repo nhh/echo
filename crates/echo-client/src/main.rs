@@ -19,6 +19,7 @@ use echo_client::shot::{self, Shot, View};
 use echo_client::ui::ClientView;
 use echo_client::voice::{LiveVoice, WakeCell};
 use echo_client::{selftest, start};
+use echo_core::{ChatImageCache, ChatImageLoader};
 use gpui_kit::{
     App, AppContext as _, Bounds, TaskExt as _, TitlebarOptions, WindowBounds, WindowOptions, px,
     size,
@@ -131,7 +132,17 @@ fn run(args: &Args) -> anyhow::Result<ExitCode> {
         runtime.handle().clone(),
         Arc::clone(&wake),
     );
-    let client = started.client.with_screen(Box::new(screen));
+    let images = ChatImageLoader::for_session(
+        &started.session,
+        ChatImageCache::new(paths.images()),
+        runtime.handle().clone(),
+    );
+    let images_wake = Arc::clone(&wake);
+    images.on_change(move || images_wake.wake());
+    let client = started
+        .client
+        .with_screen(Box::new(screen))
+        .with_images(images);
     gpui_kit::application()
         .with_assets(gpui_kit::assets::AllAssets)
         .run(move |cx: &mut App| {

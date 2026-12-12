@@ -6,8 +6,8 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use echo_core::{
-    ChannelInfo, ChatArchive, ChatLine, ClientInfo, ConnectionState, EventKind, ServerSnapshot,
-    StreamInfo, SystemKind,
+    ChannelInfo, ChatArchive, ChatImage, ChatImageCache, ChatImageLoader, ChatLine, ClientInfo,
+    ConnectionState, EventKind, ServerSnapshot, StreamInfo, SystemKind,
 };
 use echo_protocol::{ApprovalDto, ApprovalState, Role, StreamKind};
 use echo_storage::Favorite;
@@ -209,6 +209,52 @@ pub fn history() -> Vec<ChatLine> {
     ]
 }
 
+/// Kennung des Bildes im Verlauf von `--shot`.
+const DEMO_IMAGE: &str = "d3e0";
+
+/// Ein Lader, der das Bild des Verlaufs schon im Cache hat: ein Verlauf
+/// von Abendrot zu Nacht, ohne Netz.
+#[must_use]
+pub fn images() -> Option<ChatImageLoader> {
+    static RUNTIME: std::sync::OnceLock<Option<tokio::runtime::Runtime>> =
+        std::sync::OnceLock::new();
+    let runtime = RUNTIME
+        .get_or_init(|| tokio::runtime::Builder::new_current_thread().build().ok())
+        .as_ref()?;
+    let cache = ChatImageCache::new(std::env::temp_dir().join("echo-shot-bilder"));
+    let path = cache.path_of(DEMO_IMAGE).ok()?;
+    std::fs::create_dir_all(path.parent()?).ok()?;
+    write_sunset(&path).ok()?;
+    Some(ChatImageLoader::new(
+        cache,
+        runtime.handle().clone(),
+        |_, _, _| async { Err("Kein Netz in der Vorschau.".to_owned()) },
+    ))
+}
+
+fn write_sunset(path: &std::path::Path) -> Result<(), png::EncodingError> {
+    const W: u32 = 640;
+    const H: u32 = 360;
+    let file = std::fs::File::create(path)?;
+    let mut encoder = png::Encoder::new(file, W, H);
+    encoder.set_color(png::ColorType::Rgb);
+    let mut writer = encoder.write_header()?;
+    let mut pixels = Vec::with_capacity((W * H * 3) as usize);
+    for y in 0..H {
+        // 0..=255 ueber die Hoehe; passt immer in ein Byte.
+        let t = u8::try_from(y * 255 / (H - 1)).unwrap_or(u8::MAX);
+        for x in 0..W {
+            let glow = u8::try_from(x * 60 / W).unwrap_or(0);
+            pixels.extend_from_slice(&[
+                255 - t / 2,
+                140u8.saturating_sub(t / 2) + glow,
+                60 + t / 2,
+            ]);
+        }
+    }
+    writer.write_image_data(&pixels)
+}
+
 /// Kommt nach dem Verlauf ungelesen dazu: Anstupsen und eine lange
 /// Nachricht, die umbricht.
 #[must_use]
@@ -237,6 +283,15 @@ pub fn unread() -> Vec<ChatLine> {
             5,
             evening(0, 7),
         ),
+        ChatLine {
+            image: Some(ChatImage {
+                id: DEMO_IMAGE.into(),
+                width: 640,
+                height: 360,
+                size: 0,
+            }),
+            ..line(ChatArchive::channel(5), "Jaina", "", 6, evening(0, 8))
+        },
         system(
             SystemKind::Away,
             "Uther ist jetzt abwesend (Essen).",

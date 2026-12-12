@@ -136,6 +136,9 @@ impl View {
             Box::new(Silent)
         };
         let mut client = Client::demo(Box::new(link), voice);
+        if let Some(images) = crate::demo::images() {
+            client = client.with_images(images);
+        }
         let mut settings = client.settings().clone();
         settings.appearance = if dark {
             Appearance::Dark

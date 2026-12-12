@@ -5,12 +5,13 @@
 //! ([`Notice`]) und Rueckfragen ([`Prompt`]). So laesst sich alles ohne
 //! Fenster pruefen; die GPUI-Ansichten in `ui` lesen nur und rufen Methoden.
 
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
 use echo_core::{
-    ChannelDraft, ChatLine, ChatScope, ConnectOptions, ConnectionState, EventKind, ServerSnapshot,
-    SystemKind, children_of,
+    ChannelDraft, ChatArchive, ChatImage, ChatImageLoader, ChatImageState, ChatLine, ChatScope,
+    ConnectOptions, ConnectionState, EventKind, ServerSnapshot, SystemKind, children_of,
 };
 use echo_protocol::{ApprovalDto, Role, StreamKind};
 use echo_storage::{ClientDatabase, Favorite};
@@ -184,6 +185,9 @@ pub struct Client {
     pending_approvals: u32,
     /// Die zuletzt geholte Liste; `None`, solange der Dialog zu ist.
     approvals: Option<Vec<ApprovalDto>>,
+    /// Holt Chatbilder in den Cache; ohne ihn (in Tests) bleiben sie
+    /// Platzhalter.
+    images: Option<ChatImageLoader>,
 }
 
 impl std::fmt::Debug for Client {
@@ -218,6 +222,7 @@ impl Client {
             prompts: Vec::new(),
             pending_approvals: 0,
             approvals: None,
+            images: None,
         };
         client.load_store();
         client.voice.apply(&client.settings);
@@ -229,6 +234,21 @@ impl Client {
     pub fn with_screen(mut self, screen: Box<dyn Screen>) -> Self {
         self.screen = screen;
         self
+    }
+
+    #[must_use]
+    pub fn with_images(mut self, images: ChatImageLoader) -> Self {
+        self.images = Some(images);
+        self
+    }
+
+    /// Wie es um ein Chatbild steht; stoesst das Laden an.
+    #[must_use]
+    pub fn image_state(&self, archive: &ChatArchive, image: &ChatImage) -> ChatImageState {
+        self.images.as_ref().map_or_else(
+            || ChatImageState::Failed("Bild nicht verfügbar.".into()),
+            |l| l.request(archive, image),
+        )
     }
 
     /// Fuer `--shot`: Favoriten und Name aus den Demodaten.
@@ -528,8 +548,8 @@ impl Client {
                 stream_id,
                 kind: StreamKind::Screen,
             } => self.screen.keyframe_requested(stream_id),
-            EventKind::OlderHistory { .. }
-            | EventKind::ClientMoved { .. }
+            EventKind::OlderHistory { archive, lines } => self.chat.add_older(archive, lines),
+            EventKind::ClientMoved { .. }
             | EventKind::ClientJoined { .. }
             | EventKind::ClientLeft { .. }
             | EventKind::FilesChanged { .. }
@@ -889,24 +909,66 @@ impl Client {
         self.chat.activate(index);
     }
 
+    /// Schliesst ein privates Gespraech.
+    pub fn close_conversation(&mut self, index: usize) {
+        self.chat.close(index);
+    }
+
+    /// Was in der leeren Eingabe steht.
+    #[must_use]
+    pub fn chat_placeholder(&self) -> String {
+        let conversation = &self.chat.conversations()[self.chat.active()];
+        crate::chat::placeholder(conversation, self.connected())
+    }
+
+    /// Holt die Seite vor der aeltesten Nachricht des offenen Gespraechs.
+    pub fn load_older(&mut self) {
+        if !self.connected() {
+            return;
+        }
+        if let Some((archive, before)) = self.chat.want_older() {
+            self.link.perform(Action::LoadOlder { archive, before });
+        }
+    }
+
     /// Schickt `text` ins offene Gespraech.
     pub fn send(&mut self, text: String) {
-        let target = match self.chat.active_kind() {
-            ConversationKind::Channel => ChatTarget::Channel,
-            ConversationKind::Server => ChatTarget::Server,
+        if let Some(target) = self.chat_target() {
+            self.link.perform(Action::SendChat { target, text });
+        }
+    }
+
+    /// Schickt Bilder ins offene Gespraech, eins nach dem anderen.
+    pub fn send_images(&mut self, paths: Vec<PathBuf>) {
+        let Some(target) = self.chat_target() else {
+            return;
+        };
+        for path in paths {
+            self.link.perform(Action::SendImage {
+                target: target.clone(),
+                path,
+            });
+        }
+    }
+
+    /// Wohin das offene Gespraech geht; privat nur, solange das Gegenueber
+    /// online ist.
+    fn chat_target(&mut self) -> Option<ChatTarget> {
+        match self.chat.active_kind() {
+            ConversationKind::Channel => Some(ChatTarget::Channel),
+            ConversationKind::Server => Some(ChatTarget::Server),
             ConversationKind::Private(peer) => {
                 let snapshot = self.link.snapshot();
-                let Some(c) = snapshot.clients.iter().find(|c| &c.fingerprint == peer) else {
+                let found = snapshot.clients.iter().find(|c| &c.fingerprint == peer);
+                if found.is_none() {
                     self.chat.system(
                         SystemKind::Info,
                         "Der Gesprächspartner ist nicht mehr online.",
                     );
-                    return;
-                };
-                ChatTarget::Client(c.id)
+                }
+                found.map(|c| ChatTarget::Client(c.id))
             }
-        };
-        self.link.perform(Action::SendChat { target, text });
+        }
     }
 
     pub fn toggle_mic(&mut self) {

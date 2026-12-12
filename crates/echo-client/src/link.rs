@@ -6,13 +6,17 @@
 //! als Task, ihr Ergebnis kommt als Ereignis zurueck.
 
 use std::collections::VecDeque;
-use std::sync::Arc;
+use std::path::PathBuf;
+use std::sync::{Arc, mpsc};
 use std::time::Duration;
 
 use echo_core::{
-    ChannelDraft, ChatLine, ConnectOptions, ConnectionState, EventKind, ServerSnapshot, Session,
+    ChannelDraft, ChatArchive, ChatLine, ConnectOptions, ConnectionState, EventKind,
+    ServerSnapshot, Session,
 };
-use echo_protocol::Role;
+use echo_protocol::{ChatScope, Role};
+
+use crate::chat_images::{check_image, refusal_line};
 
 /// Wohin eine Chatnachricht geht.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -36,6 +40,16 @@ pub enum Action {
     SendChat {
         target: ChatTarget,
         text: String,
+    },
+    /// Ein Bild in den Chat; geprueft wird es im Hintergrund.
+    SendImage {
+        target: ChatTarget,
+        path: PathBuf,
+    },
+    /// Die Seite vor `before`; kommt als `OlderHistory` zurueck.
+    LoadOlder {
+        archive: ChatArchive,
+        before: i64,
     },
     SetInputMuted(bool),
     SetOutputMuted(bool),
@@ -121,16 +135,54 @@ pub struct LiveLink {
     runtime: tokio::runtime::Handle,
     /// Fehler, die nicht aus der Session kommen (die Datei `known_hosts`).
     local: VecDeque<EventKind>,
+    /// Fehler aus Hintergrund-Tasks des Clients (Bilder pruefen).
+    failures: mpsc::Sender<EventKind>,
+    failed: mpsc::Receiver<EventKind>,
 }
 
 impl LiveLink {
     #[must_use]
     pub fn new(session: Session, runtime: tokio::runtime::Handle) -> Self {
+        let (failures, failed) = mpsc::channel();
         Self {
             session,
             runtime,
             local: VecDeque::new(),
+            failures,
+            failed,
         }
+    }
+
+    /// Prueft das Bild abseits der UI und schickt es dann.
+    fn send_image(&self, target: ChatTarget, path: PathBuf) {
+        let session = self.session.clone();
+        let failures = self.failures.clone();
+        self.runtime.spawn(async move {
+            let checked = {
+                let path = path.clone();
+                tokio::task::spawn_blocking(move || check_image(&path)).await
+            };
+            let size = match checked {
+                Ok(Ok(size)) => size,
+                Ok(Err(refusal)) => {
+                    let _ = failures.send(EventKind::Error(refusal_line(&path, &refusal)));
+                    return;
+                }
+                Err(_) => return,
+            };
+            let (scope, to) = match target {
+                ChatTarget::Server => (ChatScope::Server, 0),
+                ChatTarget::Channel => (ChatScope::Channel, 0),
+                ChatTarget::Client(id) => (ChatScope::Private, id),
+            };
+            let progress = echo_core::TransferProgress::new();
+            if let Err(e) = session.send_image(scope, to, &path, size, &progress).await {
+                let _ = failures.send(EventKind::Error(format!(
+                    "„{}“: {e}",
+                    path.file_name().unwrap_or_default().to_string_lossy()
+                )));
+            }
+        });
     }
 
     /// Faehrt eine Anfrage im Hintergrund. Ihr Fehler steht schon als
@@ -163,6 +215,7 @@ impl Link for LiveLink {
     fn next_event(&mut self) -> Option<EventKind> {
         self.local
             .pop_front()
+            .or_else(|| self.failed.try_recv().ok())
             .or_else(|| self.session.next_event().map(|e| e.kind))
     }
 
@@ -187,6 +240,12 @@ impl Link for LiveLink {
                     ChatTarget::Client(id) => s.send_private_message(id, &text).await,
                 }
             }),
+            Action::SendImage { target, path } => self.send_image(target, path),
+            Action::LoadOlder { archive, before } => {
+                let session = self.session.clone();
+                self.runtime
+                    .spawn(async move { session.load_older(archive, before).await });
+            }
             Action::SetInputMuted(muted) => {
                 self.spawn(|s| async move { s.set_input_muted(muted).await });
             }

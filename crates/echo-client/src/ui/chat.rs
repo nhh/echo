@@ -1,27 +1,36 @@
 //! Der Chat rechts: oben die Gespraeche (Kanal, Server, private) mit
 //! ungelesenen Nachrichten, darunter der Verlauf mit Tagen, der Linie
-//! "Neu" und gruppierten Nachrichten, unten die Eingabe. Die Eintraege
-//! entstehen ohne Zeichnen ([`entries`]); die Entity behaelt Eingabe und
-//! Scrollstand und meldet, was der Nutzer will, als [`ChatEvent`].
+//! "Neu", gruppierten Nachrichten, Links und Bildern, unten die Eingabe mit
+//! dem Knopf fuer Bilder. Die Eintraege entstehen ohne Zeichnen
+//! ([`entries`]); die Entity behaelt Eingabe und Scrollstand (am Ende
+//! kleben, beim Nachladen oben die Stelle halten) und meldet, was der Nutzer
+//! will, als [`ChatEvent`].
 
-use echo_core::text::day_label;
-use echo_core::{ChatLine, ChatScope, SystemKind, starts_group};
+use std::path::PathBuf;
+
+use echo_core::text::{day_label, find_links};
+use echo_core::{ChatImageState, ChatLine, ChatScope, SystemKind, starts_group};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::avatar::Avatar;
 use gpui_kit::component::badge::Badge;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::input::{Input, InputEvent, InputState, Paste};
+use gpui_kit::component::menu::ContextMenuExt as _;
+use gpui_kit::component::menu::PopupMenuItem;
 use gpui_kit::component::tab::{Tab, TabBar};
 use gpui_kit::component::{ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _};
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::{
-    AnyElement, AppContext as _, Context, Entity, EventEmitter, Hsla, InteractiveElement as _,
-    IntoElement, ParentElement as _, Render, ScrollHandle, StatefulInteractiveElement as _,
-    Styled as _, Subscription, Window, div, prelude::FluentBuilder as _, px,
+    AnyElement, App, AppContext as _, ClipboardEntry, ClipboardItem, Context, Entity, EventEmitter,
+    ExternalPaths, HighlightStyle, Hsla, ImageFormat, InteractiveElement as _, InteractiveText,
+    IntoElement, ObjectFit, ParentElement as _, PathPromptOptions, Pixels, Render, ScrollHandle,
+    StatefulInteractiveElement as _, Styled as _, StyledImage as _, StyledText, Subscription,
+    UnderlineStyle, Window, div, img, point, prelude::FluentBuilder as _, px,
 };
 use time::{Date, OffsetDateTime, UtcOffset};
 
 use crate::chat::ChatModel;
+use crate::chat_images::viewable_copy;
 use crate::client::Client;
 
 const INPUT_BAR_H: f32 = 72.0;
@@ -29,6 +38,11 @@ const INPUT_BAR_H: f32 = 72.0;
 const AVATAR_W: f32 = 24.0;
 const AVATAR_GAP: f32 = 12.0;
 const GROUP_GAP: f32 = 12.0;
+/// Groesser zeigt der Verlauf kein Bild; kleinere bleiben, wie sie sind.
+const IMAGE_MAX_W: f32 = 360.0;
+const IMAGE_MAX_H: f32 = 280.0;
+/// So nah am Ende gilt der Verlauf noch als "unten".
+const STICK_SLACK: f32 = 4.0;
 
 /// Was der Nutzer im Chat will.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -36,6 +50,11 @@ pub(crate) enum ChatEvent {
     Send(String),
     /// Ein anderes Gespraech oeffnen.
     Activate(usize),
+    /// Ein privates Gespraech schliessen.
+    Close(usize),
+    SendImages(Vec<PathBuf>),
+    /// Oben angekommen: die Seite davor holen.
+    LoadOlder,
 }
 
 /// Was im Verlauf steht.
@@ -48,6 +67,8 @@ pub(crate) enum Entry {
     Message {
         line: ChatLine,
         head: bool,
+        /// Wie es um das Bild steht, wenn die Nachricht eins ist.
+        image: Option<ChatImageState>,
     },
     System(ChatLine),
     Poke(ChatLine),
@@ -55,7 +76,12 @@ pub(crate) enum Entry {
 
 /// Die Eintraege des offenen Gespraechs.
 #[must_use]
-pub(crate) fn entries(chat: &ChatModel, offset: UtcOffset, today: Date) -> Vec<Entry> {
+pub(crate) fn entries(
+    chat: &ChatModel,
+    offset: UtcOffset,
+    today: Date,
+    image: impl Fn(&ChatLine) -> Option<ChatImageState>,
+) -> Vec<Entry> {
     let mut out = Vec::new();
     let mut previous: Option<&ChatLine> = None;
     for (key, line) in chat.visible() {
@@ -77,6 +103,7 @@ pub(crate) fn entries(chat: &ChatModel, offset: UtcOffset, today: Date) -> Vec<E
             Entry::Message {
                 line: line.clone(),
                 head: divided || starts_group(previous, line),
+                image: image(line),
             }
         });
         previous = Some(line);
@@ -86,6 +113,40 @@ pub(crate) fn entries(chat: &ChatModel, offset: UtcOffset, today: Date) -> Vec<E
 
 fn local(line: &ChatLine, offset: UtcOffset) -> OffsetDateTime {
     OffsetDateTime::from(line.time).to_offset(offset)
+}
+
+/// Wie gross ein Bild im Verlauf steht: hoechstens [`IMAGE_MAX_W`] mal
+/// [`IMAGE_MAX_H`], Seitenverhaeltnis gehalten, nie vergroessert.
+#[must_use]
+pub(crate) fn fit_image(width: u32, height: u32) -> (f32, f32) {
+    #[allow(clippy::cast_precision_loss)] // Bildseiten bis 16384 passen genau.
+    let (w, h) = (width.max(1) as f32, height.max(1) as f32);
+    let scale = (IMAGE_MAX_W / w).min(IMAGE_MAX_H / h).min(1.0);
+    (w * scale, h * scale)
+}
+
+/// Die Endung, unter der ein eingefuegtes Bild gespeichert wird; `None` fuer
+/// Formate, die der Chat nicht nimmt.
+#[must_use]
+pub(crate) fn pasted_extension(format: ImageFormat) -> Option<&'static str> {
+    match format {
+        ImageFormat::Png => Some("png"),
+        ImageFormat::Jpeg => Some("jpg"),
+        ImageFormat::Gif => Some("gif"),
+        ImageFormat::Webp => Some("webp"),
+        ImageFormat::Bmp => Some("bmp"),
+        _ => None,
+    }
+}
+
+/// "1 neue Nachricht", "3 neue Nachrichten".
+#[must_use]
+pub(crate) fn unseen_label(count: u32) -> String {
+    if count == 1 {
+        "1 neue Nachricht".to_owned()
+    } else {
+        format!("{count} neue Nachrichten")
+    }
 }
 
 /// "14:05" in der Zeitzone des Nutzers.
@@ -99,6 +160,7 @@ pub(crate) fn clock(line: &ChatLine, offset: UtcOffset) -> String {
 struct ConversationTab {
     name: String,
     unread: u32,
+    closable: bool,
 }
 
 /// Der Chat mit Eingabe und Scrollstand.
@@ -110,6 +172,16 @@ pub(crate) struct ChatPane {
     entries: Vec<Entry>,
     offset: UtcOffset,
     revision: Option<u64>,
+    /// Ein Bild laedt noch: der naechste Abgleich fragt wieder nach.
+    images_pending: bool,
+    /// Der Verlauf folgt neuen Nachrichten, bis der Nutzer hochscrollt.
+    stuck: bool,
+    /// Neue Nachrichten, seit der Nutzer hochgescrollt hat.
+    unseen: u32,
+    /// Abstand zum Ende, der nach dem Nachladen oben gehalten wird.
+    keep_from_bottom: Option<Pixels>,
+    has_older: bool,
+    placeholder: String,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -131,29 +203,123 @@ impl ChatPane {
             entries: Vec::new(),
             offset: UtcOffset::UTC,
             revision: None,
+            images_pending: false,
+            stuck: true,
+            unseen: 0,
+            keep_from_bottom: None,
+            has_older: false,
+            placeholder: String::new(),
             _subscriptions: vec![enter],
         }
     }
 
-    /// Uebernimmt den Stand des Chats, wenn er sich geaendert hat.
-    pub(crate) fn sync(&mut self, client: &Client, cx: &mut Context<Self>) {
+    /// Uebernimmt den Stand des Chats, wenn er sich geaendert hat oder ein
+    /// Bild noch laedt.
+    pub(crate) fn sync(&mut self, client: &Client, window: &mut Window, cx: &mut Context<Self>) {
         let chat = client.chat();
-        if self.revision == Some(chat.revision()) {
+        if self.revision == Some(chat.revision()) && !self.images_pending {
             return;
         }
+        let switched = self.active != chat.active() || self.revision.is_none();
         self.revision = Some(chat.revision());
         self.offset = client.offset();
         let today = OffsetDateTime::now_utc().to_offset(self.offset).date();
-        self.entries = entries(chat, self.offset, today);
+        let entries = entries(chat, self.offset, today, |line| {
+            line.image
+                .as_ref()
+                .map(|i| client.image_state(&line.archive, i))
+        });
+        self.images_pending = entries.iter().any(|e| {
+            matches!(
+                e,
+                Entry::Message {
+                    image: Some(ChatImageState::Loading),
+                    ..
+                }
+            )
+        });
+        self.follow(&entries, switched);
+        self.entries = entries;
         self.tabs = chat
             .conversations()
             .iter()
             .map(|c| ConversationTab {
                 name: c.name.clone(),
                 unread: c.unread,
+                closable: matches!(c.kind, crate::chat::ConversationKind::Private(_)),
             })
             .collect();
         self.active = chat.active();
+        self.has_older = chat.has_older();
+        let placeholder = client.chat_placeholder();
+        if placeholder != self.placeholder {
+            self.input.update(cx, |s, cx| {
+                s.set_placeholder(placeholder.clone(), window, cx);
+            });
+            self.placeholder = placeholder;
+        }
+        cx.notify();
+    }
+
+    /// Haelt die Stelle im Verlauf: unten bleibt unten; kam oben Aelteres
+    /// dazu, bleibt der Abstand zum Ende; neue Nachrichten beim
+    /// Hochgescrollt-Sein zaehlen fuer den Hinweis.
+    fn follow(&mut self, entries: &[Entry], switched: bool) {
+        if switched {
+            self.stuck = true;
+            self.unseen = 0;
+        }
+        if self.stuck {
+            self.scroll.scroll_to_bottom();
+            return;
+        }
+        let last = |list: &[Entry]| list.iter().rev().find_map(message_key);
+        if last(entries) == last(&self.entries) {
+            let bottom = self.scroll.max_offset().y + self.scroll.offset().y;
+            self.keep_from_bottom = Some(bottom);
+        } else {
+            let fresh = entries
+                .iter()
+                .rev()
+                .take_while(|e| message_key(e) != last(&self.entries))
+                .filter(|e| matches!(e, Entry::Message { line, .. } if !line.own))
+                .count();
+            self.unseen += u32::try_from(fresh).unwrap_or(u32::MAX);
+        }
+    }
+
+    /// Nach dem Layout mit dem neuen Inhalt: den gemerkten Abstand zum Ende
+    /// wieder herstellen.
+    fn restore_position(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(bottom) = self.keep_from_bottom.take() else {
+            return;
+        };
+        let scroll = self.scroll.clone();
+        let this = cx.entity().downgrade();
+        window.on_next_frame(move |_, cx| {
+            let max = scroll.max_offset().y;
+            scroll.set_offset(point(px(0.), (bottom - max).min(px(0.))));
+            let _ = this.update(cx, |_, cx| cx.notify());
+        });
+    }
+
+    /// Nach jedem Scrollen: unten angekommen klebt der Verlauf wieder, oben
+    /// angekommen kommt die Seite davor.
+    fn scrolled(&mut self, cx: &mut Context<Self>) {
+        let (offset, max) = (self.scroll.offset().y, self.scroll.max_offset().y);
+        self.stuck = offset <= -max + px(STICK_SLACK);
+        if self.stuck {
+            self.unseen = 0;
+        }
+        if offset >= px(-STICK_SLACK) && self.has_older {
+            cx.emit(ChatEvent::LoadOlder);
+        }
+        cx.notify();
+    }
+
+    fn jump_to_end(&mut self, cx: &mut Context<Self>) {
+        self.stuck = true;
+        self.unseen = 0;
         self.scroll.scroll_to_bottom();
         cx.notify();
     }
@@ -164,10 +330,73 @@ impl ChatPane {
             return;
         }
         self.input.update(cx, |s, cx| s.set_value("", window, cx));
+        self.jump_to_end(cx);
         cx.emit(ChatEvent::Send(text));
     }
 
-    fn entry(&self, entry: &Entry, cx: &Context<Self>) -> AnyElement {
+    fn pick_images(cx: &mut Context<Self>) {
+        let picked = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: true,
+            prompt: Some("Bild senden".into()),
+        });
+        cx.spawn(async move |this, cx| {
+            if let Ok(Ok(Some(paths))) = picked.await {
+                let _ = this.update(cx, |this, cx| this.send_images(paths, cx));
+            }
+        })
+        .detach();
+    }
+
+    fn send_images(&mut self, paths: Vec<PathBuf>, cx: &mut Context<Self>) {
+        if paths.is_empty() {
+            return;
+        }
+        self.jump_to_end(cx);
+        cx.emit(ChatEvent::SendImages(paths));
+    }
+
+    /// Strg+V: ein Bild in der Zwischenablage geht in den Chat, Text in die
+    /// Eingabe wie immer.
+    fn paste(cx: &mut Context<Self>) {
+        let Some(item) = cx.read_from_clipboard() else {
+            return;
+        };
+        let mut files = Vec::new();
+        let mut pictures = Vec::new();
+        for entry in item.entries() {
+            match entry {
+                ClipboardEntry::ExternalPaths(paths) => files.extend(paths.paths().iter().cloned()),
+                ClipboardEntry::Image(image) => {
+                    if let Some(ext) = pasted_extension(image.format) {
+                        pictures.push((image.bytes.clone(), image.id, ext));
+                    }
+                }
+                ClipboardEntry::String(_) => {}
+            }
+        }
+        if files.is_empty() && pictures.is_empty() {
+            return;
+        }
+        cx.stop_propagation();
+        let write = cx.background_spawn(async move {
+            for (bytes, id, ext) in pictures {
+                let path = std::env::temp_dir().join(format!("echo-eingefuegt-{id}.{ext}"));
+                if std::fs::write(&path, bytes).is_ok() {
+                    files.push(path);
+                }
+            }
+            files
+        });
+        cx.spawn(async move |this, cx| {
+            let files = write.await;
+            let _ = this.update(cx, |this, cx| this.send_images(files, cx));
+        })
+        .detach();
+    }
+
+    fn entry(&self, index: usize, entry: &Entry, cx: &Context<Self>) -> AnyElement {
         let muted = cx.theme().muted_foreground;
         match entry {
             Entry::Day(label) => divider(label, cx.theme().border, muted),
@@ -203,16 +432,36 @@ impl ChatPane {
                         .child(clock(line, self.offset)),
                 )
                 .into_any_element(),
-            Entry::Message { line, head } => {
-                let text = div().pl(px(AVATAR_W + AVATAR_GAP)).child(line.text.clone());
+            Entry::Message { line, head, image } => {
+                let body = match image {
+                    Some(state) => picture(line, state, cx),
+                    None => message_text(index, &line.text, cx),
+                };
+                let text = with_copy_menu(
+                    div()
+                        .id(("message", index))
+                        .pl(px(AVATAR_W + AVATAR_GAP))
+                        .child(body),
+                    line.text.clone(),
+                );
                 if *head {
+                    let name_color = if line.own {
+                        cx.theme().primary
+                    } else {
+                        cx.theme().foreground
+                    };
                     v_flex()
                         .mt(px(GROUP_GAP))
                         .child(
                             h_flex()
                                 .gap(px(AVATAR_GAP))
                                 .child(Avatar::new().name(line.from.clone()).small())
-                                .child(div().font_semibold().child(line.from.clone()))
+                                .child(
+                                    div()
+                                        .font_semibold()
+                                        .text_color(name_color)
+                                        .child(line.from.clone()),
+                                )
                                 .child(
                                     div()
                                         .text_xs()
@@ -223,11 +472,200 @@ impl ChatPane {
                         .child(text)
                         .into_any_element()
                 } else {
-                    text.into_any_element()
+                    text
                 }
             }
         }
     }
+
+    fn tabs(&self, cx: &mut Context<Self>) -> AnyElement {
+        let mut tabs = TabBar::new("conversations")
+            .underline()
+            .selected_index(self.active)
+            .on_click(cx.listener(|_, index: &usize, _, cx| cx.emit(ChatEvent::Activate(*index))));
+        for (index, tab) in self.tabs.iter().enumerate() {
+            let suffix = h_flex()
+                .gap_1()
+                .when(tab.unread > 0, |s| {
+                    s.child(Badge::new().count(tab.unread as usize))
+                })
+                .when(tab.closable, |s| {
+                    s.child(
+                        Button::new(("close", index))
+                            .ghost()
+                            .xsmall()
+                            .icon(IconName::X)
+                            .tooltip("Gespräch schließen")
+                            .on_click(cx.listener(move |_, _, _, cx| {
+                                cx.stop_propagation();
+                                cx.emit(ChatEvent::Close(index));
+                            })),
+                    )
+                });
+            tabs = tabs.child(Tab::new().label(tab.name.clone()).suffix(suffix));
+        }
+        tabs.into_any_element()
+    }
+
+    fn history(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        self.restore_position(window, cx);
+        // Passt alles auf den Schirm, kommt nie ein Scrollen: dann gleich
+        // nachladen.
+        if self.has_older && self.scroll.max_offset().y <= px(0.) && !self.entries.is_empty() {
+            cx.defer_in(window, |_, _, cx| cx.emit(ChatEvent::LoadOlder));
+        }
+        let mut history = v_flex()
+            .id("history")
+            .size_full()
+            .px_6()
+            .py_2()
+            .gap_1()
+            .overflow_y_scroll()
+            .track_scroll(&self.scroll)
+            // Erst nach dem Scrollen selbst steht der neue Versatz fest.
+            .on_scroll(cx.listener(|_, _, window, cx| {
+                cx.defer_in(window, |this, _, cx| this.scrolled(cx));
+            }));
+        for (index, entry) in self.entries.iter().enumerate() {
+            history = history.child(self.entry(index, entry, cx));
+        }
+        div()
+            .id("history-area")
+            .relative()
+            .flex_1()
+            .min_h_0()
+            .drag_over::<ExternalPaths>(|style, _, _, cx| {
+                style.bg(cx.theme().primary.opacity(0.08))
+            })
+            .on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| {
+                this.send_images(paths.paths().to_vec(), cx);
+            }))
+            .child(history)
+            .when(!self.stuck && self.unseen > 0, |area| {
+                area.child(
+                    div().absolute().bottom_3().right_6().child(
+                        Button::new("jump")
+                            .primary()
+                            .small()
+                            .icon(IconName::ArrowDown)
+                            .label(unseen_label(self.unseen))
+                            .on_click(cx.listener(|this, _, _, cx| this.jump_to_end(cx))),
+                    ),
+                )
+            })
+            .into_any_element()
+    }
+}
+
+/// Woran eine Nachricht im Verlauf wiederzuerkennen ist.
+fn message_key(entry: &Entry) -> Option<(std::time::SystemTime, i64)> {
+    match entry {
+        Entry::Message { line, .. } | Entry::System(line) | Entry::Poke(line) => {
+            Some((line.time, line.seq))
+        }
+        Entry::Day(_) | Entry::New => None,
+    }
+}
+
+/// Der Text einer Nachricht; Links sind blau, unterstrichen und oeffnen
+/// den Browser.
+fn message_text(index: usize, text: &str, cx: &Context<ChatPane>) -> AnyElement {
+    let links = find_links(text);
+    if links.is_empty() {
+        return div().child(text.to_owned()).into_any_element();
+    }
+    let style = HighlightStyle {
+        color: Some(cx.theme().blue),
+        underline: Some(UnderlineStyle {
+            thickness: px(1.),
+            ..UnderlineStyle::default()
+        }),
+        ..HighlightStyle::default()
+    };
+    let ranges: Vec<_> = links.iter().map(echo_core::text::LinkSpan::range).collect();
+    let urls: Vec<String> = ranges.iter().map(|r| text[r.clone()].to_owned()).collect();
+    let styled =
+        StyledText::new(text.to_owned()).with_highlights(ranges.iter().map(|r| (r.clone(), style)));
+    InteractiveText::new(("text", index), styled)
+        .on_click(ranges, move |link, _, cx| cx.open_url(&urls[link]))
+        .into_any_element()
+}
+
+/// Ein Bild im Verlauf: Platz nach den Massen des Absenders, damit nichts
+/// springt; ein Klick oeffnet es im Bildbetrachter des Systems.
+fn picture(line: &ChatLine, state: &ChatImageState, cx: &Context<ChatPane>) -> AnyElement {
+    let (w, h) = line
+        .image
+        .as_ref()
+        .map_or((IMAGE_MAX_W, IMAGE_MAX_H), |i| fit_image(i.width, i.height));
+    let frame = div()
+        .w(px(w))
+        .max_w_full()
+        .h(px(h))
+        .mt_1()
+        .rounded_md()
+        .overflow_hidden()
+        .border_1()
+        .border_color(cx.theme().border);
+    match state {
+        ChatImageState::Ready(path) => {
+            let open = path.clone();
+            frame
+                .id(("image", line.seq.unsigned_abs()))
+                .cursor_pointer()
+                .on_click(move |_, _, cx: &mut App| open_picture(open.clone(), cx))
+                .child(img(path.clone()).size_full().object_fit(ObjectFit::Contain))
+                .into_any_element()
+        }
+        ChatImageState::Loading => frame
+            .flex()
+            .items_center()
+            .justify_center()
+            .bg(cx.theme().muted)
+            .child(Icon::new(IconName::LoaderCircle).text_color(cx.theme().muted_foreground))
+            .into_any_element(),
+        ChatImageState::Failed(reason) => h_flex()
+            .gap_2()
+            .text_sm()
+            .text_color(cx.theme().muted_foreground)
+            .child(Icon::new(IconName::ImageOff).small())
+            .child(reason.clone())
+            .into_any_element(),
+    }
+}
+
+/// Oeffnet ein Chatbild im Bildbetrachter des Systems; die Kopie mit Endung
+/// entsteht abseits der UI.
+fn open_picture(cached: PathBuf, cx: &mut App) {
+    let dir = std::env::temp_dir().join("echo-bilder");
+    let copy = cx
+        .background_executor()
+        .spawn(async move { viewable_copy(&cached, &dir) });
+    cx.spawn(async move |cx| {
+        if let Ok(path) = copy.await {
+            cx.update(|cx| cx.open_with_system(&path));
+        }
+    })
+    .detach();
+}
+
+/// Rechtsklick auf eine Nachricht: der Text in die Zwischenablage. Der
+/// Verlauf laesst sich nicht markieren.
+fn with_copy_menu(line: gpui_kit::Stateful<gpui_kit::Div>, text: String) -> AnyElement {
+    if text.is_empty() {
+        return line.into_any_element();
+    }
+    line.context_menu(move |menu, _, _| {
+        let text = text.clone();
+        menu.item(
+            PopupMenuItem::new("Text kopieren")
+                .icon(IconName::Copy)
+                .on_click(move |_, _, cx| {
+                    cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
+                }),
+        )
+    })
+    .into_any_element()
 }
 
 fn divider(label: &str, line: Hsla, text: Hsla) -> AnyElement {
@@ -243,40 +681,19 @@ fn divider(label: &str, line: Hsla, text: Hsla) -> AnyElement {
 fn system_icon(kind: Option<SystemKind>) -> IconName {
     match kind {
         Some(SystemKind::Error) => IconName::CircleX,
-        Some(SystemKind::Join) => IconName::CircleCheck,
+        Some(SystemKind::Join) => IconName::LogIn,
+        Some(SystemKind::Leave) => IconName::LogOut,
+        Some(SystemKind::Away) => IconName::Moon,
         Some(SystemKind::Poke) => IconName::Bell,
-        _ => IconName::Info,
+        Some(SystemKind::Info) | None => IconName::Info,
     }
 }
 
 impl Render for ChatPane {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let mut tabs = TabBar::new("conversations")
-            .underline()
-            .selected_index(self.active)
-            .on_click(cx.listener(|_, index: &usize, _, cx| cx.emit(ChatEvent::Activate(*index))));
-        for tab in &self.tabs {
-            tabs = tabs.child(
-                Tab::new()
-                    .label(tab.name.clone())
-                    .when(tab.unread > 0, |t| {
-                        t.suffix(Badge::new().count(tab.unread as usize))
-                    }),
-            );
-        }
-        let mut history = v_flex()
-            .id("history")
-            .flex_1()
-            .min_h_0()
-            .px_6()
-            .py_2()
-            .gap_1()
-            .overflow_y_scroll()
-            .track_scroll(&self.scroll);
-        for entry in &self.entries {
-            history = history.child(self.entry(entry, cx));
-        }
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let has_text = !self.input.read(cx).value().trim().is_empty();
+        let tabs = self.tabs(cx);
+        let history = self.history(window, cx);
         v_flex()
             .flex_1()
             .min_h_0()
@@ -289,7 +706,19 @@ impl Render for ChatPane {
                     .gap_2()
                     .border_t_1()
                     .border_color(cx.theme().border)
-                    .child(div().flex_1().child(Input::new(&self.input)))
+                    .child(
+                        Button::new("image")
+                            .ghost()
+                            .icon(IconName::ImagePlus)
+                            .tooltip("Bild senden")
+                            .on_click(cx.listener(|_, _, _, cx| Self::pick_images(cx))),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .capture_action(cx.listener(|_, _: &Paste, _, cx| Self::paste(cx)))
+                            .child(Input::new(&self.input)),
+                    )
                     .child(
                         Button::new("send")
                             .primary()
@@ -326,7 +755,7 @@ mod tests {
             ..last
         });
         let today = OffsetDateTime::now_utc().date();
-        let all = entries(&chat, UtcOffset::UTC, today);
+        let all = entries(&chat, UtcOffset::UTC, today, |_| None);
         assert!(matches!(all[0], Entry::Day(_)), "{all:?}");
         let heads = all
             .iter()
@@ -344,7 +773,7 @@ mod tests {
             ..ChatLine::system(SystemKind::Poke, "stupst dich an")
         };
         chat.add(poke);
-        let all = entries(&chat, UtcOffset::UTC, today);
+        let all = entries(&chat, UtcOffset::UTC, today, |_| None);
         assert!(matches!(all[all.len() - 2], Entry::System(_)));
         assert!(matches!(all[all.len() - 1], Entry::Poke(_)));
     }
@@ -363,6 +792,28 @@ mod tests {
     #[test]
     fn system_lines_have_icons() {
         assert_eq!(system_icon(Some(SystemKind::Error)), IconName::CircleX);
+        assert_eq!(system_icon(Some(SystemKind::Join)), IconName::LogIn);
         assert_eq!(system_icon(None), IconName::Info);
+    }
+
+    #[test]
+    fn images_shrink_into_the_box_and_never_grow() {
+        assert_eq!(fit_image(100, 50), (100.0, 50.0));
+        assert_eq!(fit_image(720, 280), (360.0, 140.0));
+        assert_eq!(fit_image(280, 560), (140.0, 280.0));
+        assert_eq!(fit_image(0, 0), (1.0, 1.0));
+    }
+
+    #[test]
+    fn pasted_pictures_keep_their_format() {
+        assert_eq!(pasted_extension(ImageFormat::Png), Some("png"));
+        assert_eq!(pasted_extension(ImageFormat::Jpeg), Some("jpg"));
+        assert_eq!(pasted_extension(ImageFormat::Svg), None);
+    }
+
+    #[test]
+    fn the_jump_pill_counts() {
+        assert_eq!(unseen_label(1), "1 neue Nachricht");
+        assert_eq!(unseen_label(4), "4 neue Nachrichten");
     }
 }
