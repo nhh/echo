@@ -1,0 +1,634 @@
+//! Der Dateibereich des eigenen Kanals (wie `FilesPane.cs`): oben der Pfad
+//! mit "Neuer Ordner" und "Hochladen …", darunter die Liste, unten die
+//! laufende Uebertragung und der belegte Platz. Dateien aus dem System
+//! werden durch Ablegen hochgeladen, Eintraege durch Ziehen auf einen
+//! Ordner oder eine Stufe des Pfads verschoben.
+
+use echo_core::text::{FileKind, file_tag, format_bytes, format_progress, format_rate};
+use echo_protocol::FileEntryDto;
+use gpui_kit::assets::IconName;
+use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::form::{Field, Form};
+use gpui_kit::component::input::{Input, InputState};
+use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenu, PopupMenuItem};
+use gpui_kit::component::progress::Progress;
+use gpui_kit::component::{
+    ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt, WindowExt as _,
+};
+use gpui_kit::component::{h_flex, v_flex};
+use gpui_kit::{
+    AnyElement, App, AppContext as _, ClickEvent, Context, Entity, ExternalPaths, Hsla,
+    InteractiveElement as _, IntoElement, ParentElement as _, PathPromptOptions, Render,
+    SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
+    prelude::FluentBuilder as _, px,
+};
+use time::OffsetDateTime;
+
+use super::ClientView;
+use crate::files::{Direction, TransferState, count, join, uploaded_label};
+
+const ROW_H: f32 = 44.0;
+const TILE: f32 = 28.0;
+const SIZE_COL: f32 = 88.0;
+const BY_COL: f32 = 140.0;
+const WHEN_COL: f32 = 120.0;
+const DIALOG_W: f32 = 420.0;
+const FOOTER_H: f32 = 56.0;
+const QUOTA_W: f32 = 180.0;
+
+/// Gezogene Eintraege des Dateibereichs.
+#[derive(Clone)]
+struct DraggedFiles {
+    ids: Vec<String>,
+    label: SharedString,
+}
+
+impl Render for DraggedFiles {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        h_flex()
+            .px_2()
+            .py_1()
+            .gap_1()
+            .rounded_md()
+            .bg(cx.theme().popover)
+            .border_1()
+            .border_color(cx.theme().border)
+            .text_sm()
+            .child(Icon::new(IconName::File).xsmall())
+            .child(self.label.clone())
+    }
+}
+
+/// Der ganze Bereich.
+pub(super) fn render(view: &ClientView, narrow: bool, cx: &mut Context<ClientView>) -> AnyElement {
+    let files = view.client.files();
+    let snapshot = view.client.snapshot();
+    let channel_name = snapshot
+        .own_channel()
+        .map_or_else(|| "Kanal".to_owned(), |c| c.name.clone());
+    let body = if files.channel() == 0 {
+        note("Kein Kanal.", cx)
+    } else if let Some(error) = files.error() {
+        div()
+            .p_6()
+            .text_color(cx.theme().danger)
+            .child(error.to_owned())
+            .into_any_element()
+    } else if files.entries().is_empty() && files.is_loading() {
+        note("Lade …", cx)
+    } else if files.entries().is_empty() {
+        empty(cx)
+    } else {
+        table(view, narrow, cx)
+    };
+    v_flex()
+        .id("files")
+        .flex_1()
+        .min_h_0()
+        .drag_over::<ExternalPaths>(|style, _, _, cx| style.bg(cx.theme().primary.opacity(0.08)))
+        .on_drop(cx.listener(|this, paths: &ExternalPaths, window, cx| {
+            this.client.upload(paths.paths().to_vec());
+            this.after_change(window, cx);
+        }))
+        .child(toolbar(view, &channel_name, cx))
+        .child(div().flex_1().min_h_0().child(body))
+        .child(footer(view, narrow, cx))
+        .into_any_element()
+}
+
+fn note(text: &str, cx: &Context<ClientView>) -> AnyElement {
+    div()
+        .p_6()
+        .text_color(cx.theme().muted_foreground)
+        .child(text.to_owned())
+        .into_any_element()
+}
+
+fn empty(cx: &mut Context<ClientView>) -> AnyElement {
+    v_flex()
+        .p_6()
+        .gap_1()
+        .items_center()
+        .text_color(cx.theme().muted_foreground)
+        .child(div().font_semibold().child("Dieser Ordner ist leer."))
+        .child(
+            h_flex()
+                .gap_1()
+                .child("Dateien hierher ziehen oder")
+                .child(
+                    Button::new("files-empty-upload")
+                        .link()
+                        .label("hochladen")
+                        .on_click(cx.listener(|_, _, _, cx| pick_uploads(cx))),
+                )
+                .child("."),
+        )
+        .into_any_element()
+}
+
+/// Pfad, "Neuer Ordner", "Hochladen …".
+fn toolbar(view: &ClientView, channel_name: &str, cx: &mut Context<ClientView>) -> AnyElement {
+    let files = view.client.files();
+    let crumbs = files.breadcrumb(channel_name);
+    let last = crumbs.len() - 1;
+    let mut path = h_flex().flex_1().min_w_0().gap_1().overflow_hidden();
+    for (i, crumb) in crumbs.into_iter().enumerate() {
+        if i > 0 {
+            path = path.child(
+                Icon::new(IconName::ChevronRight)
+                    .xsmall()
+                    .text_color(cx.theme().muted_foreground),
+            );
+        }
+        let target = crumb.path.clone();
+        let into = crumb.path.clone();
+        let step = div()
+            .id(("crumb", i))
+            .px_1()
+            .rounded_sm()
+            .truncate()
+            .when(i == last, StyledExt::font_semibold)
+            .when(i < last, |s| {
+                s.cursor_pointer()
+                    .text_color(cx.theme().muted_foreground)
+                    .hover(|s| s.text_color(cx.theme().foreground))
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.client.enter_folder(&target);
+                        this.after_change(window, cx);
+                    }))
+            })
+            .drag_over::<DraggedFiles>(|s, _, _, cx| s.bg(cx.theme().primary.opacity(0.15)))
+            .on_drop(
+                cx.listener(move |this, dragged: &DraggedFiles, window, cx| {
+                    this.client.move_files(&dragged.ids, &into);
+                    this.after_change(window, cx);
+                }),
+            )
+            .child(crumb.label);
+        path = path.child(step);
+    }
+    let online = view.client.connected();
+    h_flex()
+        .px_6()
+        .py_2()
+        .gap_2()
+        .border_b_1()
+        .border_color(cx.theme().border)
+        .child(path)
+        .child(
+            Button::new("files-folder")
+                .ghost()
+                .small()
+                .icon(IconName::FolderPlus)
+                .tooltip("Neuer Ordner")
+                .disabled(!online)
+                .on_click(cx.listener(|_, _, window, cx| {
+                    let view = cx.entity();
+                    ask_name(view, NameAsk::NewFolder, window, cx);
+                })),
+        )
+        .child(
+            Button::new("files-upload")
+                .primary()
+                .small()
+                .icon(IconName::Upload)
+                .label("Hochladen …")
+                .disabled(!online)
+                .on_click(cx.listener(|_, _, _, cx| pick_uploads(cx))),
+        )
+        .into_any_element()
+}
+
+fn pick_uploads(cx: &mut Context<ClientView>) {
+    let picked = cx.prompt_for_paths(PathPromptOptions {
+        files: true,
+        directories: false,
+        multiple: true,
+        prompt: Some("Dateien hochladen".into()),
+    });
+    cx.spawn(async move |this, cx| {
+        if let Ok(Ok(Some(paths))) = picked.await {
+            let _ = this.update(cx, |this, cx| {
+                this.client.upload(paths);
+                cx.notify();
+            });
+        }
+    })
+    .detach();
+}
+
+fn table(view: &ClientView, narrow: bool, cx: &mut Context<ClientView>) -> AnyElement {
+    let files = view.client.files();
+    let offset = view.client.offset();
+    let now = OffsetDateTime::now_utc();
+    let muted = cx.theme().muted_foreground;
+    let mut list = v_flex()
+        .id("file-list")
+        .size_full()
+        .overflow_y_scroll()
+        .px_4();
+    if !narrow {
+        list = list.child(
+            h_flex()
+                .h(px(32.))
+                .px_2()
+                .gap_3()
+                .text_xs()
+                .text_color(muted)
+                .child(div().w(px(TILE)))
+                .child(div().flex_1().child("Name"))
+                .child(div().w(px(SIZE_COL)).text_right().child("Größe"))
+                .child(div().w(px(BY_COL)).child("Von"))
+                .child(div().w(px(WHEN_COL)).child("Wann")),
+        );
+    }
+    let selection = files.selection();
+    for (index, entry) in files.entries().iter().enumerate() {
+        let when = uploaded_label(entry.uploaded_at, offset, now);
+        let selected = files.is_selected(&entry.id);
+        list = list.child(row(index, entry, &when, selected, &selection, narrow, cx));
+    }
+    list.into_any_element()
+}
+
+#[allow(clippy::too_many_arguments)] // Eine Zeile braucht ihren ganzen Zusammenhang.
+fn row(
+    index: usize,
+    entry: &FileEntryDto,
+    when: &str,
+    selected: bool,
+    selection: &[FileEntryDto],
+    narrow: bool,
+    cx: &mut Context<ClientView>,
+) -> AnyElement {
+    let muted = cx.theme().muted_foreground;
+    let size = if entry.is_folder {
+        String::new()
+    } else {
+        format_bytes(entry.size)
+    };
+    let name = v_flex()
+        .flex_1()
+        .min_w_0()
+        .child(
+            div()
+                .truncate()
+                .when(entry.is_folder, StyledExt::font_semibold)
+                .child(entry.name.clone()),
+        )
+        .when(narrow, |col| {
+            col.child(
+                div()
+                    .text_xs()
+                    .text_color(muted)
+                    .truncate()
+                    .child(format!("{when} · {}", entry.uploaded_by_name)),
+            )
+        });
+    // Gezogen wird die Auswahl, wenn die Zeile dazugehoert, sonst nur sie.
+    let dragged: Vec<FileEntryDto> = if selected {
+        selection.to_vec()
+    } else {
+        vec![entry.clone()]
+    };
+    let drag = DraggedFiles {
+        ids: dragged.iter().map(|e| e.id.clone()).collect(),
+        label: count(dragged.len(), "Eintrag verschieben", "Einträge verschieben").into(),
+    };
+    let opened = entry.clone();
+    let line = h_flex()
+        .id(("file", index))
+        .h(px(ROW_H))
+        .px_2()
+        .gap_3()
+        .rounded_md()
+        .when(selected, |s| s.bg(cx.theme().accent))
+        .hover(|s| s.bg(cx.theme().accent.opacity(0.6)))
+        .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
+            if event.click_count() >= 2 {
+                this.client.open_file(&opened);
+            } else {
+                let keys = event.modifiers();
+                this.client
+                    .click_file(index, keys.control || keys.platform, keys.shift);
+            }
+            this.after_change(window, cx);
+        }))
+        .on_mouse_down(
+            gpui_kit::MouseButton::Right,
+            cx.listener(move |this, _, _, cx| {
+                this.client.select_file_for_menu(index);
+                cx.notify();
+            }),
+        )
+        .on_drag(drag, |d, _, _, cx| cx.new(|_| d.clone()))
+        .child(tile(entry, cx))
+        .child(name)
+        .child(
+            div()
+                .w(px(SIZE_COL))
+                .text_right()
+                .text_color(muted)
+                .child(size),
+        )
+        .when(!narrow, |r| {
+            r.child(
+                div()
+                    .w(px(BY_COL))
+                    .truncate()
+                    .text_color(muted)
+                    .child(entry.uploaded_by_name.clone()),
+            )
+            .child(
+                div()
+                    .w(px(WHEN_COL))
+                    .text_color(muted)
+                    .child(when.to_owned()),
+            )
+        });
+    let line = if entry.is_folder {
+        let into = entry.name.clone();
+        line.drag_over::<DraggedFiles>(|s, _, _, cx| s.border_1().border_color(cx.theme().primary))
+            .on_drop(
+                cx.listener(move |this, dragged: &DraggedFiles, window, cx| {
+                    let folder = join(this.client.files().folder(), &into);
+                    this.client.move_files(&dragged.ids, &folder);
+                    this.after_change(window, cx);
+                }),
+            )
+    } else {
+        line
+    };
+    let owner = cx.entity();
+    line.context_menu(move |menu, _, cx| file_menu(menu, &owner, cx))
+        .into_any_element()
+}
+
+/// Die farbige Kachel mit Ordner-Symbol oder Dateiendung.
+fn tile(entry: &FileEntryDto, cx: &Context<ClientView>) -> AnyElement {
+    let kind = FileKind::of(&entry.name, entry.is_folder);
+    let color = kind_color(kind, cx);
+    let inner = if entry.is_folder {
+        Icon::new(IconName::Folder)
+            .small()
+            .text_color(color)
+            .into_any_element()
+    } else {
+        div()
+            .text_size(px(9.))
+            .font_semibold()
+            .text_color(color)
+            .child(file_tag(&entry.name))
+            .into_any_element()
+    };
+    div()
+        .size(px(TILE))
+        .flex_none()
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded_md()
+        .bg(color.opacity(0.15))
+        .child(inner)
+        .into_any_element()
+}
+
+fn kind_color(kind: FileKind, cx: &Context<ClientView>) -> Hsla {
+    let theme = cx.theme();
+    match kind {
+        FileKind::Folder => theme.yellow,
+        FileKind::Pdf => theme.red,
+        FileKind::Image => theme.green,
+        FileKind::Video => theme.blue,
+        FileKind::Audio => theme.warning,
+        FileKind::Other => theme.muted_foreground,
+    }
+}
+
+/// Das Menue fuer die Auswahl: fuer einen Eintrag alles, fuer mehrere
+/// Laden und Loeschen.
+fn file_menu(menu: PopupMenu, owner: &Entity<ClientView>, cx: &App) -> PopupMenu {
+    let selection = owner.read(cx).client.files().selection();
+    let ids: Vec<String> = selection.iter().map(|e| e.id.clone()).collect();
+    let mut menu = menu;
+    if let [entry] = selection.as_slice() {
+        if !entry.is_folder && FileKind::of(&entry.name, false) == FileKind::Image {
+            let shown = entry.clone();
+            menu = menu.item(act("Anzeigen", IconName::Eye, owner, move |c| {
+                c.view_file(&shown);
+            }));
+        }
+        if !entry.is_folder {
+            let loaded = entry.clone();
+            menu = menu.item(act("Herunterladen", IconName::Download, owner, move |c| {
+                c.download(std::slice::from_ref(&loaded));
+            }));
+        }
+        let (id, name, view) = (entry.id.clone(), entry.name.clone(), owner.clone());
+        menu = menu.item(
+            PopupMenuItem::new("Umbenennen …")
+                .icon(IconName::Pencil)
+                .on_click(move |_, window, cx| {
+                    ask_name(
+                        view.clone(),
+                        NameAsk::Rename {
+                            id: id.clone(),
+                            name: name.clone(),
+                        },
+                        window,
+                        cx,
+                    );
+                }),
+        );
+        return menu
+            .separator()
+            .item(act("Löschen", IconName::Trash, owner, move |c| {
+                c.delete_files(&ids);
+            }));
+    }
+    let files = selection.iter().filter(|e| !e.is_folder).count();
+    let loaded = selection.clone();
+    menu.item(
+        act(
+            &format!("{} herunterladen", count(files, "Datei", "Dateien")),
+            IconName::Download,
+            owner,
+            move |c| c.download(&loaded),
+        )
+        .disabled(files == 0),
+    )
+    .separator()
+    .item(act(
+        &format!("{} löschen", count(ids.len(), "Eintrag", "Einträge")),
+        IconName::Trash,
+        owner,
+        move |c| c.delete_files(&ids),
+    ))
+}
+
+fn act(
+    label: &str,
+    icon: IconName,
+    owner: &Entity<ClientView>,
+    run: impl Fn(&mut crate::client::Client) + 'static,
+) -> PopupMenuItem {
+    let owner = owner.clone();
+    PopupMenuItem::new(label.to_owned())
+        .icon(icon)
+        .on_click(move |_, window, cx| {
+            owner.update(cx, |v, cx| {
+                run(&mut v.client);
+                v.after_change(window, cx);
+            });
+        })
+}
+
+/// Wofuer nach einem Namen gefragt wird.
+enum NameAsk {
+    NewFolder,
+    Rename { id: String, name: String },
+}
+
+fn ask_name(view: Entity<ClientView>, ask: NameAsk, window: &mut Window, cx: &mut App) {
+    let (title, label, confirm, value) = match &ask {
+        NameAsk::NewFolder => ("Neuer Ordner", "Name", "Anlegen", String::new()),
+        NameAsk::Rename { name, .. } => ("Umbenennen", "Neuer Name", "Umbenennen", name.clone()),
+    };
+    let input = cx.new(|cx| InputState::new(window, cx).default_value(value));
+    input.update(cx, |s, cx| s.focus(window, cx));
+    let ask = std::rc::Rc::new(ask);
+    window.open_dialog(cx, move |dialog, window, _| {
+        let (owner, text, ask) = (view.clone(), input.clone(), ask.clone());
+        dialog
+            .title(title)
+            .w(super::dialog_w(DIALOG_W, window))
+            .child(Form::new().child(Field::new().label(label).child(Input::new(&input))))
+            .footer(
+                h_flex()
+                    .gap_2()
+                    .justify_end()
+                    .child(
+                        Button::new("name-cancel")
+                            .label("Abbrechen")
+                            .on_click(|_, window, cx| window.close_dialog(cx)),
+                    )
+                    .child(
+                        Button::new("name-confirm")
+                            .primary()
+                            .label(confirm)
+                            .on_click(move |_, window, cx| {
+                                let value = text.read(cx).value().to_string();
+                                owner.update(cx, |v, cx| {
+                                    match ask.as_ref() {
+                                        NameAsk::NewFolder => v.client.create_folder(&value),
+                                        NameAsk::Rename { id, .. } => {
+                                            v.client.rename_file(id, &value);
+                                        }
+                                    }
+                                    v.after_change(window, cx);
+                                });
+                                window.close_dialog(cx);
+                            }),
+                    ),
+            )
+    });
+}
+
+/// Unten: die erste Uebertragung, wartende, und der belegte Platz.
+fn footer(view: &ClientView, narrow: bool, cx: &mut Context<ClientView>) -> AnyElement {
+    let transfers = view.client.transfers();
+    let quota = view.client.files().quota();
+    let mut bar = h_flex()
+        .h(px(FOOTER_H))
+        .px_6()
+        .gap_4()
+        .border_t_1()
+        .border_color(cx.theme().border)
+        .text_xs()
+        .text_color(cx.theme().muted_foreground);
+    if let Some(t) = transfers.shown() {
+        let waiting = t.state() == TransferState::Waiting;
+        let icon = match (waiting, t.direction) {
+            (true, _) => IconName::Clock,
+            (false, Direction::Up) => IconName::ArrowUp,
+            (false, Direction::Down) => IconName::ArrowDown,
+        };
+        let status = if waiting {
+            "Wartet".to_owned()
+        } else {
+            format!("{} %", t.percent())
+        };
+        let detail = format!(
+            "{} · {}",
+            format_progress(t.progress.done(), t.progress.total()),
+            format_rate(t.rate())
+        );
+        let id = t.id;
+        #[allow(clippy::cast_precision_loss)] // 0 bis 100.
+        let value = t.percent() as f32;
+        bar = bar.child(
+            h_flex()
+                .flex_1()
+                .min_w_0()
+                .gap_2()
+                .child(Icon::new(icon).small())
+                .child(
+                    v_flex()
+                        .flex_1()
+                        .min_w_0()
+                        .gap_1()
+                        .child(
+                            h_flex()
+                                .gap_2()
+                                .child(
+                                    div()
+                                        .flex_1()
+                                        .truncate()
+                                        .text_color(cx.theme().foreground)
+                                        .child(t.name.clone()),
+                                )
+                                .child(status),
+                        )
+                        .child(Progress::new("transfer-progress").value(value))
+                        .when(!waiting, |c| c.child(detail)),
+                )
+                .when(transfers.behind() > 0, |r| {
+                    r.child(format!("+{} wartet", transfers.behind()))
+                })
+                .child(
+                    Button::new("transfer-cancel")
+                        .ghost()
+                        .xsmall()
+                        .icon(IconName::X)
+                        .tooltip("Abbrechen")
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.client.cancel_transfer(id);
+                            cx.notify();
+                        })),
+                ),
+        );
+    } else if !narrow {
+        bar = bar.child(div().flex_1());
+    }
+    if let Some((used, limit)) = quota {
+        #[allow(clippy::cast_precision_loss)] // Fuer die Anzeige genau genug.
+        let share = if limit == 0 {
+            0.0
+        } else {
+            (used as f32 / limit as f32 * 100.0).min(100.0)
+        };
+        bar = bar.child(
+            v_flex()
+                .when(narrow, |c| c.flex_1().min_w_0())
+                .when(!narrow, |c| c.w(px(QUOTA_W)))
+                .gap_1()
+                .child(div().truncate().child(format!(
+                    "{} von {} belegt",
+                    format_bytes(used),
+                    format_bytes(limit)
+                )))
+                .child(Progress::new("quota").value(share)),
+        );
+    }
+    bar.into_any_element()
+}

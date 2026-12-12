@@ -7,9 +7,9 @@ use std::time::{Duration, SystemTime};
 
 use echo_core::{
     ChannelInfo, ChatArchive, ChatImage, ChatImageCache, ChatImageLoader, ChatLine, ClientInfo,
-    ConnectionState, EventKind, ServerSnapshot, StreamInfo, SystemKind,
+    ConnectionState, EventKind, FileListing, ServerSnapshot, StreamInfo, SystemKind,
 };
-use echo_protocol::{ApprovalDto, ApprovalState, Role, StreamKind};
+use echo_protocol::{ApprovalDto, ApprovalState, FileEntryDto, Role, StreamKind};
 use echo_storage::Favorite;
 use time::macros::time;
 use time::{OffsetDateTime, Time};
@@ -384,11 +384,62 @@ impl Link for DemoLink {
         }
     }
 
-    /// Nur die Freigaben antworten, damit `--shot` die Liste zeigt.
+    /// Nur Freigaben und Dateien antworten, damit `--shot` sie zeigt.
     fn perform(&mut self, action: Action) {
-        if action == Action::LoadApprovals {
-            self.events.push(EventKind::Approvals(approvals()));
+        match action {
+            Action::LoadApprovals => self.events.push(EventKind::Approvals(approvals())),
+            Action::LoadFiles { channel, folder } => {
+                self.events.push(EventKind::Files(files(channel, &folder)));
+            }
+            _ => {}
         }
+    }
+}
+
+/// Ein Ordner voller Raid-Kram.
+#[must_use]
+pub fn files(channel: u64, folder: &str) -> FileListing {
+    let at = |days: u64, minutes: u64| {
+        let t = evening(days, minutes);
+        t.duration_since(SystemTime::UNIX_EPOCH)
+            .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(0))
+    };
+    let entry = |id: &str, name: &str, folder: bool, size: u64, by: &str, when: i64| FileEntryDto {
+        id: id.to_owned(),
+        name: name.to_owned(),
+        is_folder: folder,
+        size,
+        uploaded_by_name: by.to_owned(),
+        uploaded_at: when,
+    };
+    FileListing {
+        channel,
+        folder: folder.to_owned(),
+        entries: vec![
+            entry("f1", "Logs", true, 0, "Jaina", at(3, 0)),
+            entry("f2", "Taktik", true, 0, "Thrall", at(1, 20)),
+            entry(
+                "f3",
+                "Lichkönig Phase 2.pdf",
+                false,
+                2_400_000,
+                "Jaina",
+                at(0, 2),
+            ),
+            entry("f4", "Wipe 14.png", false, 840_000, "Arthas", at(0, 4)),
+            entry(
+                "f5",
+                "Kill-Video.mp4",
+                false,
+                412_000_000,
+                "Sylvanas",
+                at(1, 5),
+            ),
+            entry("f6", "Bossmusik.ogg", false, 6_100_000, "Thrall", at(9, 0)),
+            entry("f7", "Addons.zip", false, 18_700_000, "Anduin", at(30, 0)),
+        ],
+        used: 1_340_000_000,
+        limit: 10_000_000_000,
     }
 }
 

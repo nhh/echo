@@ -1,0 +1,225 @@
+//! Der Dateibereich des Clients: Ordner laden, anlegen, umbenennen,
+//! loeschen, verschieben, hoch- und herunterladen. Steht neben `client.rs`,
+//! damit der Client selbst ueberschaubar bleibt; es sind dieselben Felder.
+
+use std::path::PathBuf;
+
+use echo_core::text::FileKind;
+use echo_protocol::FileEntryDto;
+
+use super::{Client, ERROR_NOTICE, Intent, Notice};
+use crate::files::{Direction, FilesModel, Transfers, free_name, join};
+use crate::link::Action;
+
+/// Wohin Bilder zum Ansehen kommen; der Ordner wird wiederverwendet.
+const VIEW_FOLDER: &str = "echo-dateien";
+
+impl Client {
+    #[must_use]
+    pub fn files(&self) -> &FilesModel {
+        &self.files
+    }
+
+    #[must_use]
+    pub fn transfers(&self) -> &Transfers {
+        &self.transfers
+    }
+
+    /// Der Bereich ist offen: er folgt dem eigenen Kanal.
+    pub fn show_files(&mut self) {
+        self.files_shown = true;
+        self.follow_files_channel();
+    }
+
+    pub fn hide_files(&mut self) {
+        self.files_shown = false;
+    }
+
+    /// Je Frame: Kanalwechsel und fertige Uebertragungen.
+    pub(super) fn tick_files(&mut self) {
+        if self.files_shown {
+            self.follow_files_channel();
+        }
+        let finished = self.transfers.sweep();
+        for failure in finished.failures {
+            self.notices.push(Notice::timed(
+                Intent::Error,
+                "Dateien",
+                &failure,
+                ERROR_NOTICE,
+            ));
+        }
+        for id in finished.downloads {
+            if let Some(i) = self.to_view.iter().position(|(t, _)| *t == id) {
+                let (_, path) = self.to_view.remove(i);
+                self.opened.push(path);
+            }
+        }
+    }
+
+    fn follow_files_channel(&mut self) {
+        let channel = self.link.snapshot().own_channel().map_or(0, |c| c.id);
+        if let Some(request) = self.files.open(channel) {
+            self.load_files(request);
+        }
+    }
+
+    fn load_files(&mut self, (channel, folder): (u64, String)) {
+        self.link.perform(Action::LoadFiles { channel, folder });
+    }
+
+    pub(super) fn files_changed(&mut self, channel: u64) {
+        if self.files_shown
+            && channel == self.files.channel()
+            && let Some(request) = self.files.reload()
+        {
+            self.load_files(request);
+        }
+    }
+
+    pub fn enter_folder(&mut self, folder: &str) {
+        if let Some(request) = self.files.enter(folder) {
+            self.load_files(request);
+        }
+    }
+
+    pub fn click_file(&mut self, index: usize, ctrl: bool, shift: bool) {
+        self.files.click(index, ctrl, shift);
+    }
+
+    pub fn select_file_for_menu(&mut self, index: usize) {
+        self.files.select_for_menu(index);
+    }
+
+    /// Doppelklick: Ordner oeffnen, Bilder ansehen, alles andere laden.
+    pub fn open_file(&mut self, entry: &FileEntryDto) {
+        if entry.is_folder {
+            let folder = join(self.files.folder(), &entry.name);
+            self.enter_folder(&folder);
+        } else if FileKind::of(&entry.name, false) == FileKind::Image {
+            self.view_file(entry);
+        } else {
+            self.download(std::slice::from_ref(entry));
+        }
+    }
+
+    /// Laedt ein Bild in einen Ordner fuer Ansichten; ist es da, oeffnet
+    /// die UI es im Bildbetrachter ([`Self::take_opened`]).
+    pub fn view_file(&mut self, entry: &FileEntryDto) {
+        let dir = std::env::temp_dir().join(VIEW_FOLDER);
+        let target = dir.join(format!("{}-{}", entry.id, entry.name));
+        if target.is_file() {
+            self.opened.push(target);
+            return;
+        }
+        if std::fs::create_dir_all(&dir).is_err() {
+            self.error("Dateien", "Kein Platz für die Ansicht.");
+            return;
+        }
+        let transfer = self.transfers.add(Direction::Down, &entry.name);
+        self.to_view.push((transfer.id, target.clone()));
+        self.link.perform(Action::Download {
+            file_id: entry.id.clone(),
+            target,
+            transfer,
+        });
+    }
+
+    /// Was die UI jetzt im System oeffnen soll.
+    pub fn take_opened(&mut self) -> Vec<PathBuf> {
+        std::mem::take(&mut self.opened)
+    }
+
+    /// Laedt Dateien nach "Downloads"; Ordner bleiben aussen vor.
+    pub fn download(&mut self, entries: &[FileEntryDto]) {
+        let dir = dirs::download_dir()
+            .or_else(dirs::home_dir)
+            .unwrap_or_else(std::env::temp_dir);
+        for entry in entries.iter().filter(|e| !e.is_folder) {
+            let target = free_name(&dir, &entry.name, std::path::Path::exists);
+            let transfer = self.transfers.add(Direction::Down, &entry.name);
+            self.link.perform(Action::Download {
+                file_id: entry.id.clone(),
+                target,
+                transfer,
+            });
+        }
+    }
+
+    /// Laedt Dateien in den offenen Ordner hoch; Ordner gehen noch nicht.
+    pub fn upload(&mut self, paths: Vec<PathBuf>) {
+        let channel = self.files.channel();
+        if channel == 0 {
+            return;
+        }
+        for path in paths {
+            if path.is_dir() {
+                self.error("Dateien", "Ordner können noch nicht hochgeladen werden.");
+                continue;
+            }
+            let name = path
+                .file_name()
+                .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+            let transfer = self.transfers.add(Direction::Up, &name);
+            self.link.perform(Action::Upload {
+                channel,
+                folder: self.files.folder().to_owned(),
+                path,
+                transfer,
+            });
+        }
+    }
+
+    pub fn cancel_transfer(&mut self, id: u64) {
+        self.transfers.cancel(id);
+    }
+
+    pub fn create_folder(&mut self, name: &str) {
+        let name = name.trim();
+        if name.is_empty() || self.files.channel() == 0 {
+            return;
+        }
+        self.link.perform(Action::CreateFolder {
+            channel: self.files.channel(),
+            folder: self.files.folder().to_owned(),
+            name: name.to_owned(),
+        });
+    }
+
+    pub fn rename_file(&mut self, file_id: &str, name: &str) {
+        let name = name.trim();
+        if name.is_empty() {
+            return;
+        }
+        self.link.perform(Action::RenameFile {
+            file_id: file_id.to_owned(),
+            name: name.to_owned(),
+        });
+    }
+
+    pub fn delete_files(&mut self, ids: &[String]) {
+        for id in ids {
+            self.link.perform(Action::DeleteFile(id.clone()));
+        }
+    }
+
+    /// Verschiebt in einen Ordner desselben Kanals; nie in sich selbst.
+    pub fn move_files(&mut self, ids: &[String], folder: &str) {
+        let channel = self.files.channel();
+        for id in ids {
+            let target_is_self = self
+                .files
+                .entries()
+                .iter()
+                .any(|e| &e.id == id && join(self.files.folder(), &e.name) == folder);
+            if target_is_self || folder == self.files.folder() {
+                continue;
+            }
+            self.link.perform(Action::MoveFile {
+                file_id: id.clone(),
+                channel,
+                folder: folder.to_owned(),
+            });
+        }
+    }
+}

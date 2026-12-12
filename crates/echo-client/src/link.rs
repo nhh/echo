@@ -17,6 +17,7 @@ use echo_core::{
 use echo_protocol::{ChatScope, Role};
 
 use crate::chat_images::{check_image, refusal_line};
+use crate::files::{Transfer, TransferState};
 
 /// Wohin eine Chatnachricht geht.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -45,6 +46,38 @@ pub enum Action {
     SendImage {
         target: ChatTarget,
         path: PathBuf,
+    },
+    /// Ein Ordner des Dateibereichs; kommt als `EventKind::Files`.
+    LoadFiles {
+        channel: u64,
+        folder: String,
+    },
+    CreateFolder {
+        channel: u64,
+        folder: String,
+        name: String,
+    },
+    RenameFile {
+        file_id: String,
+        name: String,
+    },
+    DeleteFile(String),
+    MoveFile {
+        file_id: String,
+        channel: u64,
+        folder: String,
+    },
+    /// Laedt `path` hoch; `transfer` zeigt den Fortschritt.
+    Upload {
+        channel: u64,
+        folder: String,
+        path: PathBuf,
+        transfer: Transfer,
+    },
+    Download {
+        file_id: String,
+        target: PathBuf,
+        transfer: Transfer,
     },
     /// Die Seite vor `before`; kommt als `OlderHistory` zurueck.
     LoadOlder {
@@ -138,7 +171,12 @@ pub struct LiveLink {
     /// Fehler aus Hintergrund-Tasks des Clients (Bilder pruefen).
     failures: mpsc::Sender<EventKind>,
     failed: mpsc::Receiver<EventKind>,
+    /// Hoechstens so viele Uebertragungen zugleich; die anderen warten.
+    transfer_slots: Arc<tokio::sync::Semaphore>,
 }
+
+/// Zwei zugleich wie im C#-Client: die Leitung bleibt fuer Sprache frei.
+const PARALLEL_TRANSFERS: usize = 2;
 
 impl LiveLink {
     #[must_use]
@@ -150,7 +188,34 @@ impl LiveLink {
             local: VecDeque::new(),
             failures,
             failed,
+            transfer_slots: Arc::new(tokio::sync::Semaphore::new(PARALLEL_TRANSFERS)),
         }
+    }
+
+    /// Wartet auf einen freien Platz und faehrt dann die Uebertragung; wer
+    /// vorher abbricht, belegt keinen.
+    fn transfer<F>(
+        &self,
+        transfer: Transfer,
+        run: impl FnOnce(Session, Transfer) -> F + Send + 'static,
+    ) where
+        F: Future<Output = Result<(), echo_core::TransferError>> + Send + 'static,
+    {
+        let (session, slots) = (self.session.clone(), Arc::clone(&self.transfer_slots));
+        self.runtime.spawn(async move {
+            let Ok(_slot) = slots.acquire_owned().await else {
+                return;
+            };
+            if transfer.progress.is_cancelled() {
+                return;
+            }
+            transfer.set_state(TransferState::Running);
+            let outcome = run(session, transfer.clone()).await;
+            transfer.set_state(match outcome {
+                Ok(()) => TransferState::Done,
+                Err(e) => TransferState::Failed(e.to_string()),
+            });
+        });
     }
 
     /// Prueft das Bild abseits der UI und schickt es dann.
@@ -197,6 +262,55 @@ impl LiveLink {
             let _ = future.await;
         });
     }
+
+    /// Chatbilder, aelterer Verlauf und der Dateibereich; andere Aktionen
+    /// kommen zurueck.
+    fn perform_content(&self, action: Action) -> Option<Action> {
+        match action {
+            Action::SendImage { target, path } => self.send_image(target, path),
+            Action::LoadOlder { archive, before } => {
+                let session = self.session.clone();
+                self.runtime
+                    .spawn(async move { session.load_older(archive, before).await });
+            }
+            Action::LoadFiles { channel, folder } => {
+                self.spawn(|s| async move { s.load_files(channel, &folder).await });
+            }
+            Action::CreateFolder {
+                channel,
+                folder,
+                name,
+            } => self.spawn(|s| async move { s.create_folder(channel, &folder, &name).await }),
+            Action::RenameFile { file_id, name } => {
+                self.spawn(|s| async move { s.rename_file(&file_id, &name).await });
+            }
+            Action::DeleteFile(file_id) => {
+                self.spawn(|s| async move { s.delete_file(&file_id).await });
+            }
+            Action::MoveFile {
+                file_id,
+                channel,
+                folder,
+            } => self.spawn(|s| async move { s.move_file(&file_id, channel, &folder).await }),
+            Action::Upload {
+                channel,
+                folder,
+                path,
+                transfer,
+            } => self.transfer(transfer, move |s, t| async move {
+                s.upload(channel, &folder, &path, &t.progress).await
+            }),
+            Action::Download {
+                file_id,
+                target,
+                transfer,
+            } => self.transfer(transfer, move |s, t| async move {
+                s.download(&file_id, &target, &t.progress).await
+            }),
+            other => return Some(other),
+        }
+        None
+    }
 }
 
 impl Link for LiveLink {
@@ -224,6 +338,9 @@ impl Link for LiveLink {
     }
 
     fn perform(&mut self, action: Action) {
+        let Some(action) = self.perform_content(action) else {
+            return;
+        };
         match action {
             Action::Connect(options) => self.spawn(|s| async move { s.connect(options).await }),
             Action::Disconnect => self.spawn(|s| async move {
@@ -240,12 +357,6 @@ impl Link for LiveLink {
                     ChatTarget::Client(id) => s.send_private_message(id, &text).await,
                 }
             }),
-            Action::SendImage { target, path } => self.send_image(target, path),
-            Action::LoadOlder { archive, before } => {
-                let session = self.session.clone();
-                self.runtime
-                    .spawn(async move { session.load_older(archive, before).await });
-            }
             Action::SetInputMuted(muted) => {
                 self.spawn(|s| async move { s.set_input_muted(muted).await });
             }
@@ -307,6 +418,16 @@ impl Link for LiveLink {
             Action::DecideApproval { fingerprint, allow } => {
                 self.spawn(|s| async move { s.decide_approval(&fingerprint, allow).await });
             }
+            // Schon in `perform_content` erledigt.
+            Action::SendImage { .. }
+            | Action::LoadOlder { .. }
+            | Action::LoadFiles { .. }
+            | Action::CreateFolder { .. }
+            | Action::RenameFile { .. }
+            | Action::DeleteFile(_)
+            | Action::MoveFile { .. }
+            | Action::Upload { .. }
+            | Action::Download { .. } => {}
             // Der Schluessel geht vor dem Verbinden in die eigene Datei; das
             // ist ein kurzer Schreibzugriff auf der Platte, kein Netz.
             Action::TrustHostKey {

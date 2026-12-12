@@ -20,6 +20,7 @@ use time::UtcOffset;
 use crate::channels::{Zone, placement, step};
 use crate::chat::{ChatModel, ConversationKind};
 use crate::dock::{BarInfo, Edge, MuteLevel, Person};
+use crate::files::{FilesModel, Transfers};
 use crate::link::{Action, ChatTarget, Link};
 use crate::screen::{DecodedPicture, NoScreen, Screen, ScreenChoice};
 use crate::settings::Settings;
@@ -28,6 +29,8 @@ use crate::voice::{AudioDevice, ChannelCues, Cue, Direction, Voice};
 
 /// Wie lange Meldungen stehen (wie im C#-Client).
 const ERROR_NOTICE: Duration = Duration::from_secs(6);
+/// So beginnt ein Fehler von `Session::load_files`.
+const FILES_ERROR: &str = "Dateien: ";
 const POKE_NOTICE: Duration = Duration::from_secs(8);
 const LEAVE_NOTICE: Duration = Duration::from_secs(4);
 const INFO_NOTICE: Duration = Duration::from_secs(4);
@@ -188,6 +191,13 @@ pub struct Client {
     /// Holt Chatbilder in den Cache; ohne ihn (in Tests) bleiben sie
     /// Platzhalter.
     images: Option<ChatImageLoader>,
+    files: FilesModel,
+    files_shown: bool,
+    transfers: Transfers,
+    /// Downloads, die danach im Bildbetrachter aufgehen sollen.
+    to_view: Vec<(u64, PathBuf)>,
+    /// Fertig zum Oeffnen; die UI holt sie ab.
+    opened: Vec<PathBuf>,
 }
 
 impl std::fmt::Debug for Client {
@@ -223,6 +233,11 @@ impl Client {
             pending_approvals: 0,
             approvals: None,
             images: None,
+            files: FilesModel::default(),
+            files_shown: false,
+            transfers: Transfers::default(),
+            to_view: Vec::new(),
+            opened: Vec::new(),
         };
         client.load_store();
         client.voice.apply(&client.settings);
@@ -475,6 +490,7 @@ impl Client {
         self.chat
             .set_current_channel(snapshot.own_channel().map_or(0, |c| c.id));
         self.forget_vanished_screen(&snapshot);
+        self.tick_files();
         if let Some(cue) = self.channel_cues.update(&snapshot)
             && self.settings.sounds.join_leave
         {
@@ -489,6 +505,7 @@ impl Client {
                 self.screen.stop_sharing();
                 self.screen.watch(None);
                 self.chat.clear();
+                self.files.clear();
                 self.chat.load(self.link.history());
                 self.chat
                     .system(SystemKind::Info, &format!("Verbunden mit {server_name}."));
@@ -549,11 +566,12 @@ impl Client {
                 kind: StreamKind::Screen,
             } => self.screen.keyframe_requested(stream_id),
             EventKind::OlderHistory { archive, lines } => self.chat.add_older(archive, lines),
+            EventKind::Files(listing) => self.files.received(listing),
+            EventKind::FilesChanged { channel } => self.files_changed(channel),
             EventKind::ClientMoved { .. }
             | EventKind::ClientJoined { .. }
             | EventKind::ClientLeft { .. }
-            | EventKind::FilesChanged { .. }
-            | EventKind::BoardsChanged { .. }
+                        | EventKind::BoardsChanged { .. }
             | EventKind::BoardOpened { .. }
             | EventKind::BoardEdited { .. }
             | EventKind::BoardPresence { .. }
@@ -579,10 +597,7 @@ impl Client {
                     POKE_NOTICE,
                 ));
             }
-            EventKind::Error(message) => {
-                self.chat.system(SystemKind::Error, &message);
-                self.error("Fehler", &message);
-            }
+            EventKind::Error(message) => self.server_error(&message),
             EventKind::Info(message) => self.chat.system(SystemKind::Info, &message),
         }
     }
@@ -605,6 +620,16 @@ impl Client {
                 ERROR_NOTICE,
             ));
         }
+    }
+
+    /// Ein Fehler der Session: in den Chat und als Meldung; scheiterte der
+    /// Dateibereich, steht der Grund auch dort.
+    fn server_error(&mut self, message: &str) {
+        if let Some(reason) = message.strip_prefix(FILES_ERROR) {
+            self.files.failed(reason);
+        }
+        self.chat.system(SystemKind::Error, message);
+        self.error("Fehler", message);
     }
 
     pub(crate) fn error(&mut self, title: &str, body: &str) {
@@ -1105,6 +1130,8 @@ fn poke_text(text: &str) -> String {
         format!("stupst dich an: „{text}“")
     }
 }
+
+mod file_area;
 
 #[cfg(test)]
 #[path = "client_tests.rs"]

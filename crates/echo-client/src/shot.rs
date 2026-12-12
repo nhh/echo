@@ -53,10 +53,12 @@ pub enum View {
     Ban,
     /// Die Freigaben mit zwei Wartenden.
     Approvals,
+    /// Der Dateibereich des Raid-Kanals.
+    Files,
 }
 
 impl View {
-    pub const ALL: [View; 12] = [
+    pub const ALL: [View; 13] = [
         View::Chat,
         View::Disconnected,
         View::Connect,
@@ -69,6 +71,7 @@ impl View {
         View::Channel,
         View::Ban,
         View::Approvals,
+        View::Files,
     ];
 
     #[must_use]
@@ -86,6 +89,7 @@ impl View {
             View::Channel => "kanal",
             View::Ban => "bannen",
             View::Approvals => "freigaben",
+            View::Files => "dateien",
         }
     }
 
@@ -105,6 +109,7 @@ impl View {
                 | View::Channel
                 | View::Ban
                 | View::Approvals
+                | View::Files
         )
     }
 
@@ -119,6 +124,7 @@ impl View {
             View::Channel => Scene::Channel,
             View::Ban => Scene::Ban,
             View::Approvals => Scene::Approvals,
+            View::Files => Scene::Files,
             View::NarrowChat => Scene::NarrowChat,
         }
     }

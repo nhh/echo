@@ -10,6 +10,7 @@ mod dialogs;
 mod dock_dialog;
 mod docking;
 mod edge;
+mod files;
 mod people_dialog;
 mod person_menu;
 
@@ -23,11 +24,14 @@ mod welcome;
 use std::sync::Arc;
 use std::time::Duration;
 
+use gpui_kit::assets::IconName;
 use gpui_kit::component::notification::{Notification, NotificationType};
+use gpui_kit::component::tab::{Tab, TabBar};
 use gpui_kit::component::{
     ActiveTheme as _, Theme, ThemeMode, WindowExt as _, h_flex, h_resizable, resizable_panel,
     v_flex,
 };
+use gpui_kit::component::{Icon, Sizable as _};
 use gpui_kit::{
     AppContext as _, AsyncWindowContext, Context, Entity, InteractiveElement as _, IntoElement,
     ParentElement as _, Render, Styled as _, Subscription, WeakEntity, Window, WindowAppearance,
@@ -76,6 +80,17 @@ pub enum Scene {
     Ban,
     /// Die Freigaben sind offen.
     Approvals,
+    /// Der Dateibereich ist gewaehlt (im schmalen Fenster mit dem
+    /// Chat-Reiter).
+    Files,
+}
+
+/// Was unter dem Kanalkopf steht.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+enum Feature {
+    #[default]
+    Chat,
+    Files,
 }
 
 /// Das Fenster des Clients.
@@ -85,6 +100,7 @@ pub struct ClientView {
     chat: Entity<ChatPane>,
     stage: screen::StageImage,
     narrow_tab: sidebar::NarrowTab,
+    feature: Feature,
     docking: docking::Docking,
     _subscriptions: Vec<Subscription>,
 }
@@ -123,6 +139,7 @@ impl ClientView {
             chat,
             stage: screen::StageImage::default(),
             narrow_tab: sidebar::NarrowTab::default(),
+            feature: Feature::default(),
             docking,
             _subscriptions: vec![sent, appearance, activation],
         };
@@ -145,9 +162,13 @@ impl ClientView {
         cx.spawn_in(window, async move |this, cx| {
             loop {
                 cx.background_executor().timer(METER_REFRESH).await;
-                let running = this.update(cx, |this, cx| {
+                let running = this.update_in(cx, |this, window, cx| {
                     this.dock_tick(cx);
-                    if this.client.sound_running() {
+                    // Fortschritt und fertige Uebertragungen kommen nicht als
+                    // Ereignis der Session.
+                    if !this.client.transfers().is_empty() {
+                        this.pump(window, cx);
+                    } else if this.client.sound_running() {
                         cx.notify();
                     }
                 });
@@ -176,6 +197,10 @@ impl ClientView {
             Scene::Connect => self.open_connect(window, cx),
             Scene::Settings => self.open_settings(window, cx),
             Scene::NarrowChat => self.narrow_tab = sidebar::NarrowTab::Chat,
+            Scene::Files => {
+                self.narrow_tab = sidebar::NarrowTab::Chat;
+                self.show_feature(Feature::Files, cx);
+            }
             Scene::Dock => self.open_dock(window, cx),
             Scene::Ban => {
                 let snapshot = self.client.snapshot();
@@ -266,6 +291,52 @@ impl ClientView {
         settings::open(cx.entity(), start, window, cx);
     }
 
+    fn show_feature(&mut self, feature: Feature, cx: &mut Context<Self>) {
+        self.feature = feature;
+        match feature {
+            Feature::Chat => self.client.hide_files(),
+            Feature::Files => self.client.show_files(),
+        }
+        self.client.pump();
+        cx.notify();
+    }
+
+    /// "Chat" und "Dateien" unter dem Kanalkopf.
+    fn feature_tabs(&self, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+        let index = match self.feature {
+            Feature::Chat => 0,
+            Feature::Files => 1,
+        };
+        div()
+            .px_6()
+            .pt_2()
+            .child(
+                TabBar::new("features")
+                    .segmented()
+                    .small()
+                    .selected_index(index)
+                    .on_click(cx.listener(|this, index: &usize, _, cx| {
+                        let feature = if *index == 1 {
+                            Feature::Files
+                        } else {
+                            Feature::Chat
+                        };
+                        this.show_feature(feature, cx);
+                    }))
+                    .child(
+                        Tab::new()
+                            .label("Chat")
+                            .prefix(Icon::new(IconName::MessageSquare).xsmall()),
+                    )
+                    .child(
+                        Tab::new()
+                            .label("Dateien")
+                            .prefix(Icon::new(IconName::Folder).xsmall()),
+                    ),
+            )
+            .into_any_element()
+    }
+
     /// Nach einer Aenderung, die Meldungen oder das Aussehen betrifft.
     fn after_change(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.apply_theme(window, cx);
@@ -304,7 +375,15 @@ impl Render for ClientView {
             let stage = watched
                 .and_then(|id| streams.iter().find(|s| s.id == id))
                 .map(|s| screen::stage(&s.owner, image, cx));
-            let chat = self.chat.clone();
+            let narrow = crate::dock::is_narrow(f32::from(window.viewport_size().width));
+            let body = match self.feature {
+                Feature::Chat => self.chat.clone().into_any_element(),
+                Feature::Files => files::render(self, narrow, cx),
+            };
+            for path in self.client.take_opened() {
+                cx.open_with_system(&path);
+            }
+            let tabs = self.feature_tabs(cx);
             v_flex()
                 .size_full()
                 .child(welcome::channel_header(&snapshot, buttons, cx))
@@ -317,7 +396,8 @@ impl Render for ClientView {
                             .child(stage),
                     )
                 })
-                .child(chat)
+                .child(tabs)
+                .child(body)
                 .into_any_element()
         } else {
             welcome::render(self.client.favorites(), cx).into_any_element()

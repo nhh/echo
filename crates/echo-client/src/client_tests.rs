@@ -966,3 +966,170 @@ fn private_conversations_close_and_name_the_input() {
         echo_core::ChatImageState::Failed("Bild nicht verfügbar.".into())
     );
 }
+
+fn file_actions(h: &Harness) -> Vec<Action> {
+    h.actions()
+        .into_iter()
+        .filter(|a| {
+            matches!(
+                a,
+                Action::LoadFiles { .. }
+                    | Action::CreateFolder { .. }
+                    | Action::RenameFile { .. }
+                    | Action::DeleteFile(_)
+                    | Action::MoveFile { .. }
+                    | Action::Upload { .. }
+                    | Action::Download { .. }
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn the_file_area_follows_the_own_channel_and_reloads_on_change() {
+    let mut h = Harness::new(true, Store::memory());
+    let channel = demo::snapshot().own_channel().unwrap().id;
+    assert!(file_actions(&h).is_empty(), "zu ist nichts zu laden");
+    h.client.show_files();
+    assert_eq!(
+        file_actions(&h),
+        [Action::LoadFiles {
+            channel,
+            folder: String::new()
+        }]
+    );
+    h.event(EventKind::Files(demo::files(channel, "")));
+    assert_eq!(h.client.files().entries().len(), 7);
+    h.event(EventKind::FilesChanged { channel: 999 });
+    assert_eq!(file_actions(&h).len(), 1, "fremder Kanal");
+    h.event(EventKind::FilesChanged { channel });
+    assert_eq!(file_actions(&h).len(), 2);
+    h.event(EventKind::Error("Dateien: Kein Zugriff.".into()));
+    assert_eq!(h.client.files().error(), Some("Kein Zugriff."));
+    h.client.hide_files();
+    h.event(EventKind::FilesChanged { channel });
+    assert_eq!(file_actions(&h).len(), 2, "zu laedt nicht neu");
+}
+
+#[test]
+fn folders_open_and_entries_move_rename_and_go() {
+    let mut h = Harness::new(true, Store::memory());
+    let channel = demo::snapshot().own_channel().unwrap().id;
+    h.client.show_files();
+    h.event(EventKind::Files(demo::files(channel, "")));
+    let logs = h.client.files().entries()[0].clone();
+    h.client.click_file(2, false, false);
+    h.client.click_file(3, true, false);
+    let picked: Vec<String> = h
+        .client
+        .files()
+        .selection()
+        .into_iter()
+        .map(|e| e.id)
+        .collect();
+    assert_eq!(picked, ["f3", "f4"]);
+    h.client.move_files(&picked, "Logs");
+    h.client.move_files(std::slice::from_ref(&logs.id), "Logs");
+    h.client.create_folder("  Neu ");
+    h.client.create_folder("   ");
+    h.client.rename_file("f3", "Phase 2.pdf");
+    h.client.rename_file("f3", "");
+    h.client.delete_files(&["f7".into()]);
+    h.client.open_file(&logs);
+    let actions = file_actions(&h);
+    assert_eq!(
+        actions[1..],
+        [
+            Action::MoveFile {
+                file_id: "f3".into(),
+                channel,
+                folder: "Logs".into()
+            },
+            Action::MoveFile {
+                file_id: "f4".into(),
+                channel,
+                folder: "Logs".into()
+            },
+            Action::CreateFolder {
+                channel,
+                folder: String::new(),
+                name: "Neu".into()
+            },
+            Action::RenameFile {
+                file_id: "f3".into(),
+                name: "Phase 2.pdf".into()
+            },
+            Action::DeleteFile("f7".into()),
+            Action::LoadFiles {
+                channel,
+                folder: "Logs".into()
+            },
+        ],
+        "ein Ordner nie in sich selbst"
+    );
+}
+
+#[test]
+fn transfers_queue_and_failures_become_notices() {
+    let mut h = Harness::new(true, Store::memory());
+    let channel = demo::snapshot().own_channel().unwrap().id;
+    h.client.show_files();
+    h.event(EventKind::Files(demo::files(channel, "")));
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("a.txt");
+    std::fs::write(&file, "x").unwrap();
+    h.client.upload(vec![file, dir.path().to_path_buf()]);
+    let entries = h.client.files().entries().to_vec();
+    h.client.download(&entries[..3]);
+    let actions = file_actions(&h);
+    let uploads = actions
+        .iter()
+        .filter(|a| matches!(a, Action::Upload { .. }))
+        .count();
+    let downloads: Vec<_> = actions
+        .iter()
+        .filter_map(|a| match a {
+            Action::Download { transfer, .. } => Some(transfer.clone()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(uploads, 1, "Ordner gehen nicht");
+    assert_eq!(downloads.len(), 1, "nur die Datei, keine Ordner");
+    assert!(
+        h.client
+            .notices
+            .iter()
+            .any(|n| n.body == "Ordner können noch nicht hochgeladen werden.")
+    );
+    downloads[0].set_state(crate::files::TransferState::Failed("voll".into()));
+    h.client.pump();
+    assert!(
+        h.client
+            .notices
+            .iter()
+            .any(|n| n.body.starts_with("Herunterladen von Lichkönig"))
+    );
+    let shown = h.client.transfers().shown().unwrap().id;
+    h.client.cancel_transfer(shown);
+    assert!(h.client.transfers().is_empty());
+}
+
+#[test]
+fn images_from_the_file_area_open_when_loaded() {
+    let mut h = Harness::new(true, Store::memory());
+    let channel = demo::snapshot().own_channel().unwrap().id;
+    h.client.show_files();
+    h.event(EventKind::Files(demo::files(channel, "")));
+    let picture = h.client.files().entries()[3].clone();
+    h.client.open_file(&picture);
+    let Some(Action::Download {
+        transfer, target, ..
+    }) = file_actions(&h).pop()
+    else {
+        panic!("kein Download");
+    };
+    assert!(h.client.take_opened().is_empty());
+    transfer.set_state(crate::files::TransferState::Done);
+    h.client.pump();
+    assert_eq!(h.client.take_opened(), [target]);
+}

@@ -316,3 +316,90 @@ fn the_own_screen_is_captured_encoded_and_seen() {
     sender.stop_sharing();
     assert!(!sender.sharing());
 }
+
+/// Wartet, bis eine Uebertragung fertig ist, und gibt ihren Zustand.
+fn settled(transfer: &echo_client::files::Transfer) -> echo_client::files::TransferState {
+    use echo_client::files::TransferState;
+    let deadline = Instant::now() + TIMEOUT;
+    loop {
+        let state = transfer.state();
+        if matches!(state, TransferState::Done | TransferState::Failed(_)) {
+            return state;
+        }
+        assert!(Instant::now() < deadline, "Uebertragung haengt");
+        std::thread::sleep(POLL);
+    }
+}
+
+#[test]
+fn files_go_up_list_and_come_back_down() {
+    use echo_client::files::{Direction, TransferState, Transfers};
+    let setup = Setup::new();
+    let (started, dir) = setup.client();
+    let mut link = setup.link(&started);
+    connect(&mut link, &setup.address(), "Alice");
+    let channel = link.snapshot().own_channel().unwrap().id;
+
+    let source = dir.path().join("notiz.txt");
+    std::fs::write(&source, "Raid um acht").unwrap();
+    let mut transfers = Transfers::default();
+    let up = transfers.add(Direction::Up, "notiz.txt");
+    link.perform(Action::Upload {
+        channel,
+        folder: String::new(),
+        path: source,
+        transfer: up.clone(),
+    });
+    assert_eq!(settled(&up), TransferState::Done);
+
+    link.perform(Action::LoadFiles {
+        channel,
+        folder: String::new(),
+    });
+    let listing = event(&mut link, |k| match k {
+        EventKind::Files(listing) if !listing.entries.is_empty() => Some(listing.clone()),
+        _ => None,
+    });
+    assert_eq!(listing.entries[0].name, "notiz.txt");
+
+    let target = dir.path().join("zurueck.txt");
+    let down = transfers.add(Direction::Down, "notiz.txt");
+    link.perform(Action::Download {
+        file_id: listing.entries[0].id.clone(),
+        target: target.clone(),
+        transfer: down.clone(),
+    });
+    assert_eq!(settled(&down), TransferState::Done);
+    assert_eq!(std::fs::read_to_string(target).unwrap(), "Raid um acht");
+
+    let missing = transfers.add(Direction::Up, "weg.txt");
+    link.perform(Action::Upload {
+        channel,
+        folder: String::new(),
+        path: dir.path().join("weg.txt"),
+        transfer: missing.clone(),
+    });
+    assert!(matches!(settled(&missing), TransferState::Failed(_)));
+}
+
+#[test]
+fn a_refused_chat_image_reports_its_file() {
+    let setup = Setup::new();
+    let (started, dir) = setup.client();
+    let mut link = setup.link(&started);
+    connect(&mut link, &setup.address(), "Alice");
+    let text = dir.path().join("kein-bild.png");
+    std::fs::write(&text, "nur Text").unwrap();
+    link.perform(Action::SendImage {
+        target: ChatTarget::Channel,
+        path: text,
+    });
+    let error = event(&mut link, |k| match k {
+        EventKind::Error(e) => Some(e.clone()),
+        _ => None,
+    });
+    assert!(
+        error.starts_with("„kein-bild.png“: Das ist kein Bild"),
+        "{error}"
+    );
+}

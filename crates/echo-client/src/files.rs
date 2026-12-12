@@ -1,0 +1,528 @@
+//! Was der Dateibereich weiss, ohne zu zeichnen (wie die Felder von
+//! `FilesPane.cs`): welcher Kanal und Ordner offen ist, was darin liegt,
+//! was ausgewaehlt ist, und die Uebertragungen mit ihrem Fortschritt. Der
+//! Bereich zeigt immer den eigenen Kanal.
+
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::Instant;
+
+use echo_core::{FileListing, TransferProgress};
+use echo_protocol::FileEntryDto;
+use parking_lot::Mutex;
+
+/// Eine Stufe im Pfad ueber der Liste.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Crumb {
+    pub label: String,
+    /// Der Ordner, "" fuer die Wurzel.
+    pub path: String,
+}
+
+/// Was im offenen Ordner steht und was ausgewaehlt ist.
+#[derive(Debug, Default)]
+pub struct FilesModel {
+    channel: u64,
+    folder: String,
+    listing: Option<FileListing>,
+    loading: bool,
+    error: Option<String>,
+    selected: BTreeSet<String>,
+    /// Wo Umschalt+Klick die Spanne beginnt.
+    anchor: Option<usize>,
+}
+
+impl FilesModel {
+    #[must_use]
+    pub fn channel(&self) -> u64 {
+        self.channel
+    }
+
+    #[must_use]
+    pub fn folder(&self) -> &str {
+        &self.folder
+    }
+
+    #[must_use]
+    pub fn entries(&self) -> &[FileEntryDto] {
+        self.listing.as_ref().map_or(&[], |l| &l.entries)
+    }
+
+    /// Belegt und erlaubt auf dem ganzen Server, sobald eine Liste kam.
+    #[must_use]
+    pub fn quota(&self) -> Option<(u64, u64)> {
+        self.listing.as_ref().map(|l| (l.used, l.limit))
+    }
+
+    #[must_use]
+    pub fn is_loading(&self) -> bool {
+        self.loading
+    }
+
+    #[must_use]
+    pub fn error(&self) -> Option<&str> {
+        self.error.as_deref()
+    }
+
+    /// Der eigene Kanal; ein anderer als bisher beginnt an der Wurzel.
+    /// Liefert die Anfrage, wenn neu geladen werden muss.
+    pub fn open(&mut self, channel: u64) -> Option<(u64, String)> {
+        if channel == self.channel && self.listing.is_some() {
+            return None;
+        }
+        if channel != self.channel {
+            self.channel = channel;
+            self.folder.clear();
+            self.listing = None;
+        }
+        self.reload()
+    }
+
+    /// Steigt in `folder` ("" ist die Wurzel).
+    pub fn enter(&mut self, folder: &str) -> Option<(u64, String)> {
+        folder.clone_into(&mut self.folder);
+        self.listing = None;
+        self.reload()
+    }
+
+    /// Fragt den offenen Ordner neu an.
+    pub fn reload(&mut self) -> Option<(u64, String)> {
+        if self.channel == 0 {
+            return None;
+        }
+        self.loading = true;
+        Some((self.channel, self.folder.clone()))
+    }
+
+    /// Die Antwort; eine fuer einen anderen Ordner kam zu spaet und zaehlt
+    /// nicht.
+    pub fn received(&mut self, listing: FileListing) {
+        if listing.channel != self.channel || listing.folder != self.folder {
+            return;
+        }
+        let ids: BTreeSet<_> = listing.entries.iter().map(|e| e.id.clone()).collect();
+        self.selected.retain(|id| ids.contains(id));
+        self.loading = false;
+        self.error = None;
+        self.listing = Some(listing);
+    }
+
+    pub fn failed(&mut self, error: &str) {
+        self.loading = false;
+        self.error = Some(error.to_owned());
+    }
+
+    /// Vergisst alles, etwa beim Trennen.
+    pub fn clear(&mut self) {
+        *self = Self::default();
+    }
+
+    /// Ein Klick auf Zeile `index`: allein, mit Strg dazu oder weg, mit
+    /// Umschalt die Spanne vom letzten Klick.
+    pub fn click(&mut self, index: usize, ctrl: bool, shift: bool) {
+        let ids: Vec<String> = self.entries().iter().map(|e| e.id.clone()).collect();
+        let Some(id) = ids.get(index) else {
+            return;
+        };
+        if shift && let Some(anchor) = self.anchor {
+            let (from, to) = (anchor.min(index), anchor.max(index));
+            if !ctrl {
+                self.selected.clear();
+            }
+            self.selected.extend(ids[from..=to].iter().cloned());
+            return;
+        }
+        if ctrl {
+            if !self.selected.remove(id) {
+                self.selected.insert(id.clone());
+            }
+        } else {
+            self.selected.clear();
+            self.selected.insert(id.clone());
+        }
+        self.anchor = Some(index);
+    }
+
+    /// Rechtsklick auf eine nicht ausgewaehlte Zeile waehlt nur sie.
+    pub fn select_for_menu(&mut self, index: usize) {
+        let id = self.entries().get(index).map(|e| e.id.clone());
+        if let Some(id) = id
+            && !self.selected.contains(&id)
+        {
+            self.click(index, false, false);
+        }
+    }
+
+    #[must_use]
+    pub fn is_selected(&self, id: &str) -> bool {
+        self.selected.contains(id)
+    }
+
+    /// Die ausgewaehlten Eintraege in ihrer Reihenfolge.
+    #[must_use]
+    pub fn selection(&self) -> Vec<FileEntryDto> {
+        self.entries()
+            .iter()
+            .filter(|e| self.selected.contains(&e.id))
+            .cloned()
+            .collect()
+    }
+
+    /// Der Pfad ueber der Liste; die Wurzel traegt den Namen des Kanals.
+    #[must_use]
+    pub fn breadcrumb(&self, channel_name: &str) -> Vec<Crumb> {
+        let mut crumbs = vec![Crumb {
+            label: channel_name.to_owned(),
+            path: String::new(),
+        }];
+        let mut path = String::new();
+        for part in self.folder.split('/').filter(|p| !p.is_empty()) {
+            path = join(&path, part);
+            crumbs.push(Crumb {
+                label: part.to_owned(),
+                path: path.clone(),
+            });
+        }
+        crumbs
+    }
+}
+
+/// `folder/name`; an der Wurzel nur `name`.
+#[must_use]
+pub fn join(folder: &str, name: &str) -> String {
+    if folder.is_empty() {
+        name.to_owned()
+    } else {
+        format!("{folder}/{name}")
+    }
+}
+
+/// Ein freier Name in `dir`: "a.txt", sonst "a (2).txt", "a (3).txt" …
+#[must_use]
+pub fn free_name(dir: &Path, name: &str, exists: impl Fn(&Path) -> bool) -> PathBuf {
+    let first = dir.join(name);
+    if !exists(&first) {
+        return first;
+    }
+    let (stem, ext) = match name.rfind('.') {
+        Some(dot) if dot > 0 => (&name[..dot], &name[dot..]),
+        _ => (name, ""),
+    };
+    (2..u32::MAX)
+        .map(|n| dir.join(format!("{stem} ({n}){ext}")))
+        .find(|p| !exists(p))
+        .unwrap_or(first)
+}
+
+/// "1 Datei", "3 Dateien" und so weiter.
+#[must_use]
+pub fn count(n: usize, one: &str, many: &str) -> String {
+    if n == 1 {
+        format!("1 {one}")
+    } else {
+        format!("{n} {many}")
+    }
+}
+
+/// "Heute, 19:04" und so weiter fuer einen Zeitpunkt in Unix-Millisekunden.
+#[must_use]
+pub fn uploaded_label(unix_ms: i64, offset: time::UtcOffset, now: time::OffsetDateTime) -> String {
+    let at = time::OffsetDateTime::from_unix_timestamp_nanos(i128::from(unix_ms) * 1_000_000)
+        .unwrap_or(time::OffsetDateTime::UNIX_EPOCH)
+        .to_offset(offset);
+    let now = now.to_offset(offset);
+    echo_core::text::file_time_label(
+        time::PrimitiveDateTime::new(at.date(), at.time()),
+        time::PrimitiveDateTime::new(now.date(), now.time()),
+    )
+}
+
+// --- Uebertragungen ------------------------------------------------------------
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Direction {
+    Up,
+    Down,
+}
+
+/// Wo eine Uebertragung steht; geschrieben vom Netzwerk, gelesen je Frame.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TransferState {
+    /// Wartet auf einen freien Platz.
+    Waiting,
+    Running,
+    Done,
+    Failed(String),
+}
+
+/// Eine Uebertragung; Klone teilen Fortschritt und Zustand.
+#[derive(Clone)]
+pub struct Transfer {
+    pub id: u64,
+    pub direction: Direction,
+    pub name: String,
+    pub progress: Arc<TransferProgress>,
+    state: Arc<Mutex<TransferState>>,
+    started: Instant,
+}
+
+impl std::fmt::Debug for Transfer {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Transfer")
+            .field("id", &self.id)
+            .field("name", &self.name)
+            .finish_non_exhaustive()
+    }
+}
+
+/// Gleich ist, was dieselbe Uebertragung meint.
+impl PartialEq for Transfer {
+    fn eq(&self, other: &Self) -> bool {
+        self.id == other.id
+    }
+}
+
+impl Eq for Transfer {}
+
+impl Transfer {
+    #[must_use]
+    pub fn state(&self) -> TransferState {
+        self.state.lock().clone()
+    }
+
+    pub fn set_state(&self, state: TransferState) {
+        *self.state.lock() = state;
+    }
+
+    /// Bytes je Sekunde seit dem Start.
+    #[must_use]
+    pub fn rate(&self) -> f64 {
+        let seconds = self.started.elapsed().as_secs_f64();
+        #[allow(clippy::cast_precision_loss)] // Fuer die Anzeige genau genug.
+        let done = self.progress.done() as f64;
+        if seconds > 0.0 { done / seconds } else { 0.0 }
+    }
+
+    /// Ganze Prozent, 0 solange die Groesse unbekannt ist.
+    #[must_use]
+    pub fn percent(&self) -> u32 {
+        let total = self.progress.total();
+        if total == 0 {
+            return 0;
+        }
+        u32::try_from(self.progress.done().min(total) * 100 / total).unwrap_or(100)
+    }
+}
+
+/// Alle laufenden und wartenden Uebertragungen.
+#[derive(Debug, Default)]
+pub struct Transfers {
+    list: Vec<Transfer>,
+    next: u64,
+}
+
+/// Was beim Aufraeumen herauskam.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Finished {
+    /// Fertige Downloads mit ihrer Kennung.
+    pub downloads: Vec<u64>,
+    pub uploads: usize,
+    /// Fertige Meldungen fuer gescheiterte.
+    pub failures: Vec<String>,
+}
+
+impl Transfers {
+    pub fn add(&mut self, direction: Direction, name: &str) -> Transfer {
+        self.next += 1;
+        let transfer = Transfer {
+            id: self.next,
+            direction,
+            name: name.to_owned(),
+            progress: Arc::new(TransferProgress::new()),
+            state: Arc::new(Mutex::new(TransferState::Waiting)),
+            started: Instant::now(),
+        };
+        self.list.push(transfer.clone());
+        transfer
+    }
+
+    /// Die erste offene; die Leiste zeigt nur sie.
+    #[must_use]
+    pub fn shown(&self) -> Option<&Transfer> {
+        self.list.first()
+    }
+
+    /// Wie viele hinter der gezeigten warten.
+    #[must_use]
+    pub fn behind(&self) -> usize {
+        self.list.len().saturating_sub(1)
+    }
+
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.list.is_empty()
+    }
+
+    /// Bricht ab, ohne Fehlermeldung.
+    pub fn cancel(&mut self, id: u64) {
+        if let Some(i) = self.list.iter().position(|t| t.id == id) {
+            self.list[i].progress.cancel();
+            self.list.remove(i);
+        }
+    }
+
+    /// Nimmt Fertiges und Gescheitertes aus der Liste.
+    pub fn sweep(&mut self) -> Finished {
+        let mut finished = Finished::default();
+        self.list.retain(|t| match t.state() {
+            TransferState::Done => {
+                match t.direction {
+                    Direction::Up => finished.uploads += 1,
+                    Direction::Down => finished.downloads.push(t.id),
+                }
+                false
+            }
+            TransferState::Failed(error) => {
+                let verb = match t.direction {
+                    Direction::Up => "Hochladen",
+                    Direction::Down => "Herunterladen",
+                };
+                finished
+                    .failures
+                    .push(format!("{verb} von {} fehlgeschlagen: {error}", t.name));
+                false
+            }
+            TransferState::Waiting | TransferState::Running => true,
+        });
+        finished
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn entry(id: &str, folder: bool) -> FileEntryDto {
+        FileEntryDto {
+            id: id.into(),
+            name: id.into(),
+            is_folder: folder,
+            size: 10,
+            uploaded_by_name: "Jaina".into(),
+            uploaded_at: 0,
+        }
+    }
+
+    fn listing(channel: u64, folder: &str, ids: &[&str]) -> FileListing {
+        FileListing {
+            channel,
+            folder: folder.into(),
+            entries: ids.iter().map(|id| entry(id, false)).collect(),
+            used: 5,
+            limit: 100,
+        }
+    }
+
+    #[test]
+    fn a_new_channel_starts_at_the_root_and_late_answers_drop() {
+        let mut files = FilesModel::default();
+        assert_eq!(files.open(0), None, "ohne Kanal nichts");
+        assert_eq!(files.open(5), Some((5, String::new())));
+        assert_eq!(files.enter("Bilder"), Some((5, "Bilder".into())));
+        files.received(listing(5, "", &["alt"]));
+        assert!(files.entries().is_empty(), "zu spaet");
+        files.received(listing(5, "Bilder", &["a", "b"]));
+        assert_eq!(files.entries().len(), 2);
+        assert_eq!(files.quota(), Some((5, 100)));
+        assert_eq!(files.open(5), None, "schon da");
+        assert_eq!(files.open(6), Some((6, String::new())));
+        assert_eq!(files.folder(), "");
+    }
+
+    #[test]
+    fn clicks_select_one_toggle_and_span() {
+        let mut files = FilesModel::default();
+        files.open(1);
+        files.received(listing(1, "", &["a", "b", "c", "d"]));
+        files.click(1, false, false);
+        files.click(3, false, true);
+        let ids = |f: &FilesModel| f.selection().into_iter().map(|e| e.id).collect::<Vec<_>>();
+        assert_eq!(ids(&files), ["b", "c", "d"]);
+        files.click(2, true, false);
+        assert_eq!(ids(&files), ["b", "d"]);
+        files.click(0, false, false);
+        assert_eq!(ids(&files), ["a"]);
+        files.select_for_menu(0);
+        assert_eq!(ids(&files), ["a"]);
+        files.select_for_menu(3);
+        assert_eq!(ids(&files), ["d"]);
+        // Was nach dem Neuladen fehlt, ist nicht mehr ausgewaehlt.
+        files.reload();
+        files.received(listing(1, "", &["a"]));
+        assert!(ids(&files).is_empty());
+        files.failed("weg");
+        assert_eq!(files.error(), Some("weg"));
+        assert!(!files.is_loading());
+    }
+
+    #[test]
+    fn the_breadcrumb_walks_the_folder() {
+        let mut files = FilesModel::default();
+        files.open(1);
+        files.enter("Raid/Logs");
+        let crumbs = files.breadcrumb("Eiskrone");
+        let paths: Vec<_> = crumbs.iter().map(|c| c.path.as_str()).collect();
+        assert_eq!(paths, ["", "Raid", "Raid/Logs"]);
+        assert_eq!(crumbs[0].label, "Eiskrone");
+        assert_eq!(join("", "a"), "a");
+    }
+
+    #[test]
+    fn taken_names_get_a_number() {
+        let dir = Path::new("dl");
+        let taken = [
+            dir.join("a.txt"),
+            dir.join("a (2).txt"),
+            dir.join("Makefile"),
+        ];
+        let exists = |p: &Path| taken.iter().any(|t| t == p);
+        assert_eq!(free_name(dir, "b.txt", exists), dir.join("b.txt"));
+        assert_eq!(free_name(dir, "a.txt", exists), dir.join("a (3).txt"));
+        assert_eq!(free_name(dir, "Makefile", exists), dir.join("Makefile (2)"));
+        assert_eq!(count(1, "Datei", "Dateien"), "1 Datei");
+        assert_eq!(count(3, "Datei", "Dateien"), "3 Dateien");
+    }
+
+    #[test]
+    fn upload_times_follow_the_offset() {
+        let now = time::macros::datetime!(2026-12-12 20:00 UTC);
+        let plus_one = time::UtcOffset::from_hms(1, 0, 0).unwrap();
+        let today = now.unix_timestamp() * 1000 - 3_600_000;
+        assert_eq!(uploaded_label(today, plus_one, now), "Heute, 20:00");
+        assert_eq!(uploaded_label(0, time::UtcOffset::UTC, now), "01.01.70");
+    }
+
+    #[test]
+    fn transfers_show_the_first_and_sweep_the_finished() {
+        let mut transfers = Transfers::default();
+        let up = transfers.add(Direction::Up, "a.zip");
+        let down = transfers.add(Direction::Down, "b.mp4");
+        let gone = transfers.add(Direction::Down, "c.txt");
+        assert_eq!(transfers.shown(), Some(&up));
+        assert_eq!(transfers.behind(), 2);
+        assert_eq!(up.percent(), 0);
+        transfers.cancel(gone.id);
+        assert!(gone.progress.is_cancelled());
+        up.set_state(TransferState::Done);
+        down.set_state(TransferState::Failed("voll".into()));
+        let finished = transfers.sweep();
+        assert_eq!(finished.uploads, 1);
+        assert_eq!(
+            finished.failures,
+            ["Herunterladen von b.mp4 fehlgeschlagen: voll"]
+        );
+        assert!(transfers.is_empty());
+        assert!(up.rate() >= 0.0);
+    }
+}
