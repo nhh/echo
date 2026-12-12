@@ -190,7 +190,12 @@ impl ChatPane {
                         .small()
                         .text_color(cx.theme().warning),
                 )
-                .child(div().flex_1().child(format!("{} {}", line.from, line.text)))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .child(format!("{} {}", line.from, line.text)),
+                )
                 .child(
                     div()
                         .text_xs()

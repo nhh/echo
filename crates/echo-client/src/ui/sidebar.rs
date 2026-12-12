@@ -9,6 +9,7 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::progress::Progress;
 use gpui_kit::component::spinner::Spinner;
+use gpui_kit::component::tab::{Tab, TabBar};
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Selectable as _, Sizable as _, StyledExt as _,
 };
@@ -25,29 +26,63 @@ const HEADER_H: f32 = 64.0;
 const METER_H: f32 = 4.0;
 const PERCENT: f32 = 100.0;
 
+/// Die Seitenleiste. Mit `narrow` (das schmale Fenster, echo-269) steht
+/// zwischen Kopf und Eigenleiste statt des Baums ein Reiter "Kanäle" oder
+/// "Chat" mit `narrow` als Inhalt des zweiten.
 pub(super) fn render(
     view: &mut ClientView,
     snapshot: &ServerSnapshot,
+    narrow: Option<AnyElement>,
     window: &mut Window,
     cx: &mut Context<ClientView>,
 ) -> AnyElement {
     let info = view.client.server_info(snapshot);
     let me = view.client.me(snapshot);
+    // Ohne Verbindung gibt es keinen Baum; dann gleich die Favoriten.
+    let connected = view.client.connected();
+    let narrow_tabs =
+        (narrow.is_some() && connected).then(|| tabs(view.narrow_tab, cx).into_any_element());
+    let middle = match narrow {
+        Some(main) if view.narrow_tab == NarrowTab::Chat || !connected => main,
+        _ => super::tree::render(view, snapshot, window, cx).into_any_element(),
+    };
     v_flex()
         .size_full()
         .bg(cx.theme().sidebar)
         .text_color(cx.theme().sidebar_foreground)
-        .border_r_1()
-        .border_color(cx.theme().sidebar_border)
+        .when(narrow_tabs.is_none(), |col| {
+            col.border_r_1().border_color(cx.theme().sidebar_border)
+        })
         .child(header(&info, cx))
-        .child(
-            div()
-                .flex_1()
-                .min_h_0()
-                .child(super::tree::render(view, snapshot, window, cx)),
-        )
+        .children(narrow_tabs)
+        .child(div().flex_1().min_h_0().child(middle))
         .child(self_bar(&me, view.client.sharing(), cx))
         .into_any_element()
+}
+
+/// Was im schmalen Fenster zwischen Kopf und Eigenleiste steht.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(super) enum NarrowTab {
+    #[default]
+    Channels,
+    Chat,
+}
+
+fn tabs(active: NarrowTab, cx: &mut Context<ClientView>) -> impl IntoElement {
+    TabBar::new("narrow")
+        .underline()
+        .px_3()
+        .selected_index(usize::from(active == NarrowTab::Chat))
+        .on_click(cx.listener(|this, index: &usize, _, cx| {
+            this.narrow_tab = if *index == 0 {
+                NarrowTab::Channels
+            } else {
+                NarrowTab::Chat
+            };
+            cx.notify();
+        }))
+        .child(Tab::new().label("Kanäle"))
+        .child(Tab::new().label("Chat"))
 }
 
 fn header(info: &ServerInfo, cx: &mut Context<ClientView>) -> impl IntoElement {

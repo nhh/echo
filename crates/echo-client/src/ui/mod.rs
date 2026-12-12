@@ -29,6 +29,7 @@ use tokio::sync::Notify;
 
 use self::chat::ChatPane;
 use crate::client::{Client, Intent, Notice, Prompt};
+use crate::dock::NARROW_BELOW;
 use crate::tree::TreeState;
 use crate::voice::Direction;
 
@@ -50,6 +51,8 @@ pub enum Scene {
     Connect,
     /// Die Einstellungen sind offen.
     Settings,
+    /// Im schmalen Fenster ist der Chat-Reiter gewaehlt.
+    NarrowChat,
 }
 
 /// Das Fenster des Clients.
@@ -58,6 +61,7 @@ pub struct ClientView {
     tree: TreeState,
     chat: Entity<ChatPane>,
     stage: screen::StageImage,
+    narrow_tab: sidebar::NarrowTab,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -84,6 +88,7 @@ impl ClientView {
             tree: TreeState::default(),
             chat,
             stage: screen::StageImage::default(),
+            narrow_tab: sidebar::NarrowTab::default(),
             _subscriptions: vec![sent, appearance],
         };
         view.apply_theme(window, cx);
@@ -134,6 +139,7 @@ impl ClientView {
             Scene::Live => {}
             Scene::Connect => self.open_connect(window, cx),
             Scene::Settings => self.open_settings(window, cx),
+            Scene::NarrowChat => self.narrow_tab = sidebar::NarrowTab::Chat,
         }
     }
 
@@ -221,7 +227,6 @@ fn notification(notice: &Notice) -> Notification {
 impl Render for ClientView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let snapshot = self.client.snapshot();
-        let sidebar = sidebar::render(self, &snapshot, window, cx);
         let main = if self.client.connected() {
             self.chat.update(cx, |pane, cx| pane.sync(&self.client, cx));
             let streams = self.client.screen_streams();
@@ -249,8 +254,18 @@ impl Render for ClientView {
         } else {
             welcome::render(self.client.favorites(), cx).into_any_element()
         };
-        let share = self.client.settings().tree_share;
         let width = window.viewport_size().width;
+        if f32::from(width) < NARROW_BELOW {
+            return div()
+                .id("client")
+                .size_full()
+                .bg(cx.theme().background)
+                .text_color(cx.theme().foreground)
+                .child(sidebar::render(self, &snapshot, Some(main), window, cx))
+                .into_any_element();
+        }
+        let sidebar = sidebar::render(self, &snapshot, None, window, cx);
+        let share = self.client.settings().tree_share;
         #[allow(clippy::cast_possible_truncation)] // Anteil 0.1 bis 0.7.
         let side = (f32::from(width) * share as f32).clamp(MIN_SIDEBAR, MAX_SIDEBAR);
         let view = cx.entity().downgrade();
@@ -280,5 +295,6 @@ impl Render for ClientView {
                     )
                     .child(resizable_panel().child(div().size_full().child(main))),
             )
+            .into_any_element()
     }
 }

@@ -78,7 +78,9 @@ pub(super) fn render(favorites: &[Favorite], cx: &mut Context<ClientView>) -> im
         .justify_center()
         .child(
             v_flex()
-                .w(px(WELCOME_W))
+                .w_full()
+                .max_w(px(WELCOME_W))
+                .px_4()
                 .gap_4()
                 .child(
                     div()

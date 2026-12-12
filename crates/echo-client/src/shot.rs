@@ -19,6 +19,8 @@ pub const SIZE: (f32, f32) = (1280.0, 800.0);
 /// So lange laufen Einblenden von Dialogen und Meldungen, bevor das Bild
 /// entsteht.
 const SETTLE: Duration = Duration::from_millis(600);
+/// So gross ist das Panel am Bildschirmrand; `schmal` nimmt immer das.
+const NARROW_SIZE: (f32, f32) = (crate::dock::PANEL_W, 800.0);
 
 /// Welcher Zustand aufgenommen wird; die Namen wie `--tab` im C#-Client.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -35,16 +37,19 @@ pub enum View {
     Settings,
     /// Man schaut dem Bildschirm von Sylvanas zu.
     Screen,
+    /// Das schmale Fenster (wie das Panel am Rand) mit dem Chat-Reiter.
+    NarrowChat,
 }
 
 impl View {
-    pub const ALL: [View; 6] = [
+    pub const ALL: [View; 7] = [
         View::Chat,
         View::Disconnected,
         View::Connect,
         View::HostKey,
         View::Settings,
         View::Screen,
+        View::NarrowChat,
     ];
 
     #[must_use]
@@ -56,6 +61,7 @@ impl View {
             View::HostKey => "hostschluessel",
             View::Settings => "einstellungen",
             View::Screen => "bildschirm",
+            View::NarrowChat => "schmal",
         }
     }
 
@@ -65,7 +71,10 @@ impl View {
     }
 
     fn connected(self) -> bool {
-        matches!(self, View::Chat | View::Settings | View::Screen)
+        matches!(
+            self,
+            View::Chat | View::Settings | View::Screen | View::NarrowChat
+        )
     }
 
     fn scene(self) -> Scene {
@@ -73,6 +82,7 @@ impl View {
             View::Chat | View::Disconnected | View::HostKey | View::Screen => Scene::Live,
             View::Connect => Scene::Connect,
             View::Settings => Scene::Settings,
+            View::NarrowChat => Scene::NarrowChat,
         }
     }
 
@@ -160,7 +170,11 @@ pub fn run(shot: Shot) -> Result<(), ShotError> {
 async fn capture(shot: &Shot, cx: &mut AsyncApp) -> Result<(), ShotError> {
     let view = shot.view;
     let client = view.client(shot.dark);
-    let (width, height) = shot.size;
+    let (width, height) = if view == View::NarrowChat {
+        NARROW_SIZE
+    } else {
+        shot.size
+    };
     let opened = cx.update(|cx| {
         let bounds = Bounds::centered(None, size(px(width), px(height)), cx);
         let options = WindowOptions {
