@@ -292,6 +292,24 @@ pub fn unread() -> Vec<ChatLine> {
             }),
             ..line(ChatArchive::channel(5), "Jaina", "", 6, evening(0, 8))
         },
+        ChatLine {
+            image: Some(ChatImage {
+                id: DEMO_IMAGE.into(),
+                width: 640,
+                height: 360,
+                size: 0,
+            }),
+            ..line(ChatArchive::channel(5), "Jaina", "", 7, evening(0, 8))
+        },
+        ChatLine {
+            image: Some(ChatImage {
+                id: DEMO_IMAGE.into(),
+                width: 640,
+                height: 360,
+                size: 0,
+            }),
+            ..line(ChatArchive::channel(5), "Jaina", "", 8, evening(0, 8))
+        },
         system(
             SystemKind::Away,
             "Uther ist jetzt abwesend (Essen).",

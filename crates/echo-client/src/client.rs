@@ -271,6 +271,19 @@ impl Client {
         self
     }
 
+    /// Die fertig geladenen Bilder des offenen Gespraechs, fuer `--shot`.
+    #[must_use]
+    pub fn ready_images(&self) -> Vec<PathBuf> {
+        self.chat
+            .visible()
+            .filter_map(|(_, l)| l.image.as_ref().map(|i| self.image_state(&l.archive, i)))
+            .filter_map(|s| match s {
+                ChatImageState::Ready(p) => Some(p),
+                _ => None,
+            })
+            .collect()
+    }
+
     /// Wie es um ein Chatbild steht; stoesst das Laden an.
     #[must_use]
     pub fn image_state(&self, archive: &ChatArchive, image: &ChatImage) -> ChatImageState {

@@ -63,6 +63,33 @@ pub fn viewable_copy(cached: &Path, dir: &Path) -> std::io::Result<PathBuf> {
     Ok(target)
 }
 
+/// So klein wird ein Bild vor dem Weichzeichnen; unscharf ist es ohnehin.
+const BACKDROP_SIDE: u32 = 96;
+/// Wie stark weichgezeichnet wird, in Pixeln des verkleinerten Bildes.
+const BACKDROP_SIGMA: f32 = 8.0;
+
+/// Ein stark weichgezeichnetes, kleines Abbild von `image` als PNG in
+/// `dir`: der Hintergrund der Galerie. GPUI kennt keinen Filter hinter
+/// Elementen, also wird das Bild selbst zum unscharfen Hintergrund.
+pub fn backdrop(image: &Path, dir: &Path) -> Result<PathBuf, String> {
+    let name = image.file_name().unwrap_or_default().to_string_lossy();
+    let target = dir.join(format!("{name}-unscharf.png"));
+    if target.is_file() {
+        return Ok(target);
+    }
+    let picture = image::ImageReader::open(image)
+        .map_err(|e| e.to_string())?
+        .with_guessed_format()
+        .map_err(|e| e.to_string())?
+        .decode()
+        .map_err(|e| e.to_string())?;
+    let small = picture.thumbnail(BACKDROP_SIDE, BACKDROP_SIDE).to_rgba8();
+    let blurred = image::imageops::blur(&small, BACKDROP_SIGMA);
+    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    blurred.save(&target).map_err(|e| e.to_string())?;
+    Ok(target)
+}
+
 /// Die Meldung im Chat: "„bild.png“: Grund".
 #[must_use]
 pub fn refusal_line(path: &Path, refusal: &ImageRefusal) -> String {
@@ -126,6 +153,19 @@ mod tests {
         assert_eq!(copy.file_name().unwrap(), "ab12.png");
         std::fs::write(&cached, "text").unwrap();
         assert!(viewable_copy(&cached, dir.path()).is_err());
+    }
+
+    #[test]
+    fn the_backdrop_is_small_and_cached() {
+        let dir = tempfile::tempdir().unwrap();
+        let picture = png(dir.path(), "gross.png", 400, 200);
+        let out = dir.path().join("hinten");
+        let blurred = backdrop(&picture, &out).unwrap();
+        let (w, h) = image::image_dimensions(&blurred).unwrap();
+        assert_eq!((w, h), (96, 48));
+        assert_eq!(backdrop(&picture, &out).unwrap(), blurred, "aus dem Cache");
+        std::fs::write(dir.path().join("text"), "kein Bild").unwrap();
+        assert!(backdrop(&dir.path().join("text"), &out).is_err());
     }
 
     #[test]

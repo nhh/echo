@@ -55,10 +55,12 @@ pub enum View {
     Approvals,
     /// Der Dateibereich des Raid-Kanals.
     Files,
+    /// Ein Bild der Galerie gross.
+    Viewer,
 }
 
 impl View {
-    pub const ALL: [View; 13] = [
+    pub const ALL: [View; 14] = [
         View::Chat,
         View::Disconnected,
         View::Connect,
@@ -72,6 +74,7 @@ impl View {
         View::Ban,
         View::Approvals,
         View::Files,
+        View::Viewer,
     ];
 
     #[must_use]
@@ -90,6 +93,7 @@ impl View {
             View::Ban => "bannen",
             View::Approvals => "freigaben",
             View::Files => "dateien",
+            View::Viewer => "galerie",
         }
     }
 
@@ -110,6 +114,7 @@ impl View {
                 | View::Ban
                 | View::Approvals
                 | View::Files
+                | View::Viewer
         )
     }
 
@@ -125,6 +130,7 @@ impl View {
             View::Ban => Scene::Ban,
             View::Approvals => Scene::Approvals,
             View::Files => Scene::Files,
+            View::Viewer => Scene::Viewer,
             View::NarrowChat => Scene::NarrowChat,
         }
     }

@@ -13,6 +13,7 @@ mod edge;
 mod files;
 mod people_dialog;
 mod person_menu;
+mod viewer;
 
 pub use edge::EdgeBar;
 mod screen;
@@ -21,6 +22,7 @@ mod sidebar;
 mod tree;
 mod welcome;
 
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -83,6 +85,8 @@ pub enum Scene {
     /// Der Dateibereich ist gewaehlt (im schmalen Fenster mit dem
     /// Chat-Reiter).
     Files,
+    /// Die Bilder des Chats gross.
+    Viewer,
 }
 
 /// Was unter dem Kanalkopf steht.
@@ -103,8 +107,10 @@ pub struct ClientView {
     feature: Feature,
     /// Zuletzt gezeichnete Pegel und Sprechringe.
     sound: SoundFrame,
+    /// Bilder gross, ueber allem.
+    viewer: Option<Entity<viewer::ImageViewer>>,
     docking: docking::Docking,
-    _subscriptions: Vec<Subscription>,
+    subscriptions: Vec<Subscription>,
 }
 
 impl std::fmt::Debug for ClientView {
@@ -118,10 +124,18 @@ impl std::fmt::Debug for ClientView {
 impl ClientView {
     pub fn new(client: Client, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let chat = cx.new(|cx| ChatPane::new(window, cx));
-        let sent = cx.subscribe(&chat, |this, _, event: &chat::ChatEvent, cx| {
-            this.on_chat(event);
-            cx.notify();
-        });
+        let sent = cx.subscribe_in(
+            &chat,
+            window,
+            |this, _, event: &chat::ChatEvent, window, cx| {
+                if let chat::ChatEvent::View { images, index } = event {
+                    this.open_viewer(images.clone(), *index, window, cx);
+                } else {
+                    this.on_chat(event);
+                }
+                cx.notify();
+            },
+        );
         let appearance = cx.observe_window_appearance(window, |this, window, cx| {
             this.apply_theme(window, cx);
         });
@@ -143,8 +157,9 @@ impl ClientView {
             narrow_tab: sidebar::NarrowTab::default(),
             feature: Feature::default(),
             sound: SoundFrame::default(),
+            viewer: None,
             docking,
-            _subscriptions: vec![sent, appearance, activation],
+            subscriptions: vec![sent, appearance, activation],
         };
         view.apply_theme(window, cx);
         view
@@ -205,6 +220,11 @@ impl ClientView {
             Scene::Connect => self.open_connect(window, cx),
             Scene::Settings => self.open_settings(window, cx),
             Scene::NarrowChat => self.narrow_tab = sidebar::NarrowTab::Chat,
+            Scene::Viewer => {
+                self.narrow_tab = sidebar::NarrowTab::Chat;
+                let images = self.client.ready_images();
+                self.open_viewer(images, 1, window, cx);
+            }
             Scene::Files => {
                 self.narrow_tab = sidebar::NarrowTab::Chat;
                 self.show_feature(Feature::Files, cx);
@@ -266,7 +286,29 @@ impl ClientView {
             chat::ChatEvent::Close(index) => self.client.close_conversation(*index),
             chat::ChatEvent::SendImages(paths) => self.client.send_images(paths.clone()),
             chat::ChatEvent::LoadOlder => self.client.load_older(),
+            // Braucht das Fenster; `new` faengt es vorher ab.
+            chat::ChatEvent::View { .. } => {}
         }
+    }
+
+    /// Bilder gross ueber dem ganzen Fenster.
+    fn open_viewer(
+        &mut self,
+        images: Vec<PathBuf>,
+        index: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if images.is_empty() {
+            return;
+        }
+        let viewer = cx.new(|cx| viewer::ImageViewer::new(images, index, window, cx));
+        let closed = cx.subscribe(&viewer, |this, _, _: &viewer::Closed, cx| {
+            this.viewer = None;
+            cx.notify();
+        });
+        self.subscriptions.push(closed);
+        self.viewer = Some(viewer);
     }
 
     pub(crate) fn client(&self) -> &Client {
@@ -372,6 +414,18 @@ fn notification(notice: &Notice) -> Notification {
 
 impl Render for ClientView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let layout = self.layout(window, cx);
+        div()
+            .size_full()
+            .relative()
+            .child(layout)
+            .children(self.viewer.clone())
+    }
+}
+
+impl ClientView {
+    /// Alles ausser der Bildansicht, die darueber liegt.
+    fn layout(&mut self, window: &mut Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let snapshot = self.client.snapshot();
         let main = if self.client.connected() {
             self.chat

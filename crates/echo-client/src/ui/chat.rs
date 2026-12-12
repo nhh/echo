@@ -41,6 +41,10 @@ const GROUP_GAP: f32 = 12.0;
 /// Groesser zeigt der Verlauf kein Bild; kleinere bleiben, wie sie sind.
 const IMAGE_MAX_W: f32 = 360.0;
 const IMAGE_MAX_H: f32 = 280.0;
+/// Kacheln einer Galerie; die letzte zeigt "+n".
+const GALLERY_TILES: usize = 4;
+const TILE_H: f32 = 136.0;
+const TILE_GAP: f32 = 4.0;
 /// So nah am Ende gilt der Verlauf noch als "unten".
 const STICK_SLACK: f32 = 4.0;
 
@@ -55,6 +59,11 @@ pub(crate) enum ChatEvent {
     SendImages(Vec<PathBuf>),
     /// Oben angekommen: die Seite davor holen.
     LoadOlder,
+    /// Bilder gross ansehen, beginnend bei `index`.
+    View {
+        images: Vec<PathBuf>,
+        index: usize,
+    },
 }
 
 /// Was im Verlauf steht.
@@ -69,6 +78,12 @@ pub(crate) enum Entry {
         head: bool,
         /// Wie es um das Bild steht, wenn die Nachricht eins ist.
         image: Option<ChatImageState>,
+    },
+    /// Ab zwei Bildern hintereinander vom selben Absender: eine Galerie.
+    /// Name und Zeit kommen vom ersten.
+    Gallery {
+        head: bool,
+        items: Vec<(ChatLine, ChatImageState)>,
     },
     System(ChatLine),
     Poke(ChatLine),
@@ -95,7 +110,8 @@ pub(crate) fn entries(
             out.push(Entry::New);
             divided = true;
         }
-        out.push(if line.kind == Some(SystemKind::Poke) {
+        let state = image(line);
+        let entry = if line.kind == Some(SystemKind::Poke) {
             Entry::Poke(line.clone())
         } else if line.archive.scope == ChatScope::System {
             Entry::System(line.clone())
@@ -103,12 +119,51 @@ pub(crate) fn entries(
             Entry::Message {
                 line: line.clone(),
                 head: divided || starts_group(previous, line),
-                image: image(line),
+                image: state.clone(),
             }
-        });
+        };
+        match (state, out.last_mut()) {
+            (Some(state), Some(last)) if !divided && joins_gallery(last, line) => {
+                add_to_gallery(last, line.clone(), state);
+            }
+            _ => out.push(entry),
+        }
         previous = Some(line);
     }
     out
+}
+
+/// Steht davor ein Bild oder eine Galerie desselben Absenders?
+fn joins_gallery(last: &Entry, line: &ChatLine) -> bool {
+    match last {
+        Entry::Message {
+            line: before,
+            image: Some(_),
+            ..
+        } => before.from == line.from && before.own == line.own,
+        Entry::Gallery { items, .. } => items
+            .first()
+            .is_some_and(|(first, _)| first.from == line.from && first.own == line.own),
+        _ => false,
+    }
+}
+
+/// Macht aus einem Bild eine Galerie oder haengt an eine an.
+fn add_to_gallery(last: &mut Entry, line: ChatLine, state: ChatImageState) {
+    match last {
+        Entry::Gallery { items, .. } => items.push((line, state)),
+        Entry::Message {
+            line: first,
+            head,
+            image: Some(first_state),
+        } => {
+            *last = Entry::Gallery {
+                head: *head,
+                items: vec![(first.clone(), first_state.clone()), (line, state)],
+            };
+        }
+        _ => {}
+    }
 }
 
 fn local(line: &ChatLine, offset: UtcOffset) -> OffsetDateTime {
@@ -444,38 +499,58 @@ impl ChatPane {
                         .child(body),
                     line.text.clone(),
                 );
-                if *head {
-                    let name_color = if line.own {
-                        cx.theme().primary
-                    } else {
-                        cx.theme().foreground
-                    };
-                    v_flex()
-                        .mt(px(GROUP_GAP))
-                        .child(
-                            h_flex()
-                                .gap(px(AVATAR_GAP))
-                                .child(Avatar::new().name(line.from.clone()).small())
-                                .child(
-                                    div()
-                                        .font_semibold()
-                                        .text_color(name_color)
-                                        .child(line.from.clone()),
-                                )
-                                .child(
-                                    div()
-                                        .text_xs()
-                                        .text_color(muted)
-                                        .child(clock(line, self.offset)),
-                                ),
-                        )
-                        .child(text)
-                        .into_any_element()
-                } else {
-                    text
+                self.with_head(line, *head, text, cx)
+            }
+            Entry::Gallery { head, items } => {
+                let body = div()
+                    .pl(px(AVATAR_W + AVATAR_GAP))
+                    .child(gallery(index, items, cx))
+                    .into_any_element();
+                match items.first() {
+                    Some((first, _)) => self.with_head(first, *head, body, cx),
+                    None => body,
                 }
             }
         }
+    }
+
+    /// Kreis, Name und Zeit ueber dem Inhalt, wenn er eine Gruppe beginnt.
+    fn with_head(
+        &self,
+        line: &ChatLine,
+        head: bool,
+        body: AnyElement,
+        cx: &Context<Self>,
+    ) -> AnyElement {
+        if !head {
+            return body;
+        }
+        let name_color = if line.own {
+            cx.theme().primary
+        } else {
+            cx.theme().foreground
+        };
+        v_flex()
+            .mt(px(GROUP_GAP))
+            .child(
+                h_flex()
+                    .gap(px(AVATAR_GAP))
+                    .child(Avatar::new().name(line.from.clone()).small())
+                    .child(
+                        div()
+                            .font_semibold()
+                            .text_color(name_color)
+                            .child(line.from.clone()),
+                    )
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(cx.theme().muted_foreground)
+                            .child(clock(line, self.offset)),
+                    ),
+            )
+            .child(body)
+            .into_any_element()
     }
 
     fn tabs(&self, cx: &mut Context<Self>) -> AnyElement {
@@ -563,6 +638,7 @@ fn message_key(entry: &Entry) -> Option<(std::time::SystemTime, i64)> {
         Entry::Message { line, .. } | Entry::System(line) | Entry::Poke(line) => {
             Some((line.time, line.seq))
         }
+        Entry::Gallery { items, .. } => items.last().map(|(l, _)| (l.time, l.seq)),
         Entry::Day(_) | Entry::New => None,
     }
 }
@@ -613,7 +689,12 @@ fn picture(line: &ChatLine, state: &ChatImageState, cx: &Context<ChatPane>) -> A
             frame
                 .id(("image", line.seq.unsigned_abs()))
                 .cursor_pointer()
-                .on_click(move |_, _, cx: &mut App| open_picture(open.clone(), cx))
+                .on_click(cx.listener(move |_, _, _, cx| {
+                    cx.emit(ChatEvent::View {
+                        images: vec![open.clone()],
+                        index: 0,
+                    });
+                }))
                 .child(img(path.clone()).size_full().object_fit(ObjectFit::Contain))
                 .into_any_element()
         }
@@ -634,9 +715,95 @@ fn picture(line: &ChatLine, state: &ChatImageState, cx: &Context<ChatPane>) -> A
     }
 }
 
+/// Bis zu vier Kacheln; die vierte zeigt, wie viele noch kommen. Ein
+/// Klick oeffnet die Galerie an diesem Bild.
+fn gallery(
+    index: usize,
+    items: &[(ChatLine, ChatImageState)],
+    cx: &Context<ChatPane>,
+) -> AnyElement {
+    let (shown, more) = gallery_tiles(items.len());
+    let ready: Vec<PathBuf> = items
+        .iter()
+        .filter_map(|(_, s)| match s {
+            ChatImageState::Ready(p) => Some(p.clone()),
+            _ => None,
+        })
+        .collect();
+    let mut grid = h_flex()
+        .id(("gallery", index))
+        .mt_1()
+        .w(px(IMAGE_MAX_W))
+        .max_w_full()
+        .flex_wrap()
+        .gap(px(TILE_GAP));
+    for (i, (_, state)) in items.iter().take(shown).enumerate() {
+        let tile = div()
+            .id(("tile", i))
+            .relative()
+            .w(px((IMAGE_MAX_W - TILE_GAP) / 2.0))
+            .h(px(TILE_H))
+            .rounded_md()
+            .overflow_hidden()
+            .bg(cx.theme().muted)
+            .flex()
+            .items_center()
+            .justify_center();
+        let tile = match state {
+            ChatImageState::Ready(path) => {
+                let at = ready.iter().position(|p| p == path).unwrap_or(0);
+                let images = ready.clone();
+                tile.cursor_pointer()
+                    .on_click(cx.listener(move |_, _, _, cx| {
+                        cx.emit(ChatEvent::View {
+                            images: images.clone(),
+                            index: at,
+                        });
+                    }))
+                    .child(img(path.clone()).size_full().object_fit(ObjectFit::Cover))
+            }
+            ChatImageState::Loading => tile
+                .child(Icon::new(IconName::LoaderCircle).text_color(cx.theme().muted_foreground)),
+            ChatImageState::Failed(_) => {
+                tile.child(Icon::new(IconName::ImageOff).text_color(cx.theme().muted_foreground))
+            }
+        };
+        let last = i + 1 == shown;
+        grid = grid.child(tile.when(last && more > 0, |t| {
+            t.child(
+                div()
+                    .absolute()
+                    .inset_0()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .bg(gpui_kit::black().opacity(0.55))
+                    .text_color(gpui_kit::white())
+                    .text_xl()
+                    .font_semibold()
+                    .child(format!("+{more}")),
+            )
+        }));
+    }
+    grid.into_any_element()
+}
+
+/// Wie viele Kacheln eine Galerie zeigt und wie viele Bilder dahinter
+/// warten.
+#[must_use]
+pub(crate) fn gallery_tiles(count: usize) -> (usize, usize) {
+    let shown = count.min(GALLERY_TILES);
+    let more = if count > GALLERY_TILES {
+        count - GALLERY_TILES + 1
+    } else {
+        0
+    };
+    (shown, more)
+}
+
 /// Oeffnet ein Chatbild im Bildbetrachter des Systems; die Kopie mit Endung
 /// entsteht abseits der UI.
-fn open_picture(cached: PathBuf, cx: &mut App) {
+pub(crate) fn open_picture(cached: PathBuf, cx: &mut App) {
     let dir = std::env::temp_dir().join("echo-bilder");
     let copy = cx
         .background_executor()
