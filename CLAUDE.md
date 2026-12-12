@@ -15,9 +15,10 @@ idiomatischem Rust neu gebaut.
   Zugangsdaten, keine Hostnamen von Servern, keine Kundendaten.
 - Bei Fragen zum gewollten Verhalten im C#-Code nachsehen
   (`../wowts3/src/...`), nicht raten. `../wowts3` wird nicht veraendert.
-- Die Oberflaeche des Clients ist **GPUI mit gpui-component** (echo-260),
-  sonst nichts: kein eigenes Widget-Crate, kein winit, kein vello daneben.
-  Was gpui-component nicht hat, wird als GPUI-Element im Client gebaut.
+- Die Oberflaeche des Clients ist **Zeds GPUI mit Longbridges gpui-kit**
+  (echo-260), sonst nichts: kein Fork von GPUI, kein eigenes Widget-Crate,
+  kein winit, kein vello daneben. Was gpui-kit nicht hat, wird als
+  GPUI-Element im Client gebaut.
 - Jede Aenderung endet mit:
   ```
   cargo fmt --all --check

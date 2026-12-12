@@ -22,7 +22,7 @@ Was der Rust-Port von echo benutzt und warum (echo-224).
   gemerkte Server legt man einmal neu an.
 - **Opus in reinem Rust** hinter dem Trait `VoiceCodec`, damit das Crate
   tauschbar bleibt; libopus nur als Rueckfall.
-- **Oberflaeche mit GPUI und gpui-component** (echo-260, 2026-12-12): ein
+- **Oberflaeche mit GPUI und gpui-kit** (echo-260, 2026-12-12): ein
   UI-Framework fuer Windows, Linux und macOS mit fertigen Komponenten.
   `--shot` zeichnet ueber `Window::render_to_image`. Das fruehere eigene
   `echo-ui` (vello, harfrust) entfaellt.
@@ -60,7 +60,7 @@ Was der Rust-Port von echo benutzt und warum (echo-224).
 | Bildschirmaufnahme | `windows-capture` 2.0 | Windows Graphics Capture in reinem Rust: Bildschirm, einzelne Fenster, Mauszeiger, BGRA an einen `FrameSink` (echo-246). Das Crate enthaelt auch einen Kodierer ueber Media Foundation; echo ruft ihn nie. Jedes Bild geht ueber eine Staging-Textur in den Speicher. Falle: windows-core legt WinRT-Fabriken prozessweit in einen Cache; endet das MTA mit dem letzten Aufnahme-Thread, stuerzt der naechste Aufruf ab. `echo-devices` haelt das MTA darum mit `CoIncrementMTAUsage` am Leben. Linux/macOS offen (echo-230) |
 | SQLite, sqlar | `turso_core` ohne Default-Features (`fs`, `json`, `time`, `uuid`, `pure-rust-crypto`), `flate2` mit `miniz_oxide` | SQLite neu in Rust, gleiches Dateiformat, siehe unten |
 | JSON | `serde_json` | Einstellungen des Servers und Formen der Tafeln liegen als JSON in den Archiven |
-| Oberflaeche | `gpui-pre` 0.3.16 (als `gpui`), `gpui-pre-platform` 0.3.16, `gpui-component` 0.13 | echo-260. `gpui-component` haengt fest an `gpui-pre`, nicht an Zeds `gpui` 0.3.0; beide brauchen Rust 1.100 (`str::trim_prefix`). Fenster, Text, Widgets und GPU kommen alle von dort |
+| Oberflaeche | `gpui-kit` 0.13 (Longbridge) aus Git, festgelegt auf einen Commit; darin Zeds `gpui` 0.3.0, `gpui-base`, `gpui-component` | echo-260. Auf crates.io haengt `gpui-kit` noch an `gpui-pre`, Longbridges Schnappschuss von GPUI; erst `main` nutzt Zeds `gpui` 0.3.0 (nur die Makros kommen noch aus `gpui-pre-macros`). Sobald das veroeffentlicht ist, kommt es von crates.io. Braucht Rust 1.100 (`str::trim_prefix`). Fenster, Text, Widgets und GPU kommen alle von dort; `--shot` ueber `Window::render_to_image` |
 | Bilder | `image` | PNG, JPEG, GIF/WebP animiert, BMP |
 | Tray, Dialog, Zwischenablage | `tray-icon`, `rfd`, `arboard` (ohne Default-Features, nur Text) | Push-to-Talk ueber `GetAsyncKeyState` in `echo-devices` |
 | Serverzustand | `parking_lot`, `arc-swap` | |
