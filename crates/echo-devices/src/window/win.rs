@@ -15,13 +15,14 @@ use windows::Win32::UI::Shell::{
 use windows::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu, DestroyWindow,
     GWL_EXSTYLE, GWL_STYLE, GetCursorPos, GetWindowLongPtrW, GetWindowRect, HWND_NOTOPMOST,
-    HWND_TOPMOST, IDI_APPLICATION, IsIconic, LoadIconW, MA_NOACTIVATE, MF_SEPARATOR, MF_STRING,
-    RegisterClassW, SW_HIDE, SW_RESTORE, SW_SHOWNOACTIVATE, SWP_FRAMECHANGED, SWP_NOACTIVATE,
-    SWP_NOZORDER, SWP_SHOWWINDOW, SendMessageW, SetForegroundWindow, SetWindowLongPtrW,
-    SetWindowPos, ShowWindow, TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu, WINDOW_EX_STYLE,
-    WM_APP, WM_DPICHANGED, WM_LBUTTONUP, WM_MOUSEACTIVATE, WM_RBUTTONUP, WNDCLASSW, WS_CAPTION,
-    WS_EX_APPWINDOW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
-    WS_EX_TRANSPARENT, WS_POPUP, WS_THICKFRAME, WS_VISIBLE,
+    HWND_TOPMOST, IDI_APPLICATION, IsIconic, IsWindowVisible, IsZoomed, LoadIconW, MA_NOACTIVATE,
+    MF_SEPARATOR, MF_STRING, RegisterClassW, SW_HIDE, SW_MAXIMIZE, SW_RESTORE, SW_SHOWNOACTIVATE,
+    SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOZORDER, SWP_SHOWWINDOW, SendMessageW,
+    SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, ShowWindow, TPM_RETURNCMD,
+    TPM_RIGHTBUTTON, TrackPopupMenu, WINDOW_EX_STYLE, WM_APP, WM_DPICHANGED, WM_LBUTTONUP,
+    WM_MOUSEACTIVATE, WM_RBUTTONUP, WNDCLASSW, WS_CAPTION, WS_EX_APPWINDOW, WS_EX_LAYERED,
+    WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP, WS_THICKFRAME,
+    WS_VISIBLE,
 };
 use windows::core::{PCWSTR, w};
 
@@ -160,6 +161,13 @@ pub fn make_panel(window: NativeWindow, bounds: Rect) -> Result<SavedFrame, Devi
     // SAFETY: `h` ist das Hauptfenster dieses Threads, `rect` lebt ueber
     // die Aufrufe; die Stile werden nur gelesen und dann neu gesetzt.
     let saved = unsafe {
+        // Maximiert traegt das Fenster WS_MAXIMIZE und das Rechteck des
+        // ganzen Bildschirms; so zurueckgestellt zeichnete GPUI nichts mehr
+        // und Klicks gingen durch. Darum erst auf normale Groesse.
+        let maximized = IsZoomed(h).as_bool();
+        if maximized {
+            let _ = ShowWindow(h, SW_RESTORE);
+        }
         GetWindowRect(h, &raw mut rect).map_err(os)?;
         let saved = SavedFrame {
             style: GetWindowLongPtrW(h, GWL_STYLE),
@@ -170,6 +178,7 @@ pub fn make_panel(window: NativeWindow, bounds: Rect) -> Result<SavedFrame, Devi
                 right: rect.right,
                 bottom: rect.bottom,
             },
+            maximized,
         };
         let style = saved.style & !bits(WS_CAPTION.0 | WS_THICKFRAME.0);
         let ex = (saved.ex_style & !bits(WS_EX_APPWINDOW.0)) | bits(WS_EX_TOOLWINDOW.0);
@@ -199,6 +208,14 @@ pub fn restore_frame(window: NativeWindow, saved: &SavedFrame) -> Result<(), Dev
     }
     position(h, Some(HWND_NOTOPMOST), saved.bounds, SWP_FRAMECHANGED)?;
     announce_dpi(h, saved.bounds);
+    // Nur sichtbar: SW_MAXIMIZE zeigt das Fenster, und auf dem Weg ins
+    // Tray soll es versteckt bleiben.
+    // SAFETY: `h` ist das Hauptfenster dieses Threads.
+    unsafe {
+        if saved.maximized && IsWindowVisible(h).as_bool() {
+            let _ = ShowWindow(h, SW_MAXIMIZE);
+        }
+    }
     Ok(())
 }
 

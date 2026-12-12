@@ -26,6 +26,8 @@ pub struct SavedFrame {
     pub style: isize,
     pub ex_style: isize,
     pub bounds: Rect,
+    /// War maximiert: kommt nach dem Panel wieder maximiert zurueck.
+    pub maximized: bool,
 }
 
 /// Was im Tray geklickt wurde.
