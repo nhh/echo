@@ -872,6 +872,11 @@ fn message_key(entry: &Entry) -> Option<(std::time::SystemTime, i64)> {
 /// Der Text einer Nachricht; Links sind blau, unterstrichen und oeffnen
 /// den Browser.
 fn message_text(index: usize, text: &str, cx: &Context<ChatPane>) -> AnyElement {
+    linked_text(("text", index).into(), text, cx)
+}
+
+/// Text, in dem Links blau, unterstrichen und klickbar sind.
+pub(super) fn linked_text(id: gpui_kit::ElementId, text: &str, cx: &App) -> AnyElement {
     let links = find_links(text);
     if links.is_empty() {
         return div().child(text.to_owned()).into_any_element();
@@ -888,7 +893,7 @@ fn message_text(index: usize, text: &str, cx: &Context<ChatPane>) -> AnyElement 
     let urls: Vec<String> = ranges.iter().map(|r| text[r.clone()].to_owned()).collect();
     let styled =
         StyledText::new(text.to_owned()).with_highlights(ranges.iter().map(|r| (r.clone(), style)));
-    InteractiveText::new(("text", index), styled)
+    InteractiveText::new(id, styled)
         .on_click(ranges, move |link, _, cx| cx.open_url(&urls[link]))
         .into_any_element()
 }

@@ -149,6 +149,16 @@ pub struct Reaction {
     pub mine: bool,
 }
 
+/// Serverzeit in Unix-Millisekunden als `SystemTime`.
+pub(crate) fn unix_millis(millis: i64) -> SystemTime {
+    let offset = Duration::from_millis(millis.unsigned_abs());
+    if millis >= 0 {
+        SystemTime::UNIX_EPOCH + offset
+    } else {
+        SystemTime::UNIX_EPOCH - offset
+    }
+}
+
 /// Fasst die Reaktionen je Emoji zusammen, in der Reihenfolge des ersten
 /// Auftretens.
 #[must_use]

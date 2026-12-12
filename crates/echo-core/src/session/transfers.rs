@@ -187,6 +187,41 @@ impl Session {
         .await
     }
 
+    /// Ein Bild an einen eigenen Post (echo-285); der Post kommt danach als
+    /// `PostChanged` mit dem Bild.
+    pub async fn upload_post_image(
+        &self,
+        post: i64,
+        path: &Path,
+        size: (u32, u32),
+        progress: &TransferProgress,
+    ) -> Result<(), TransferError> {
+        let bytes = file_size(path).await.ok_or(TransferError::MissingImage)?;
+        if sniff(path).await.is_none() {
+            return Err(TransferError::NotAnImage);
+        }
+        let ticket = self
+            .ticket(Message::RequestPostImage {
+                post,
+                size: bytes,
+                width: size.0,
+                height: size.1,
+            })
+            .await?;
+        if let Some(cache) = &self.shared.config.image_cache {
+            // Ohne Kopie holt der Lader es spaeter vom Server.
+            let _ = cache.adopt(&ticket.name, path);
+        }
+        data_connection::upload(
+            &self.data_target()?,
+            &ticket.token,
+            path,
+            progress,
+            &self.shared.upload_limit,
+        )
+        .await
+    }
+
     /// Holt ein Chatbild aus seinem Archiv nach `target`.
     pub async fn download_image(
         &self,

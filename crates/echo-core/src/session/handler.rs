@@ -1,7 +1,7 @@
 //! Was der Server schickt: Antworten an ihre Anfrage, Ereignisse in Modell
 //! und Queue, Nachrichten in den Spiegel.
 
-use std::time::{Duration, SystemTime};
+use crate::chat::unix_millis;
 
 use echo_protocol::{ChatMessageDto, Envelope, LeaveReason, Message, ReactionDto};
 use echo_storage::{ArchivedImage, ArchivedMessage, ArchivedReaction};
@@ -12,6 +12,7 @@ use crate::chat::{
 };
 use crate::events::EventKind;
 use crate::mirror::Entry;
+use crate::timeline::Post;
 
 /// So viele Seiten holt ein Nachholen hoechstens; wer laenger weg war,
 /// bekommt nur die neueste Seite, der Rest kommt beim Hochscrollen.
@@ -91,6 +92,11 @@ impl Session {
                 reactions,
             } => self.reacted(&archive, seq, &reactions),
             Message::Emojis { emojis } => self.emojis(emojis),
+            Message::PostChanged { post } => {
+                let post = Post::from_wire(&post, self.own_fingerprint());
+                self.publish(EventKind::PostChanged(post));
+            }
+            Message::PostDeleted { post } => self.publish(EventKind::PostDeleted(post)),
             Message::DmConversations { conversations } => self.conversations(conversations),
             Message::Poked {
                 from_id,
@@ -539,17 +545,10 @@ fn entry(message: &ChatMessageDto) -> Entry {
     }
 }
 
-fn unix_millis(millis: i64) -> SystemTime {
-    let offset = Duration::from_millis(millis.unsigned_abs());
-    if millis >= 0 {
-        SystemTime::UNIX_EPOCH + offset
-    } else {
-        SystemTime::UNIX_EPOCH - offset
-    }
-}
-
 #[cfg(test)]
 mod tests {
+    use std::time::SystemTime;
+
     use super::*;
 
     fn at(seq: i64) -> Entry {

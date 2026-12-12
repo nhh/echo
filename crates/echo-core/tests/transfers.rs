@@ -312,3 +312,87 @@ async fn admins_add_custom_emojis_that_everyone_sees() {
     alice.session.delete_emoji("party_parrot").await.unwrap();
     assert!(emojis(&bob.session).await.is_empty());
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn posts_carry_images_comments_and_reactions_to_everyone() {
+    let server = TestServer::start(settings());
+    let alice = TestClient::connect(&server, "Alice").await;
+    let bob = TestClient::connect(&server, "Bob").await;
+    // Wartet auf den Post im erwarteten Zustand; aeltere Staende stehen
+    // noch in der Warteschlange.
+    let changed = |session, done: fn(&echo_core::timeline::Post) -> bool| async move {
+        event(session, |k| match k {
+            EventKind::PostChanged(post) if done(post) => Some(post.clone()),
+            _ => None,
+        })
+        .await
+    };
+
+    let id = alice.session.create_post("Raid heute Abend").await.unwrap();
+    assert_eq!(
+        changed(&bob.session, |_| true).await.text,
+        "Raid heute Abend"
+    );
+
+    let gif = alice.dir.path().join("plan.gif");
+    std::fs::write(&gif, fake_gif(4000)).unwrap();
+    let progress = TransferProgress::default();
+    alice
+        .session
+        .upload_post_image(id, &gif, (64, 64), &progress)
+        .await
+        .unwrap();
+    assert_eq!(
+        changed(&bob.session, |p| !p.images.is_empty())
+            .await
+            .images
+            .len(),
+        1
+    );
+    // Bilder nur an eigene Posts.
+    let foreign = bob
+        .session
+        .upload_post_image(id, &gif, (64, 64), &progress)
+        .await;
+    assert!(
+        matches!(foreign, Err(TransferError::Refused(_))),
+        "{foreign:?}"
+    );
+
+    bob.session.comment_post(id, "Bin dabei").await.unwrap();
+    let post = changed(&alice.session, |p| !p.comments.is_empty()).await;
+    assert_eq!(post.comments[0].text, "Bin dabei");
+    let comment = post.comments[0].id;
+    bob.session
+        .react_post(id, comment, "👍", true)
+        .await
+        .unwrap();
+    let post = changed(&alice.session, |p| {
+        p.comments.first().is_some_and(|c| !c.reactions.is_empty())
+    })
+    .await;
+    assert_eq!(post.comments[0].reactions[0].emoji, "👍");
+    alice.session.react_post(id, 0, "🎉", true).await.unwrap();
+    let post = changed(&bob.session, |p| !p.reactions.is_empty()).await;
+    assert!(!post.reactions[0].mine && post.reactions[0].emoji == "🎉");
+
+    alice.session.load_posts(0).await.unwrap();
+    let page = event(&alice.session, |k| match k {
+        EventKind::Posts { posts, more, .. } => Some((posts.clone(), *more)),
+        _ => None,
+    })
+    .await;
+    assert_eq!(page.0.len(), 1);
+    assert!(page.0[0].own && !page.1);
+
+    // Fremdes loeschen darf ein Mitglied nicht.
+    assert!(bob.session.delete_post(id).await.is_err());
+    bob.session.delete_comment(comment).await.unwrap();
+    alice.session.delete_post(id).await.unwrap();
+    let gone = event(&bob.session, |k| match k {
+        EventKind::PostDeleted(post) => Some(*post),
+        _ => None,
+    })
+    .await;
+    assert_eq!(gone, id);
+}

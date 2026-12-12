@@ -185,6 +185,31 @@ pub struct ReactionDto {
     pub by: Vec<ReactorDto>,
 }
 
+/// Ein Post der Timeline (echo-285) mit allem, was dazugehoert. Kein
+/// Chat: eigene Nummern, eigene Anfragen.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PostDto {
+    pub id: i64,
+    pub time: i64,
+    pub author: String,
+    pub author_name: String,
+    pub text: String,
+    pub images: Vec<ChatImageDto>,
+    pub reactions: Vec<ReactionDto>,
+    pub comments: Vec<CommentDto>,
+}
+
+/// Ein Kommentar unter einem Post.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CommentDto {
+    pub id: i64,
+    pub time: i64,
+    pub author: String,
+    pub author_name: String,
+    pub text: String,
+    pub reactions: Vec<ReactionDto>,
+}
+
 /// Ein eigenes Emoji des Servers (echo-284): `:name:` zeigt das Bild, das
 /// wie ein Chatbild im Serverchat liegt.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -434,6 +459,55 @@ pub enum Message {
     /// Alle eigenen Emojis: nach dem `Welcome` und nach jeder Aenderung.
     Emojis {
         emojis: Vec<EmojiDto>,
+    },
+    // --- Timeline (echo-285) ------------------------------------------------
+    /// Die Posts vor `before` (0: die neuesten), neueste zuerst.
+    LoadPosts {
+        before: i64,
+    },
+    Posts {
+        posts: Vec<PostDto>,
+        more: bool,
+    },
+    /// Ein neuer Post; die Antwort `PostCreated` nennt seine Nummer, damit
+    /// die Bilder folgen koennen.
+    CreatePost {
+        text: String,
+    },
+    PostCreated {
+        id: i64,
+    },
+    /// Ein Bild an einen eigenen Post; die Antwort ist ein `TransferTicket`.
+    RequestPostImage {
+        post: i64,
+        size: u64,
+        width: u32,
+        height: u32,
+    },
+    CommentPost {
+        post: i64,
+        text: String,
+    },
+    /// Eigene Posts und Kommentare loescht der Autor, fremde ein Admin.
+    DeletePost {
+        post: i64,
+    },
+    DeleteComment {
+        comment: i64,
+    },
+    /// Reaktion auf einen Post (`comment` 0) oder einen Kommentar.
+    ReactPost {
+        post: i64,
+        comment: i64,
+        emoji: String,
+        on: bool,
+    },
+    /// Ein Post ist neu oder hat sich geaendert; an alle.
+    PostChanged {
+        post: PostDto,
+    },
+    PostDeleted {
+        post: i64,
     },
     /// Alle Reaktionen einer Nachricht nach einer Aenderung.
     Reactions {

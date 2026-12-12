@@ -52,6 +52,16 @@ pub enum EventKind {
     Chat(ChatLine),
     /// Aeltere Nachrichten, nachgeladen beim Hochscrollen (echo-182); leer
     /// heisst: es gibt nichts Aelteres.
+    /// Eine Seite der Timeline (echo-285); `before` wie angefragt, 0 heisst
+    /// die neuesten.
+    Posts {
+        before: i64,
+        posts: Vec<crate::timeline::Post>,
+        more: bool,
+    },
+    /// Ein Post ist neu oder hat sich geaendert.
+    PostChanged(crate::timeline::Post),
+    PostDeleted(i64),
     /// Die eigenen Emojis des Servers (echo-284), nach dem Verbinden und
     /// nach jeder Aenderung.
     Emojis(Vec<crate::CustomEmoji>),

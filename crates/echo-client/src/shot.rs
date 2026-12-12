@@ -61,10 +61,14 @@ pub enum View {
     React,
     /// Die eigenen Emojis des Servers.
     Emojis,
+    /// Die Timeline mit Posts.
+    Timeline,
+    /// Ein Post mit allen Kommentaren im Drawer.
+    Thread,
 }
 
 impl View {
-    pub const ALL: [View; 16] = [
+    pub const ALL: [View; 18] = [
         View::Chat,
         View::Disconnected,
         View::Connect,
@@ -81,6 +85,8 @@ impl View {
         View::Viewer,
         View::React,
         View::Emojis,
+        View::Timeline,
+        View::Thread,
     ];
 
     #[must_use]
@@ -102,6 +108,8 @@ impl View {
             View::Viewer => "galerie",
             View::React => "reagieren",
             View::Emojis => "emojis",
+            View::Timeline => "timeline",
+            View::Thread => "thread",
         }
     }
 
@@ -125,6 +133,8 @@ impl View {
                 | View::Viewer
                 | View::React
                 | View::Emojis
+                | View::Timeline
+                | View::Thread
         )
     }
 
@@ -143,6 +153,8 @@ impl View {
             View::Viewer => Scene::Viewer,
             View::React => Scene::React,
             View::Emojis => Scene::Emojis,
+            View::Timeline => Scene::Timeline,
+            View::Thread => Scene::Thread,
             View::NarrowChat => Scene::NarrowChat,
         }
     }

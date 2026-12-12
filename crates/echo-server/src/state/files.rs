@@ -17,7 +17,7 @@ use crate::ticks;
 use crate::transfers::{Direction, PendingImage, PendingTransfer, TransferRequest};
 
 const GONE: &str = "Der Ort gibt es nicht mehr oder der Name ist inzwischen vergeben.";
-const MEGABYTE: u64 = 1024 * 1024;
+pub(super) const MEGABYTE: u64 = 1024 * 1024;
 
 /// Ein neuer Upload aus `RequestUpload`.
 #[derive(Debug, Clone)]
@@ -329,9 +329,10 @@ impl ServerState {
         temp: &Path,
     ) -> Result<(), Refusal> {
         if let Some(image) = &transfer.image {
-            let result = match &image.emoji {
-                Some(name) => self.complete_emoji(transfer, image, name, temp),
-                None => self.complete_chat_image(transfer, image, temp),
+            let result = match (&image.emoji, image.post) {
+                (Some(name), _) => self.complete_emoji(transfer, image, name, temp),
+                (None, Some(post)) => self.complete_post_image(transfer, image, post, temp),
+                (None, None) => self.complete_chat_image(transfer, image, temp),
             };
             let _ = std::fs::remove_file(temp);
             return result;
@@ -531,6 +532,7 @@ impl ServerState {
             height: request.height,
             peer: String::new(),
             emoji: None,
+            post: None,
         };
         let transfer = issue(
             &mut inner,
@@ -585,6 +587,7 @@ impl ServerState {
             height: request.height,
             peer: String::new(),
             emoji: Some(request.name.clone()),
+            post: None,
         };
         let transfer = issue(
             &mut inner,
@@ -643,6 +646,7 @@ impl ServerState {
             height: u32::try_from(image.height).unwrap_or(0),
             peer: archive.peer.clone(),
             emoji: None,
+            post: None,
         };
         let transfer = issue(
             &mut inner,
@@ -797,12 +801,15 @@ fn fits(inner: &Inner, transfer: &PendingTransfer) -> bool {
             .exists(transfer.channel, &transfer.folder, &transfer.name)
 }
 
-fn issue(inner: &mut Inner, request: TransferRequest) -> Result<PendingTransfer, Refusal> {
+pub(super) fn issue(
+    inner: &mut Inner,
+    request: TransferRequest,
+) -> Result<PendingTransfer, Refusal> {
     let token = echo_protocol::new_nonce().map_err(|e| e.to_string())?;
     Ok(inner.transfers.issue(token, request))
 }
 
-fn ticket(transfer: &PendingTransfer) -> Message {
+pub(super) fn ticket(transfer: &PendingTransfer) -> Message {
     Message::TransferTicket {
         token: transfer.token.clone(),
         name: transfer.name.clone(),
@@ -814,7 +821,7 @@ fn notify_files_changed(inner: &Inner, channel: u64) {
     broadcast(inner, &Message::FilesChanged { channel }, None);
 }
 
-fn sniff(path: &Path) -> Option<ImageFormat> {
+pub(super) fn sniff(path: &Path) -> Option<ImageFormat> {
     use std::io::Read;
     let mut head = [0u8; ImageFormat::HEADER_BYTES];
     let mut file = std::fs::File::open(path).ok()?;

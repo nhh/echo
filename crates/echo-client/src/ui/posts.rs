@@ -1,0 +1,331 @@
+//! Was Timeline und Thread (echo-285) gemeinsam zeigen: Kopf eines Posts
+//! oder Kommentars, Bilder, Reaktionen. Kennt die Ansicht nicht, die es
+//! zeigt; Klicks gehen an Rueckrufe des Aufrufers.
+
+use std::path::PathBuf;
+use std::rc::Rc;
+use std::time::SystemTime;
+
+use echo_core::timeline::{Comment, Post};
+use echo_core::{ChatArchive, ChatImageState, Reaction};
+use gpui_kit::assets::IconName;
+use gpui_kit::component::avatar::Avatar;
+use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::popover::Popover;
+use gpui_kit::component::tooltip::Tooltip;
+use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
+use gpui_kit::{
+    AnyElement, App, ElementId, Entity, InteractiveElement as _, IntoElement, ObjectFit,
+    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
+    StyledImage as _, Window, div, img, prelude::FluentBuilder as _, px,
+};
+use time::{OffsetDateTime, UtcOffset};
+
+use super::chat::linked_text;
+use super::emoji_picker::EmojiPicker;
+use crate::client::Client;
+
+/// Breite der Spalte, in der Posts stehen; breiter liest sich schlecht.
+pub(super) const COLUMN_W: f32 = 640.0;
+const TILE_H: f32 = 180.0;
+const SINGLE_MAX_H: f32 = 360.0;
+const TILE_GAP: f32 = 4.0;
+const REACTION_H: f32 = 26.0;
+const REACTION_IMAGE: f32 = 18.0;
+/// Kacheln einer Bildergruppe; die letzte zeigt "+n".
+const TILES: usize = 4;
+
+/// Wer auf welche Reaktion klickt: Post und Kommentar (0 fuer den Post).
+pub(super) type Target = (i64, i64);
+
+type ReactFn = dyn Fn(Target, String, bool, &mut Window, &mut App);
+type PickFn = dyn Fn(Target, bool, &mut Window, &mut App);
+type ViewFn = dyn Fn(Vec<PathBuf>, usize, &mut Window, &mut App);
+type ActFn = dyn Fn(&mut Window, &mut App);
+type IdFn = dyn Fn(i64, &mut Window, &mut App);
+
+/// Die Rueckrufe einer Ansicht, die Posts zeigt.
+#[derive(Clone)]
+pub(super) struct PostActions {
+    /// Emoji setzen (`true`) oder nehmen.
+    pub(super) react: Rc<ReactFn>,
+    /// Picker fuer dieses Ziel auf oder zu.
+    pub(super) pick: Rc<PickFn>,
+    /// Bilder gross, ab diesem.
+    pub(super) view: Rc<ViewFn>,
+    pub(super) delete_post: Rc<IdFn>,
+    pub(super) delete_comment: Rc<IdFn>,
+}
+
+/// Was zum Zeichnen gebraucht wird, ausser dem Post selbst.
+pub(super) struct Look<'a> {
+    pub(super) client: &'a Client,
+    pub(super) picker: &'a Entity<EmojiPicker>,
+    /// Fuer welches Ziel der Picker offen ist.
+    pub(super) picking: Option<Target>,
+    pub(super) offset: UtcOffset,
+    pub(super) may_moderate: bool,
+}
+
+impl Look<'_> {
+    fn image(&self, image: &echo_core::ChatImage) -> ChatImageState {
+        self.client.image_state(&ChatArchive::server(), image)
+    }
+
+    fn custom(&self, emoji: &str) -> Option<PathBuf> {
+        match self.client.emoji_image(emoji)? {
+            ChatImageState::Ready(path) => Some(path),
+            _ => None,
+        }
+    }
+
+    fn when(&self, time: SystemTime) -> String {
+        let ms = time
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX));
+        crate::files::uploaded_label(ms, self.offset, OffsetDateTime::now_utc())
+    }
+}
+
+/// Kreis, Name, Zeit und Loeschen, wenn man darf.
+fn head(
+    id: ElementId,
+    author: &str,
+    when: String,
+    deletable: bool,
+    on_delete: Rc<ActFn>,
+    cx: &App,
+) -> AnyElement {
+    h_flex()
+        .gap_2()
+        .child(Avatar::new().name(author.to_owned()).small())
+        .child(div().font_semibold().child(author.to_owned()))
+        .child(
+            div()
+                .text_xs()
+                .text_color(cx.theme().muted_foreground)
+                .child(when),
+        )
+        .child(div().flex_1())
+        .when(deletable, |row| {
+            row.child(
+                Button::new(id)
+                    .ghost()
+                    .xsmall()
+                    .icon(IconName::Trash)
+                    .tooltip("Löschen")
+                    .on_click(move |_, window, cx| on_delete(window, cx)),
+            )
+        })
+        .into_any_element()
+}
+
+/// Kopf, Text, Bilder und Reaktionen eines Posts; die Kommentare setzt
+/// der Aufrufer darunter.
+pub(super) fn post_body(
+    post: &Post,
+    look: &Look<'_>,
+    actions: &PostActions,
+    cx: &App,
+) -> AnyElement {
+    let id = post.id;
+    let delete = Rc::clone(&actions.delete_post);
+    v_flex()
+        .gap_2()
+        .child(head(
+            ElementId::Name(SharedString::from(format!("post-delete-{id}"))),
+            &post.author,
+            look.when(post.time),
+            post.own || look.may_moderate,
+            Rc::new(move |window, cx| delete(id, window, cx)),
+            cx,
+        ))
+        .when(!post.text.is_empty(), |col| {
+            col.child(linked_text(
+                ElementId::Name(SharedString::from(format!("post-text-{id}"))),
+                &post.text,
+                cx,
+            ))
+        })
+        .when(!post.images.is_empty(), |col| {
+            col.child(images(post, look, actions, cx))
+        })
+        .child(reactions((id, 0), &post.reactions, look, actions, cx))
+        .into_any_element()
+}
+
+/// Ein Kommentar, eingerueckt unter seinem Post.
+pub(super) fn comment(
+    post: i64,
+    comment: &Comment,
+    look: &Look<'_>,
+    actions: &PostActions,
+    cx: &App,
+) -> AnyElement {
+    let id = comment.id;
+    let delete = Rc::clone(&actions.delete_comment);
+    v_flex()
+        .gap_1()
+        .p_2()
+        .rounded_md()
+        .bg(cx.theme().muted.opacity(0.5))
+        .child(head(
+            ElementId::Name(SharedString::from(format!("comment-delete-{id}"))),
+            &comment.author,
+            look.when(comment.time),
+            comment.own || look.may_moderate,
+            Rc::new(move |window, cx| delete(id, window, cx)),
+            cx,
+        ))
+        .child(linked_text(
+            ElementId::Name(SharedString::from(format!("comment-text-{id}"))),
+            &comment.text,
+            cx,
+        ))
+        .when(
+            !comment.reactions.is_empty() || look.picking == Some((post, id)),
+            |col| col.child(reactions((post, id), &comment.reactions, look, actions, cx)),
+        )
+        .into_any_element()
+}
+
+/// Ein Bild gross, mehrere als Kacheln; ein Klick zeigt sie gross.
+fn images(post: &Post, look: &Look<'_>, actions: &PostActions, cx: &App) -> AnyElement {
+    let states: Vec<_> = post.images.iter().map(|i| look.image(i)).collect();
+    let ready: Vec<PathBuf> = states
+        .iter()
+        .filter_map(|s| match s {
+            ChatImageState::Ready(p) => Some(p.clone()),
+            _ => None,
+        })
+        .collect();
+    let single = states.len() == 1;
+    let shown = states.len().min(TILES);
+    let more = states.len().saturating_sub(TILES);
+    let mut grid = h_flex()
+        .id(ElementId::Name(SharedString::from(format!(
+            "post-images-{}",
+            post.id
+        ))))
+        .w_full()
+        .flex_wrap()
+        .gap(px(TILE_GAP));
+    for (i, state) in states.iter().take(shown).enumerate() {
+        let tile = div()
+            .id(("post-image", i))
+            .relative()
+            .h(px(if single { SINGLE_MAX_H } else { TILE_H }))
+            .when(single, gpui_kit::Styled::w_full)
+            .when(!single, |t| t.w(gpui_kit::relative(0.49)))
+            .rounded_md()
+            .overflow_hidden()
+            .bg(cx.theme().muted)
+            .flex()
+            .items_center()
+            .justify_center();
+        let tile = match state {
+            ChatImageState::Ready(path) => {
+                let at = ready.iter().position(|p| p == path).unwrap_or(0);
+                let (all, view) = (ready.clone(), Rc::clone(&actions.view));
+                tile.cursor_pointer()
+                    .on_click(move |_, window, cx| view(all.clone(), at, window, cx))
+                    .child(img(path.clone()).size_full().object_fit(if single {
+                        ObjectFit::Contain
+                    } else {
+                        ObjectFit::Cover
+                    }))
+            }
+            ChatImageState::Loading => tile
+                .child(Icon::new(IconName::LoaderCircle).text_color(cx.theme().muted_foreground)),
+            ChatImageState::Failed(_) => {
+                tile.child(Icon::new(IconName::ImageOff).text_color(cx.theme().muted_foreground))
+            }
+        };
+        let last = i + 1 == shown;
+        grid = grid.child(tile.when(last && more > 0, |t| {
+            t.child(
+                div()
+                    .absolute()
+                    .inset_0()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .bg(gpui_kit::black().opacity(0.55))
+                    .text_color(gpui_kit::white())
+                    .text_xl()
+                    .font_semibold()
+                    .child(format!("+{more}")),
+            )
+        }));
+    }
+    grid.into_any_element()
+}
+
+/// Die Reaktionen und der Knopf, der den Picker oeffnet.
+fn reactions(
+    target: Target,
+    all: &[Reaction],
+    look: &Look<'_>,
+    actions: &PostActions,
+    cx: &App,
+) -> AnyElement {
+    let (post, comment) = target;
+    let mut row = h_flex()
+        .id(ElementId::Name(SharedString::from(format!(
+            "reactions-{post}-{comment}"
+        ))))
+        .gap_1()
+        .flex_wrap();
+    for (i, reaction) in all.iter().enumerate() {
+        let (emoji, mine) = (reaction.emoji.clone(), reaction.mine);
+        let names = reaction.by.join(", ");
+        let face = match look.custom(&reaction.emoji) {
+            Some(path) => img(path)
+                .size(px(REACTION_IMAGE))
+                .object_fit(ObjectFit::Contain)
+                .into_any_element(),
+            None => div().child(reaction.emoji.clone()).into_any_element(),
+        };
+        let (border, fill) = if mine {
+            (cx.theme().primary, cx.theme().primary.opacity(0.12))
+        } else {
+            (cx.theme().border, cx.theme().background)
+        };
+        let react = Rc::clone(&actions.react);
+        row = row.child(
+            h_flex()
+                .id(("reaction", i))
+                .h(px(REACTION_H))
+                .px_2()
+                .gap_1()
+                .rounded_full()
+                .border_1()
+                .border_color(border)
+                .bg(fill)
+                .text_sm()
+                .cursor_pointer()
+                .tooltip(move |window, cx| Tooltip::new(names.clone()).build(window, cx))
+                .child(face)
+                .child(reaction.by.len().to_string())
+                .on_click(move |_, window, cx| react(target, emoji.clone(), !mine, window, cx)),
+        );
+    }
+    let pick = Rc::clone(&actions.pick);
+    let picker = look.picker.clone();
+    let popover = Popover::new(ElementId::Name(SharedString::from(format!(
+        "react-{post}-{comment}"
+    ))))
+    .open(look.picking == Some(target))
+    .on_open_change(move |open, window, cx| pick(target, *open, window, cx))
+    .trigger(
+        Button::new(ElementId::Name(SharedString::from(format!(
+            "react-button-{post}-{comment}"
+        ))))
+        .ghost()
+        .small()
+        .label("🙂")
+        .tooltip("Reagieren"),
+    )
+    .content(move |_, _, _| picker.clone());
+    row.child(popover).into_any_element()
+}

@@ -16,6 +16,7 @@ mod round_trip;
 mod session;
 mod snapshot;
 pub mod text;
+pub mod timeline;
 mod transfer_rate;
 
 pub use address::{is_echo_address, parse_address};

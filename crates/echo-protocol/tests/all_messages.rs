@@ -7,8 +7,9 @@
 
 use echo_protocol::{
     ApprovalDto, ApprovalState, ArchiveRef, BoardDto, ChannelDto, ChatImageDto, ChatMessageDto,
-    ChatScope, ClientDto, DmSummary, EmojiDto, Envelope, FileEntryDto, LeaveReason, Message,
-    ReactionDto, ReactorDto, Role, ShapeDto, StreamDto, StreamKind, decode, encode,
+    ChatScope, ClientDto, CommentDto, DmSummary, EmojiDto, Envelope, FileEntryDto, LeaveReason,
+    Message, PostDto, ReactionDto, ReactorDto, Role, ShapeDto, StreamDto, StreamKind, decode,
+    encode,
 };
 
 fn channel() -> ChannelDto {
@@ -55,6 +56,27 @@ fn archive() -> ArchiveRef {
         scope: ChatScope::Private,
         channel: 0,
         peer: "SHA256:bob".into(),
+    }
+}
+
+fn post() -> PostDto {
+    let message = chat_message();
+    PostDto {
+        id: 3,
+        time: message.time,
+        author: message.author.clone(),
+        author_name: message.author_name.clone(),
+        text: "Post".into(),
+        images: message.image.into_iter().collect(),
+        reactions: message.reactions.clone(),
+        comments: vec![CommentDto {
+            id: 4,
+            time: message.time,
+            author: message.author,
+            author_name: message.author_name,
+            text: "Kommentar".into(),
+            reactions: message.reactions,
+        }],
     }
 }
 
@@ -276,6 +298,33 @@ fn every_message() -> Vec<Message> {
                 image: chat_message().image.unwrap(),
             }],
         },
+        Message::LoadPosts { before: 9 },
+        Message::Posts {
+            posts: vec![post()],
+            more: true,
+        },
+        Message::CreatePost { text: "Neu".into() },
+        Message::PostCreated { id: 3 },
+        Message::RequestPostImage {
+            post: 3,
+            size: 99,
+            width: 10,
+            height: 20,
+        },
+        Message::CommentPost {
+            post: 3,
+            text: "Schön".into(),
+        },
+        Message::DeletePost { post: 3 },
+        Message::DeleteComment { comment: 4 },
+        Message::ReactPost {
+            post: 3,
+            comment: 0,
+            emoji: "🎉".into(),
+            on: true,
+        },
+        Message::PostChanged { post: post() },
+        Message::PostDeleted { post: 3 },
         Message::Reactions {
             archive: archive(),
             seq: 41,
@@ -427,8 +476,8 @@ fn every_message_survives_the_wire() {
     let messages = every_message();
     // 73 Nachrichten im C#-Vorgaenger, ohne DatagramOffer (echo-231), mit
     // MoveChannel (echo-275), React und Reactions (echo-283), die drei zu
-    // eigenen Emojis (echo-284).
-    assert_eq!(messages.len(), 78);
+    // eigenen Emojis (echo-284), die elf der Timeline (echo-285).
+    assert_eq!(messages.len(), 89);
     for (index, message) in messages.into_iter().enumerate() {
         let envelope = Envelope {
             request_id: u32::try_from(index).unwrap() + 1,

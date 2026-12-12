@@ -10,6 +10,7 @@
 mod boards;
 mod files;
 mod streams;
+mod timeline;
 
 pub(crate) use files::{EmojiRequest, ImageRequest, UploadRequest};
 
@@ -1286,8 +1287,13 @@ fn emojis_message(inner: &Inner) -> Message {
 
 /// Je Emoji, wer reagiert hat; ein Lesefehler zeigt keine.
 fn reactions(store: &ChannelArchive, seq: i64) -> Vec<ReactionDto> {
+    reaction_dtos(store.reactions(seq).unwrap_or_default())
+}
+
+/// Fasst Reaktionen je Emoji zusammen, in der Reihenfolge des ersten.
+fn reaction_dtos(all: Vec<ArchivedReaction>) -> Vec<ReactionDto> {
     let mut out: Vec<ReactionDto> = Vec::new();
-    for r in store.reactions(seq).unwrap_or_default() {
+    for r in all {
         let reactor = ReactorDto {
             fingerprint: r.author,
             name: r.author_name,

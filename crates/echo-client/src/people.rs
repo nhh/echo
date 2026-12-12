@@ -67,6 +67,12 @@ pub fn role_action(role: Role) -> &'static str {
     }
 }
 
+/// Ob der eigene Nutzer Fremdes loeschen darf (Posts, Kommentare).
+#[must_use]
+pub fn may_moderate(snapshot: &ServerSnapshot) -> bool {
+    snapshot.own_role.is_some_and(Rights::may_moderate)
+}
+
 /// Ob der eigene Nutzer Anklopfende zulassen darf.
 #[must_use]
 pub fn may_approve(snapshot: &ServerSnapshot) -> bool {

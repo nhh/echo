@@ -1,0 +1,432 @@
+//! Die Timeline als App (echo-285): oben das Feld fuer einen neuen Post,
+//! darunter die Posts, neueste zuerst, je mit den letzten Kommentaren. Der
+//! ganze Thread eines Posts geht rechts als Drawer auf (`ThreadPane`).
+
+use std::path::PathBuf;
+use std::rc::Rc;
+
+use echo_core::timeline::Post;
+use gpui_kit::assets::IconName;
+use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::input::{Textarea, TextareaState};
+use gpui_kit::component::{ActiveTheme as _, Sizable as _, WindowExt as _, h_flex, v_flex};
+use gpui_kit::{
+    AnyElement, App, AppContext as _, Context, ElementId, Entity, ExternalPaths, FocusHandle,
+    Focusable, InteractiveElement as _, IntoElement, ParentElement as _, PathPromptOptions, Render,
+    SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, WeakEntity, Window,
+    div, prelude::FluentBuilder as _, px,
+};
+
+use super::ClientView;
+use super::emoji_picker::{EmojiPicker, Picked};
+use super::posts::{COLUMN_W, Look, PostActions, Target, comment, post_body};
+use crate::timeline::SHOWN_COMMENTS;
+
+/// Breite des Drawers mit dem Thread; schmaler, wenn das Fenster es ist.
+const THREAD_W: f32 = 460.0;
+const COMPOSER_ROWS: (usize, usize) = (2, 8);
+
+/// Was die Timeline zwischen zwei Bildern behaelt.
+pub(super) struct TimelineUi {
+    composer: Entity<TextareaState>,
+    attached: Vec<PathBuf>,
+    picker: Entity<EmojiPicker>,
+    picking: Option<Target>,
+    _subscriptions: Vec<Subscription>,
+}
+
+impl TimelineUi {
+    pub(super) fn new(window: &mut Window, cx: &mut Context<ClientView>) -> Self {
+        let composer = cx.new(|cx| {
+            TextareaState::new(window, cx)
+                .auto_grow(COMPOSER_ROWS.0, COMPOSER_ROWS.1)
+                .placeholder("Was gibt es Neues?")
+        });
+        let picker = cx.new(|cx| EmojiPicker::new(window, cx));
+        let on_pick = cx.subscribe(&picker, |view: &mut ClientView, _, Picked(emoji), cx| {
+            if let Some((post, comment)) = view.timeline_ui.picking.take() {
+                view.client.react_post(post, comment, emoji.clone(), true);
+            }
+            cx.notify();
+        });
+        Self {
+            composer,
+            attached: Vec::new(),
+            picker,
+            picking: None,
+            _subscriptions: vec![on_pick],
+        }
+    }
+}
+
+/// Die Rueckrufe der Timeline: alles geht an den Client.
+fn actions(view: &WeakEntity<ClientView>) -> PostActions {
+    let (react, pick, show) = (view.clone(), view.clone(), view.clone());
+    let (del_post, del_comment) = (view.clone(), view.clone());
+    PostActions {
+        react: Rc::new(move |(post, comment), emoji, on, _, cx| {
+            let _ = react.update(cx, |v, cx| {
+                v.client.react_post(post, comment, emoji, on);
+                cx.notify();
+            });
+        }),
+        pick: Rc::new(move |target, open, window, cx| {
+            let _ = pick.update(cx, |v, cx| {
+                v.timeline_ui.picking = open.then_some(target);
+                if open {
+                    v.timeline_ui.picker.update(cx, |p, cx| p.reset(window, cx));
+                }
+                cx.notify();
+            });
+        }),
+        view: Rc::new(move |images, index, window, cx| {
+            let _ = show.update(cx, |v, cx| v.open_viewer(images, index, window, cx));
+        }),
+        delete_post: Rc::new(move |post, _, cx| {
+            let _ = del_post.update(cx, |v, _| v.client.delete_post(post));
+        }),
+        delete_comment: Rc::new(move |comment, _, cx| {
+            let _ = del_comment.update(cx, |v, _| v.client.delete_comment(comment));
+        }),
+    }
+}
+
+impl ClientView {
+    /// Postet, was im Feld steht, mit den angehaengten Bildern.
+    fn publish_post(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let text = self.timeline_ui.composer.read(cx).value().to_string();
+        let images = std::mem::take(&mut self.timeline_ui.attached);
+        if text.trim().is_empty() && images.is_empty() {
+            return;
+        }
+        self.client.create_post(text, images);
+        self.timeline_ui
+            .composer
+            .update(cx, |c, cx| c.set_value("", window, cx));
+        cx.notify();
+    }
+
+    fn attach_images(window: &mut Window, cx: &mut Context<Self>) {
+        let picked = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: true,
+            prompt: Some("Bilder anhängen".into()),
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            if let Ok(Ok(Some(paths))) = picked.await {
+                let _ = this.update(cx, |v, cx| {
+                    v.timeline_ui.attached.extend(paths);
+                    cx.notify();
+                });
+            }
+        })
+        .detach();
+    }
+
+    /// Der ganze Post mit allen Kommentaren rechts im Drawer.
+    pub(super) fn open_thread(post: i64, window: &mut Window, cx: &mut Context<Self>) {
+        let view = cx.entity();
+        let pane = cx.new(|cx| ThreadPane::new(view, post, window, cx));
+        let width = f32::from(window.viewport_size().width).min(THREAD_W);
+        window.open_sheet(cx, move |sheet, _, _| {
+            sheet.title("Thread").size(px(width)).child(pane.clone())
+        });
+    }
+}
+
+pub(super) fn render(
+    view: &ClientView,
+    window: &mut Window,
+    cx: &mut Context<ClientView>,
+) -> AnyElement {
+    let weak = cx.entity().downgrade();
+    let actions = actions(&weak);
+    let look = Look {
+        client: &view.client,
+        picker: &view.timeline_ui.picker,
+        picking: view.timeline_ui.picking,
+        offset: view.client.offset(),
+        may_moderate: crate::people::may_moderate(&view.client.snapshot()),
+    };
+    let timeline = view.client.timeline();
+    let mut column = v_flex()
+        .w_full()
+        .max_w(px(COLUMN_W))
+        .gap_4()
+        .child(composer(view, cx));
+    for post in timeline.posts() {
+        column = column.child(card(post, &look, &actions, cx));
+    }
+    let muted = cx.theme().muted_foreground;
+    column = column.child(if !timeline.loaded() {
+        div()
+            .text_sm()
+            .text_color(muted)
+            .child("Lädt …")
+            .into_any_element()
+    } else if timeline.has_more() {
+        Button::new("posts-more")
+            .ghost()
+            .label("Ältere Posts")
+            .on_click(cx.listener(|v, _, _, cx| {
+                v.client.load_posts();
+                cx.notify();
+            }))
+            .into_any_element()
+    } else if timeline.posts().is_empty() {
+        div()
+            .text_sm()
+            .text_color(muted)
+            .child("Noch keine Posts. Schreib den ersten!")
+            .into_any_element()
+    } else {
+        div().into_any_element()
+    });
+    let narrow = crate::dock::is_narrow(f32::from(window.viewport_size().width));
+    div()
+        .id("timeline")
+        .flex_1()
+        .min_h_0()
+        .overflow_y_scroll()
+        .when(narrow, gpui_kit::Styled::px_3)
+        .when(!narrow, gpui_kit::Styled::px_6)
+        .py_4()
+        .child(h_flex().justify_center().child(column))
+        .into_any_element()
+}
+
+fn composer(view: &ClientView, cx: &mut Context<ClientView>) -> AnyElement {
+    let ui = &view.timeline_ui;
+    let mut chips = h_flex().gap_1().flex_wrap();
+    for (i, path) in ui.attached.iter().enumerate() {
+        let name = path
+            .file_name()
+            .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+        chips = chips.child(
+            Button::new(("attached", i))
+                .xsmall()
+                .outline()
+                .label(name)
+                .icon(IconName::X)
+                .tooltip("Entfernen")
+                .on_click(cx.listener(move |v, _, _, cx| {
+                    if i < v.timeline_ui.attached.len() {
+                        v.timeline_ui.attached.remove(i);
+                    }
+                    cx.notify();
+                })),
+        );
+    }
+    v_flex()
+        .id("composer")
+        .gap_2()
+        .p_3()
+        .rounded_lg()
+        .border_1()
+        .border_color(cx.theme().border)
+        .bg(cx.theme().background)
+        .on_drop(cx.listener(|v, paths: &ExternalPaths, _, cx| {
+            v.timeline_ui.attached.extend(paths.paths().iter().cloned());
+            cx.notify();
+        }))
+        .child(Textarea::new(&ui.composer))
+        .when(!ui.attached.is_empty(), |col| col.child(chips))
+        .child(
+            h_flex()
+                .gap_2()
+                .child(
+                    Button::new("post-attach")
+                        .ghost()
+                        .small()
+                        .icon(IconName::ImagePlus)
+                        .tooltip("Bilder anhängen")
+                        .on_click(
+                            cx.listener(|_, _, window, cx| ClientView::attach_images(window, cx)),
+                        ),
+                )
+                .child(div().flex_1())
+                .child(
+                    Button::new("post-send")
+                        .primary()
+                        .small()
+                        .label("Posten")
+                        .on_click(cx.listener(|v, _, window, cx| v.publish_post(window, cx))),
+                ),
+        )
+        .into_any_element()
+}
+
+/// Ein Post mit seinen letzten Kommentaren und dem Weg in den Thread.
+fn card(
+    post: &Post,
+    look: &Look<'_>,
+    actions: &PostActions,
+    cx: &mut Context<ClientView>,
+) -> AnyElement {
+    let id = post.id;
+    let total = post.comments.len();
+    let mut comments = v_flex().gap_2();
+    for c in post.latest_comments(SHOWN_COMMENTS) {
+        comments = comments.child(comment(id, c, look, actions, cx));
+    }
+    let link = if total > SHOWN_COMMENTS {
+        format!("Alle {total} Kommentare anzeigen")
+    } else {
+        "Kommentieren".to_owned()
+    };
+    v_flex()
+        .gap_3()
+        .p_4()
+        .rounded_lg()
+        .border_1()
+        .border_color(cx.theme().border)
+        .bg(cx.theme().background)
+        .child(post_body(post, look, actions, cx))
+        .when(total > 0, |col| col.child(comments))
+        .child(
+            div().child(
+                Button::new(ElementId::Name(SharedString::from(format!("thread-{id}"))))
+                    .ghost()
+                    .xsmall()
+                    .icon(IconName::MessageSquare)
+                    .label(link)
+                    .on_click(cx.listener(move |_, _, window, cx| {
+                        ClientView::open_thread(id, window, cx);
+                    })),
+            ),
+        )
+        .into_any_element()
+}
+
+/// Ein Post mit allen Kommentaren, aelteste zuerst, und dem Feld fuer
+/// einen neuen; liest den Stand aus dem Client.
+pub(super) struct ThreadPane {
+    view: Entity<ClientView>,
+    post: i64,
+    input: Entity<TextareaState>,
+    picker: Entity<EmojiPicker>,
+    picking: Option<Target>,
+    focus: FocusHandle,
+    _subscriptions: Vec<Subscription>,
+}
+
+impl Focusable for ThreadPane {
+    fn focus_handle(&self, _: &App) -> FocusHandle {
+        self.focus.clone()
+    }
+}
+
+impl ThreadPane {
+    fn new(
+        view: Entity<ClientView>,
+        post: i64,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let input = cx.new(|cx| {
+            TextareaState::new(window, cx)
+                .auto_grow(1, COMPOSER_ROWS.1)
+                .placeholder("Kommentieren …")
+        });
+        let picker = cx.new(|cx| EmojiPicker::new(window, cx));
+        let observe = cx.observe(&view, |_, _, cx| cx.notify());
+        let on_pick = cx.subscribe(&picker, |this: &mut Self, _, Picked(emoji), cx| {
+            if let Some((post, comment)) = this.picking.take() {
+                let emoji = emoji.clone();
+                this.view
+                    .update(cx, |v, _| v.client.react_post(post, comment, emoji, true));
+            }
+            cx.notify();
+        });
+        Self {
+            view,
+            post,
+            input,
+            picker,
+            picking: None,
+            focus: cx.focus_handle(),
+            _subscriptions: vec![observe, on_pick],
+        }
+    }
+
+    fn send(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let text = self.input.read(cx).value().to_string();
+        if text.trim().is_empty() {
+            return;
+        }
+        let post = self.post;
+        self.view
+            .update(cx, |v, _| v.client.comment_post(post, text));
+        self.input.update(cx, |i, cx| i.set_value("", window, cx));
+    }
+
+    fn actions(&self, cx: &Context<Self>) -> PostActions {
+        let mut actions = actions(&self.view.downgrade());
+        let me = cx.entity().downgrade();
+        actions.pick = Rc::new(move |target, open, window, cx| {
+            let _ = me.update(cx, |this, cx| {
+                this.picking = open.then_some(target);
+                if open {
+                    this.picker.update(cx, |p, cx| p.reset(window, cx));
+                }
+                cx.notify();
+            });
+        });
+        actions
+    }
+}
+
+impl Render for ThreadPane {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let actions = self.actions(cx);
+        let view = self.view.read(cx);
+        let Some(post) = view.client.timeline().post(self.post).cloned() else {
+            return v_flex()
+                .text_sm()
+                .text_color(cx.theme().muted_foreground)
+                .child("Der Post wurde gelöscht.")
+                .into_any_element();
+        };
+        let look = Look {
+            client: &view.client,
+            picker: &self.picker,
+            picking: self.picking,
+            offset: view.client.offset(),
+            may_moderate: crate::people::may_moderate(&view.client.snapshot()),
+        };
+        let mut comments = v_flex().gap_2();
+        for c in &post.comments {
+            comments = comments.child(comment(post.id, c, &look, &actions, cx));
+        }
+        let body = post_body(&post, &look, &actions, cx);
+        v_flex()
+            .id("thread")
+            .size_full()
+            .gap_4()
+            .child(body)
+            .child(
+                div()
+                    .text_sm()
+                    .text_color(cx.theme().muted_foreground)
+                    .child(match post.comments.len() {
+                        0 => "Noch keine Kommentare.".to_owned(),
+                        1 => "1 Kommentar".to_owned(),
+                        n => format!("{n} Kommentare"),
+                    }),
+            )
+            .child(comments)
+            .child(
+                v_flex().gap_2().child(Textarea::new(&self.input)).child(
+                    h_flex().justify_end().child(
+                        Button::new("comment-send")
+                            .primary()
+                            .small()
+                            .label("Kommentieren")
+                            .on_click(cx.listener(|this, _, window, cx| this.send(window, cx))),
+                    ),
+                ),
+            )
+            .into_any_element()
+    }
+}

@@ -11,6 +11,7 @@ use super::{REQUEST_TIMEOUT, Session, frame};
 use crate::ChatArchive;
 use crate::board::BoardInfo;
 use crate::events::EventKind;
+use crate::timeline::Post;
 
 /// Ein neuer Kanal, wie `CreateChannel` ihn braucht. `max_clients` -1 ist
 /// unbegrenzt; ein leeres Passwort heisst keins.
@@ -343,6 +344,80 @@ impl Session {
             }),
             answer => Err(refusal(answer)),
         }
+    }
+
+    /// Eine Seite der Timeline (echo-285) als `Posts`-Ereignis.
+    pub async fn load_posts(&self, before: i64) -> Result<(), String> {
+        let answer = self.ask(Message::LoadPosts { before }).await;
+        match answer {
+            Ok(Message::Posts { posts, more }) => {
+                let own = self.own_fingerprint();
+                let posts = posts.iter().map(|p| Post::from_wire(p, own)).collect();
+                self.publish(EventKind::Posts {
+                    before,
+                    posts,
+                    more,
+                });
+                Ok(())
+            }
+            other => {
+                let error = other.map_or_else(|e| e, refusal);
+                self.publish(EventKind::Error(format!("Timeline: {error}")));
+                Err(error)
+            }
+        }
+    }
+
+    /// Legt einen Post an und nennt seine Nummer; die Bilder folgen mit
+    /// `upload_post_image`.
+    pub async fn create_post(&self, text: &str) -> Result<i64, String> {
+        let answer = self
+            .ask(Message::CreatePost {
+                text: text.to_owned(),
+            })
+            .await;
+        match answer {
+            Ok(Message::PostCreated { id }) => Ok(id),
+            other => {
+                let error = other.map_or_else(|e| e, refusal);
+                self.publish(EventKind::Error(format!("Posten: {error}")));
+                Err(error)
+            }
+        }
+    }
+
+    pub async fn comment_post(&self, post: i64, text: &str) -> Result<(), String> {
+        let request = Message::CommentPost {
+            post,
+            text: text.to_owned(),
+        };
+        self.run(request, "Kommentieren").await
+    }
+
+    pub async fn delete_post(&self, post: i64) -> Result<(), String> {
+        self.run(Message::DeletePost { post }, "Post löschen").await
+    }
+
+    pub async fn delete_comment(&self, comment: i64) -> Result<(), String> {
+        self.run(Message::DeleteComment { comment }, "Kommentar löschen")
+            .await
+    }
+
+    /// Reaktion auf einen Post (`comment` 0) oder Kommentar.
+    pub async fn react_post(
+        &self,
+        post: i64,
+        comment: i64,
+        emoji: &str,
+        on: bool,
+    ) -> Result<(), String> {
+        let request = Message::ReactPost {
+            post,
+            comment,
+            emoji: emoji.to_owned(),
+            on,
+        };
+        self.run(request, "Reagieren").await
     }
 
     /// Loescht ein eigenes Emoji (echo-284).

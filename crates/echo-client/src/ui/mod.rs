@@ -15,6 +15,8 @@ mod emoji_picker;
 mod files;
 mod people_dialog;
 mod person_menu;
+mod posts;
+mod timeline;
 mod viewer;
 
 pub use edge::EdgeBar;
@@ -93,23 +95,33 @@ pub enum Scene {
     React,
     /// Der Dialog der eigenen Emojis.
     Emojis,
+    /// Die Timeline des Servers.
+    Timeline,
+    /// Der Thread eines Posts im Drawer.
+    Thread,
 }
 
 /// Was unter dem Kanalkopf steht.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 enum Feature {
+    /// Die Timeline des Servers (echo-285), oben und beim Verbinden offen.
     #[default]
+    Timeline,
     Chat,
     Files,
 }
 
 /// Die Apps in der Leiste, von oben nach unten.
-const APPS: [(Feature, IconName, &str); 2] = [
+const APPS: [(Feature, IconName, &str); 3] = [
+    (Feature::Timeline, IconName::LayoutDashboard, "Timeline"),
     (Feature::Chat, IconName::MessageSquare, "Chat"),
     (Feature::Files, IconName::Folder, "Dateien"),
 ];
 /// Breite der senkrechten App-Leiste (Hoehe der waagerechten).
-const APP_BAR_W: f32 = 48.0;
+const APP_BAR_W: f32 = 60.0;
+/// Kantenlaenge eines App-Knopfs und seines Icons.
+const APP_BUTTON: f32 = 44.0;
+const APP_ICON: f32 = 24.0;
 
 /// Das Fenster des Clients.
 pub struct ClientView {
@@ -123,6 +135,7 @@ pub struct ClientView {
     sound: SoundFrame,
     /// Bilder gross, ueber allem.
     viewer: Option<Entity<viewer::ImageViewer>>,
+    timeline_ui: timeline::TimelineUi,
     docking: docking::Docking,
     subscriptions: Vec<Subscription>,
 }
@@ -172,6 +185,7 @@ impl ClientView {
             feature: Feature::default(),
             sound: SoundFrame::default(),
             viewer: None,
+            timeline_ui: timeline::TimelineUi::new(window, cx),
             docking,
             subscriptions: vec![sent, appearance, activation],
         };
@@ -229,11 +243,24 @@ impl ClientView {
 
     /// Oeffnet, was `scene` verlangt (fuer `--shot`).
     pub fn open_scene(&mut self, scene: Scene, window: &mut Window, cx: &mut Context<Self>) {
+        // Die Aufnahmen vor der Timeline zeigen den Chat.
+        self.feature = if matches!(scene, Scene::Timeline | Scene::Thread) {
+            Feature::Timeline
+        } else {
+            Feature::Chat
+        };
         match scene {
+            Scene::Thread => {
+                self.narrow_tab = sidebar::NarrowTab::Chat;
+                let first = self.client.timeline().posts().first().map(|p| p.id);
+                if let Some(post) = first {
+                    Self::open_thread(post, window, cx);
+                }
+            }
             Scene::Live => {}
             Scene::Connect => self.open_connect(window, cx),
             Scene::Settings => self.open_settings(window, cx),
-            Scene::NarrowChat => self.narrow_tab = sidebar::NarrowTab::Chat,
+            Scene::Timeline | Scene::NarrowChat => self.narrow_tab = sidebar::NarrowTab::Chat,
             Scene::Viewer => {
                 self.narrow_tab = sidebar::NarrowTab::Chat;
                 let images = self.client.ready_images();
@@ -326,7 +353,7 @@ impl ClientView {
     }
 
     /// Bilder gross ueber dem ganzen Fenster.
-    fn open_viewer(
+    pub(super) fn open_viewer(
         &mut self,
         images: Vec<PathBuf>,
         index: usize,
@@ -378,7 +405,7 @@ impl ClientView {
     fn show_feature(&mut self, feature: Feature, cx: &mut Context<Self>) {
         self.feature = feature;
         match feature {
-            Feature::Chat => self.client.hide_files(),
+            Feature::Timeline | Feature::Chat => self.client.hide_files(),
             Feature::Files => self.client.show_files(),
         }
         self.client.pump();
@@ -403,7 +430,9 @@ impl ClientView {
             let selected = self.feature == feature;
             bar = bar.child(
                 Button::new(label)
-                    .icon(Icon::new(icon))
+                    .icon(Icon::new(icon).size(px(APP_ICON)))
+                    .w(px(APP_BUTTON))
+                    .h(px(APP_BUTTON))
                     .when(selected, ButtonVariants::primary)
                     .when(!selected, ButtonVariants::ghost)
                     .tooltip(label)
@@ -464,7 +493,13 @@ impl ClientView {
                 .and_then(|id| streams.iter().find(|s| s.id == id))
                 .map(|s| screen::stage(&s.owner, image, cx));
             let narrow = crate::dock::is_narrow(f32::from(window.viewport_size().width));
+            // Die erste Seite holt, wer die Timeline sieht; `want_page`
+            // verhindert, dass sie doppelt unterwegs ist.
+            if self.feature == Feature::Timeline && !self.client.timeline().loaded() {
+                self.client.load_posts();
+            }
             let body = match self.feature {
+                Feature::Timeline => timeline::render(self, window, cx),
                 Feature::Chat => self.chat.clone().into_any_element(),
                 Feature::Files => files::render(self, narrow, cx),
             };

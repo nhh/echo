@@ -93,6 +93,27 @@ pub enum Action {
         archive: ChatArchive,
         before: i64,
     },
+    /// Timeline (echo-285): eine Seite, ab `before` (0: die neuesten).
+    LoadPosts {
+        before: i64,
+    },
+    /// Ein Post mit Bildern; die Bilder gehen nach dem Text hoch.
+    CreatePost {
+        text: String,
+        images: Vec<(PathBuf, Transfer)>,
+    },
+    CommentPost {
+        post: i64,
+        text: String,
+    },
+    DeletePost(i64),
+    DeleteComment(i64),
+    ReactPost {
+        post: i64,
+        comment: i64,
+        emoji: String,
+        on: bool,
+    },
     /// Ein eigenes Emoji anlegen (echo-284).
     UploadEmoji {
         name: String,
@@ -180,6 +201,12 @@ impl Action {
             self,
             Action::SendImage { .. }
                 | Action::React { .. }
+                | Action::LoadPosts { .. }
+                | Action::CreatePost { .. }
+                | Action::CommentPost { .. }
+                | Action::DeletePost(_)
+                | Action::DeleteComment(_)
+                | Action::ReactPost { .. }
                 | Action::UploadEmoji { .. }
                 | Action::DeleteEmoji(_)
                 | Action::LoadOlder { .. }
@@ -286,6 +313,48 @@ impl LiveLink {
     }
 
     /// Prueft das Bild abseits der UI und schickt es dann.
+    /// Legt den Post an und laedt danach seine Bilder der Reihe nach hoch.
+    fn create_post(&self, text: String, images: Vec<(PathBuf, Transfer)>) {
+        let session = self.session.clone();
+        let failures = self.failures.clone();
+        self.runtime.spawn(async move {
+            let Ok(post) = session.create_post(&text).await else {
+                for (_, transfer) in &images {
+                    transfer.set_state(TransferState::Failed("Post nicht angelegt.".into()));
+                }
+                return;
+            };
+            for (path, transfer) in images {
+                let outcome = match tokio::task::spawn_blocking({
+                    let path = path.clone();
+                    move || check_image(&path)
+                })
+                .await
+                {
+                    Ok(Ok(size)) => {
+                        transfer.set_state(TransferState::Running);
+                        session
+                            .upload_post_image(post, &path, size, &transfer.progress)
+                            .await
+                            .map_err(|e| e.to_string())
+                    }
+                    Ok(Err(refusal)) => Err(refusal.to_string()),
+                    Err(e) => Err(e.to_string()),
+                };
+                match outcome {
+                    Ok(()) => transfer.set_state(TransferState::Done),
+                    Err(e) => {
+                        transfer.set_state(TransferState::Failed(e.clone()));
+                        let _ = failures.send(EventKind::Error(format!(
+                            "„{}“: {e}",
+                            path.file_name().unwrap_or_default().to_string_lossy()
+                        )));
+                    }
+                }
+            }
+        });
+    }
+
     /// Misst das Bild abseits der UI und laedt es als Emoji hoch.
     fn upload_emoji(&self, name: String, path: PathBuf, transfer: Transfer) {
         let session = self.session.clone();
@@ -390,6 +459,25 @@ impl LiveLink {
                 path,
                 transfer,
             } => self.upload_emoji(name, path, transfer),
+            Action::LoadPosts { before } => {
+                self.spawn(move |s| async move { s.load_posts(before).await });
+            }
+            Action::CreatePost { text, images } => self.create_post(text, images),
+            Action::CommentPost { post, text } => {
+                self.spawn(move |s| async move { s.comment_post(post, &text).await });
+            }
+            Action::DeletePost(post) => {
+                self.spawn(move |s| async move { s.delete_post(post).await });
+            }
+            Action::DeleteComment(comment) => {
+                self.spawn(move |s| async move { s.delete_comment(comment).await });
+            }
+            Action::ReactPost {
+                post,
+                comment,
+                emoji,
+                on,
+            } => self.spawn(move |s| async move { s.react_post(post, comment, &emoji, on).await }),
             Action::DeleteEmoji(name) => {
                 self.spawn(move |s| async move { s.delete_emoji(&name).await });
             }

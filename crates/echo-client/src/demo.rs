@@ -213,6 +213,67 @@ pub fn history() -> Vec<ChatLine> {
 /// Kennung des Bildes im Verlauf von `--shot`.
 const DEMO_IMAGE: &str = "d3e0";
 
+/// Posts der Vorschau: einer mit vielen Kommentaren, einer mit Bildern.
+#[must_use]
+pub fn posts() -> Vec<echo_core::timeline::Post> {
+    use echo_core::timeline::{Comment, Post};
+    let picture = ChatImage {
+        id: DEMO_IMAGE.into(),
+        width: 640,
+        height: 360,
+        size: 1,
+    };
+    let comment = |id, author: &str, text: &str, minutes| Comment {
+        id,
+        time: evening(0, minutes),
+        author: author.into(),
+        own: author == "Thrall",
+        text: text.into(),
+        reactions: Vec::new(),
+    };
+    vec![
+        Post {
+            id: 2,
+            time: evening(0, 30),
+            author: "Jaina".into(),
+            own: false,
+            text: "Lichkönig liegt! Danke an alle, war ein super Abend. Screenshots vom Kill:"
+                .into(),
+            images: vec![picture.clone(), picture.clone(), picture],
+            reactions: vec![
+                Reaction {
+                    emoji: "🎉".into(),
+                    by: vec!["Thrall".into(), "Arthas".into(), "Sylvanas".into()],
+                    mine: true,
+                },
+                Reaction {
+                    emoji: ":raid_ready:".into(),
+                    by: vec!["Grom".into()],
+                    mine: false,
+                },
+            ],
+            comments: vec![
+                comment(1, "Arthas", "Endlich!", 31),
+                comment(2, "Sylvanas", "Nächste Woche heroisch?", 32),
+                comment(3, "Grom", "Bin dabei.", 33),
+                comment(4, "Thrall", "Ich mache den Kalender fertig.", 34),
+                comment(5, "Jaina", "Perfekt, danke!", 35),
+            ],
+        },
+        Post {
+            id: 1,
+            time: evening(1, 10),
+            author: "Thrall".into(),
+            own: true,
+            text: "Willkommen auf der neuen Timeline. Hier stehen Ankündigungen, Raidpläne und alles, was nicht im Chat untergehen soll."
+                .into(),
+            images: Vec::new(),
+            reactions: Vec::new(),
+            comments: vec![comment(6, "Anduin", "Sehr schön!", 12)],
+        },
+    ]
+}
+
 /// Eigene Emojis der Vorschau; das Bild ist das des Verlaufs.
 #[must_use]
 pub fn emojis() -> Vec<echo_core::CustomEmoji> {

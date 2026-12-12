@@ -6,6 +6,10 @@
 //! Nachrichten werden nie geloescht; ohne Luecken ist "alles nach `seq`" die
 //! ganze Synchronisation. Tabellen und Spalten sind die des C#-Vorgaengers.
 
+mod timeline;
+
+pub use timeline::{ArchivedComment, ArchivedPost, Byline};
+
 use std::io::Read;
 use std::path::Path;
 use std::sync::atomic::AtomicBool;
@@ -167,7 +171,7 @@ impl ChannelArchive {
                     version,
                 });
             }
-            for statement in SCHEMA {
+            for statement in SCHEMA.iter().chain(&timeline::SCHEMA) {
                 c.execute(statement, &[])?;
             }
             c.execute(&format!("PRAGMA application_id={APPLICATION_ID}"), &[])?;

@@ -25,6 +25,7 @@ use crate::files::{FilesModel, Transfers};
 use crate::link::{Action, ChatTarget, Link};
 use crate::screen::{DecodedPicture, NoScreen, Screen, ScreenChoice};
 use crate::settings::Settings;
+use crate::timeline::TimelineModel;
 use crate::tree::{avatar_key, occupancy};
 use crate::voice::{AudioDevice, ChannelCues, Cue, Direction, Voice};
 
@@ -207,6 +208,7 @@ pub struct Client {
     /// Chatbilder unterwegs; ihre Fehler stehen schon im Chat.
     image_sends: Transfers,
     emojis: Vec<CustomEmoji>,
+    timeline: TimelineModel,
     emoji_revision: u64,
     files_shown: bool,
     transfers: Transfers,
@@ -252,6 +254,7 @@ impl Client {
             files: FilesModel::default(),
             image_sends: Transfers::default(),
             emojis: Vec::new(),
+            timeline: TimelineModel::default(),
             emoji_revision: 0,
             files_shown: false,
             transfers: Transfers::default(),
@@ -304,6 +307,7 @@ impl Client {
         let mut client = Self::new(link, voice, Store::memory(), UtcOffset::UTC);
         client.favorites = crate::demo::favorites();
         client.emojis = crate::demo::emojis();
+        client.timeline.received(0, crate::demo::posts(), false);
         client.settings.nickname = "Thrall".into();
         client
     }
@@ -561,6 +565,13 @@ impl Client {
         match event {
             EventKind::Files(listing) => self.files.received(listing),
             EventKind::FilesChanged { channel } => self.files_changed(channel),
+            EventKind::Posts {
+                before,
+                posts,
+                more,
+            } => self.timeline.received(before, posts, more),
+            EventKind::PostChanged(post) => self.timeline.changed(post),
+            EventKind::PostDeleted(id) => self.timeline.deleted(id),
             EventKind::OlderHistory { archive, lines } => self.chat.add_older(archive, lines),
             EventKind::Reactions {
                 archive,
@@ -577,6 +588,26 @@ impl Client {
         }
     }
 
+    fn disconnected(&mut self, reason: &str, was_error: bool) {
+        self.voice.reset();
+        self.screen.stop_sharing();
+        self.screen.watch(None);
+        let kind = if was_error {
+            SystemKind::Error
+        } else {
+            SystemKind::Leave
+        };
+        self.chat.system(kind, reason);
+        self.notices.push(if was_error {
+            Notice {
+                duration: None,
+                ..Notice::timed(Intent::Error, "Getrennt", reason, ERROR_NOTICE)
+            }
+        } else {
+            Notice::timed(Intent::Info, "Getrennt", reason, LEAVE_NOTICE)
+        });
+    }
+
     fn handle(&mut self, event: EventKind) {
         match event {
             EventKind::Connected { server_name } => {
@@ -585,6 +616,7 @@ impl Client {
                 self.screen.watch(None);
                 self.chat.clear();
                 self.files.clear();
+                self.timeline.clear();
                 self.chat.load(self.link.history());
                 self.chat
                     .system(SystemKind::Info, &format!("Verbunden mit {server_name}."));
@@ -596,25 +628,7 @@ impl Client {
                 ));
                 self.away = false;
             }
-            EventKind::Disconnected { reason, was_error } => {
-                self.voice.reset();
-                self.screen.stop_sharing();
-                self.screen.watch(None);
-                let kind = if was_error {
-                    SystemKind::Error
-                } else {
-                    SystemKind::Leave
-                };
-                self.chat.system(kind, &reason);
-                self.notices.push(if was_error {
-                    Notice {
-                        duration: None,
-                        ..Notice::timed(Intent::Error, "Getrennt", &reason, ERROR_NOTICE)
-                    }
-                } else {
-                    Notice::timed(Intent::Info, "Getrennt", &reason, LEAVE_NOTICE)
-                });
-            }
+            EventKind::Disconnected { reason, was_error } => self.disconnected(&reason, was_error),
             EventKind::HostKeyChanged {
                 host,
                 known,
@@ -647,6 +661,9 @@ impl Client {
             later @ (EventKind::OlderHistory { .. }
             | EventKind::Reactions { .. }
             | EventKind::Emojis(_)
+            | EventKind::Posts { .. }
+            | EventKind::PostChanged(_)
+            | EventKind::PostDeleted(_)
             | EventKind::Files(_)
             | EventKind::FilesChanged { .. }) => self.content_changed(later),
             EventKind::ClientMoved { .. }
@@ -1035,6 +1052,66 @@ impl Client {
         if let Some((archive, before)) = self.chat.want_older() {
             self.link.perform(Action::LoadOlder { archive, before });
         }
+    }
+
+    // --- Timeline (echo-285) ---------------------------------------------------
+
+    #[must_use]
+    pub fn timeline(&self) -> &TimelineModel {
+        &self.timeline
+    }
+
+    /// Holt die naechste Seite, wenn eine faellig ist: beim ersten Zeigen
+    /// die neuesten, unten angekommen die aelteren.
+    pub fn load_posts(&mut self) {
+        if !self.connected() {
+            return;
+        }
+        if let Some(before) = self.timeline.want_page() {
+            self.link.perform(Action::LoadPosts { before });
+        }
+    }
+
+    /// Ein neuer Post; Bilder gehen danach hoch und erscheinen am Post.
+    pub fn create_post(&mut self, text: String, images: Vec<PathBuf>) {
+        if text.trim().is_empty() && images.is_empty() {
+            return;
+        }
+        let images = images
+            .into_iter()
+            .map(|path| {
+                let name = path
+                    .file_name()
+                    .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+                let transfer = self.image_sends.add(crate::files::Direction::Up, &name);
+                (path, transfer)
+            })
+            .collect();
+        self.link.perform(Action::CreatePost { text, images });
+    }
+
+    pub fn comment_post(&mut self, post: i64, text: String) {
+        if !text.trim().is_empty() {
+            self.link.perform(Action::CommentPost { post, text });
+        }
+    }
+
+    pub fn delete_post(&mut self, post: i64) {
+        self.link.perform(Action::DeletePost(post));
+    }
+
+    pub fn delete_comment(&mut self, comment: i64) {
+        self.link.perform(Action::DeleteComment(comment));
+    }
+
+    /// Reaktion auf einen Post (`comment` 0) oder einen Kommentar.
+    pub fn react_post(&mut self, post: i64, comment: i64, emoji: String, on: bool) {
+        self.link.perform(Action::ReactPost {
+            post,
+            comment,
+            emoji,
+            on,
+        });
     }
 
     /// Die eigenen Emojis des Servers (echo-284).

@@ -296,3 +296,61 @@ fn reactions_come_and_go_per_person_and_emoji() {
     archive.set_reactions(seq, &[mine("🎉", "c")]).unwrap();
     assert_eq!(archive.reactions(seq).unwrap(), [mine("🎉", "c")]);
 }
+
+#[test]
+fn posts_keep_images_comments_and_reactions_apart_from_chat() {
+    use echo_storage::{ArchivedReaction, Byline};
+    let (_dir, archive) = archive();
+    let by = Byline {
+        time: T0,
+        author: ALICE,
+        author_name: "Alice",
+    };
+    let first = archive.create_post(by, "Erster").unwrap();
+    let second = archive.create_post(by, "Zweiter").unwrap();
+    assert_eq!((first.id, second.id), (1, 2));
+    assert_eq!(archive.last_seq().unwrap(), 0, "kein Chat");
+    archive.add_post_image(second.id, "img1").unwrap();
+    archive.add_post_image(second.id, "img2").unwrap();
+    assert!(archive.add_post_image(second.id, "../x").is_err());
+
+    let page = archive.posts_before(0, 10).unwrap();
+    assert_eq!(page.iter().map(|p| p.id).collect::<Vec<_>>(), [2, 1]);
+    assert_eq!(page[0].images, ["img1", "img2"]);
+    assert_eq!(archive.posts_before(2, 10).unwrap().len(), 1);
+
+    let comment = archive.add_comment(second.id, by, "Schön").unwrap();
+    assert_eq!(
+        archive.comments(second.id).unwrap(),
+        std::slice::from_ref(&comment)
+    );
+    assert_eq!(archive.comment(comment.id).unwrap(), Some(comment.clone()));
+    let thumbs = |seq| ArchivedReaction {
+        seq,
+        emoji: "👍".into(),
+        author: ALICE.into(),
+        author_name: "Alice".into(),
+    };
+    archive
+        .react_to_post(second.id, &thumbs(0), true, 1)
+        .unwrap();
+    archive
+        .react_to_post(second.id, &thumbs(comment.id), true, 2)
+        .unwrap();
+    assert_eq!(archive.post_reactions(second.id, 0).unwrap().len(), 1);
+    archive
+        .react_to_post(second.id, &thumbs(0), false, 3)
+        .unwrap();
+    assert!(archive.post_reactions(second.id, 0).unwrap().is_empty());
+
+    archive.delete_comment(comment.id).unwrap();
+    assert!(
+        archive
+            .post_reactions(second.id, comment.id)
+            .unwrap()
+            .is_empty()
+    );
+    archive.delete_post(second.id).unwrap();
+    assert_eq!(archive.post(second.id).unwrap(), None);
+    assert!(archive.post(first.id).unwrap().is_some());
+}
