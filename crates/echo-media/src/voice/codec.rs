@@ -19,8 +19,12 @@ pub const FRAME_SAMPLES: usize = (SAMPLE_RATE * FRAME_MS / 1000) as usize;
 /// Das groesste Opus-Paket (RFC 6716, 3.2.1).
 pub const MAX_PACKET_BYTES: usize = 1275;
 
-/// Bitrate der Sprache.
-pub const VOICE_BITRATE: u32 = 32_000;
+/// Bitrate der Sprache. 24 kbit/s klingen fuer Sprache wie 32 (Opus
+/// bleibt im Breitband) und sparen ein Viertel der Leitung, auch bei FEC.
+/// DTX bleibt aus: die Sprachaktivierung schweigt ohnehin, und bei
+/// Push-to-Talk wuerden Pakete mit 1–2 Byte im Jitter-Puffer nur Luecken
+/// reissen.
+pub const VOICE_BITRATE: u32 = 24_000;
 
 /// Bitrate der Musik ohne Einstellung.
 pub const MUSIC_BITRATE: u32 = 96_000;
@@ -260,6 +264,19 @@ pub(crate) mod tests {
                 packet[..len].to_vec()
             })
             .collect()
+    }
+
+    #[test]
+    fn voice_packets_stay_near_the_bitrate() {
+        let packets = encoded_tone(StreamKind::Voice, 100);
+        let bytes: usize = packets.iter().skip(10).map(Vec::len).sum();
+        let per_frame = bytes / 90;
+        // 24 kbit/s sind 60 Byte je 20 ms; Opus schwankt, FEC kostet mit.
+        let budget = (VOICE_BITRATE / 8 * FRAME_MS / 1000) as usize;
+        assert!(
+            per_frame <= budget + budget / 4,
+            "{per_frame} Byte je Frame"
+        );
     }
 
     fn rms(samples: &[f32]) -> f32 {
