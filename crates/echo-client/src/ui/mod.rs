@@ -34,11 +34,18 @@ use tokio::sync::Notify;
 
 use self::chat::ChatPane;
 use crate::client::{Client, Intent, Notice, Prompt};
-use crate::dock::NARROW_BELOW;
 use crate::tree::TreeState;
 use crate::voice::Direction;
 
 /// So oft laufen Pegel und Sprechringe nach, solange Ton da ist.
+/// Die Breite eines Dialogs im aktuellen Fenster (`dock::dialog_width`).
+fn dialog_w(want: f32, window: &Window) -> gpui_kit::Pixels {
+    px(crate::dock::dialog_width(
+        want,
+        f32::from(window.viewport_size().width),
+    ))
+}
+
 const METER_REFRESH: Duration = Duration::from_millis(50);
 /// Schmaler wird die Seitenleiste nicht: darunter passen Kopf und
 /// Eigenleiste nicht mehr.
@@ -284,7 +291,7 @@ impl Render for ClientView {
             welcome::render(self.client.favorites(), cx).into_any_element()
         };
         let width = window.viewport_size().width;
-        if f32::from(width) < NARROW_BELOW {
+        if crate::dock::is_narrow(f32::from(width)) {
             return div()
                 .id("client")
                 .size_full()

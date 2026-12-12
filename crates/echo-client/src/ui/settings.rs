@@ -15,8 +15,9 @@ use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{ActiveTheme as _, IndexPath, StyledExt as _, WindowExt as _};
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::{
-    App, AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render, SharedString,
-    Styled as _, Subscription, Window, div, px,
+    App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
+    ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Styled as _,
+    Subscription, Window, div, px,
 };
 
 use super::ClientView;
@@ -24,6 +25,8 @@ use crate::settings::{Appearance, Settings, Transmit};
 use crate::voice::{AudioDevice, Direction};
 
 const DIALOG_W: f32 = 720.0;
+/// Titel, Fusszeile und Abstaende des Dialogs um den scrollbaren Inhalt.
+const DIALOG_CHROME_H: f32 = 200.0;
 const DEFAULT_DEVICE: &str = "Standard des Systems";
 const TRANSMIT_MODES: [Transmit; 3] = [
     Transmit::VoiceActivation,
@@ -390,7 +393,9 @@ impl SettingsForm {
 }
 
 impl Render for SettingsForm {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let viewport = window.viewport_size();
+        let narrow = crate::dock::is_narrow(f32::from(viewport.width));
         // Kleiner als der Dialogtitel, damit die Rangfolge stimmt.
         let muted = cx.theme().muted_foreground;
         let heading = move |text: &'static str| {
@@ -402,9 +407,18 @@ impl Render for SettingsForm {
         };
         let sound = self.sound(cx);
         let general = self.general(cx);
-        h_flex()
+        // Schmal untereinander und scrollbar, sonst passt der Dialog nicht
+        // ins Fenster.
+        let layout = if narrow {
+            v_flex()
+                .id("settings-body")
+                .max_h(viewport.height - px(DIALOG_CHROME_H))
+                .overflow_y_scroll()
+        } else {
+            h_flex().id("settings-body").items_start()
+        };
+        layout
             .gap_8()
-            .items_start()
             .child(v_flex().flex_1().gap_3().child(heading("Ton")).child(sound))
             .child(
                 v_flex()
@@ -425,11 +439,11 @@ pub(super) struct Start {
 
 pub(super) fn open(view: Entity<ClientView>, start: Start, window: &mut Window, cx: &mut App) {
     let form = cx.new(|cx| SettingsForm::new(view, start, window, cx));
-    window.open_dialog(cx, move |dialog, _, _| {
+    window.open_dialog(cx, move |dialog, window, _| {
         let (cancel, apply, closed) = (form.clone(), form.clone(), form.clone());
         dialog
             .title("Einstellungen")
-            .w(px(DIALOG_W))
+            .w(super::dialog_w(DIALOG_W, window))
             .child(form.clone())
             .on_close(move |_, window, cx| {
                 closed.update(cx, |f, cx| f.restore(window, cx));

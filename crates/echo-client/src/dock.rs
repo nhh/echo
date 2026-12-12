@@ -50,6 +50,23 @@ pub const MAX_PEOPLE: usize = 10;
 pub const PANEL_W: f32 = 400.0;
 /// Unter dieser Breite stehen Baum und Kanal untereinander.
 pub const NARROW_BELOW: f32 = 720.0;
+
+/// Abstand eines Dialogs zum Fensterrand, wenn das Fenster schmaler ist als
+/// der Dialog.
+pub const DIALOG_MARGIN: f32 = 12.0;
+
+/// Die Breite eines Dialogs, der `want` breit sein moechte, in einem
+/// `window` breiten Fenster: nie breiter als das Fenster.
+#[must_use]
+pub fn dialog_width(want: f32, window: f32) -> f32 {
+    want.min(window - 2.0 * DIALOG_MARGIN).max(0.0)
+}
+
+/// Ob ein Fenster dieser Breite die schmale Ansicht zeigt.
+#[must_use]
+pub fn is_narrow(window: f32) -> bool {
+    window < NARROW_BELOW
+}
 /// So lange nach dem Aufklappen zaehlt ein Fokusverlust nicht: der Klick
 /// auf den Griff selbst kann ihn ausloesen.
 pub const SETTLE: Duration = Duration::from_millis(500);
@@ -486,6 +503,15 @@ impl DockState {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn dialogs_fit_narrow_windows() {
+        assert!((super::dialog_width(720.0, 1600.0) - 720.0).abs() < f32::EPSILON);
+        assert!((super::dialog_width(720.0, 400.0) - 376.0).abs() < f32::EPSILON);
+        assert!(super::dialog_width(720.0, 10.0).abs() < f32::EPSILON);
+        assert!(super::is_narrow(400.0));
+        assert!(!super::is_narrow(1200.0));
+    }
+
     use super::*;
 
     fn monitor(left: i32, width: i32, scale: f32) -> MonitorInfo {

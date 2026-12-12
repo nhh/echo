@@ -19,6 +19,8 @@ use crate::dock::{Edge, map};
 
 const DIALOG_W: f32 = 460.0;
 const MAP_W: f32 = 400.0;
+/// Innenabstand des Dialogs links und rechts zusammen.
+const DIALOG_PAD: f32 = 40.0;
 const MAP_H: f32 = 140.0;
 /// Platz zwischen zwei Bildschirmen in der Karte, damit sie sich abheben.
 const MAP_GAP: f32 = 4.0;
@@ -47,15 +49,15 @@ impl DockForm {
         cx.notify();
     }
 
-    fn map(&self, chosen: Option<&str>, cx: &mut Context<Self>) -> impl IntoElement {
-        let areas = map(&self.monitors, MAP_W, MAP_H);
+    fn map(&self, chosen: Option<&str>, width: f32, cx: &mut Context<Self>) -> impl IntoElement {
+        let areas = map(&self.monitors, width, MAP_H);
         let primary = self
             .monitors
             .iter()
             .find(|m| m.primary)
             .map(|m| m.id.clone());
         let selected = chosen.map(str::to_owned).or(primary);
-        let mut field = div().relative().w(px(MAP_W)).h(px(MAP_H));
+        let mut field = div().relative().w(px(width)).h(px(MAP_H));
         for (index, (monitor, area)) in self.monitors.iter().zip(areas).enumerate() {
             let on = selected.as_deref() == Some(monitor.id.as_str());
             let id = monitor.id.clone();
@@ -101,8 +103,12 @@ impl DockForm {
 }
 
 impl Render for DockForm {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let (docked, display, edge) = self.current(cx);
+        // Schmal wird die Karte so breit wie der Dialog innen.
+        let inner = crate::dock::dialog_width(DIALOG_W, f32::from(window.viewport_size().width))
+            - DIALOG_PAD;
+        let map_w = MAP_W.min(inner);
         let edge_at = EDGES.iter().position(|e| *e == edge);
         Form::new()
             .child(
@@ -119,7 +125,7 @@ impl Render for DockForm {
             .child(
                 Field::new()
                     .label("Bildschirm")
-                    .child(self.map(display.as_deref(), cx)),
+                    .child(self.map(display.as_deref(), map_w, cx)),
             )
             .child(
                 Field::new().label("Kante").child(
@@ -145,11 +151,11 @@ pub(super) fn open(
 ) {
     let closed = view.clone();
     let form = cx.new(|_| DockForm { view, monitors });
-    window.open_dialog(cx, move |dialog, _, _| {
+    window.open_dialog(cx, move |dialog, window, _| {
         let (close, done) = (closed.clone(), closed.clone());
         dialog
             .title("Leiste am Bildschirmrand")
-            .w(px(DIALOG_W))
+            .w(super::dialog_w(DIALOG_W, window))
             .child(form.clone())
             .on_close(move |_, _, cx| {
                 close.update(cx, |v, cx| {

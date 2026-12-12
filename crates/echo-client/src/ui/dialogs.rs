@@ -21,6 +21,8 @@ use crate::client::{HostKeyPrompt, Prompt};
 
 const CONNECT_W: f32 = 720.0;
 const LIST_W: f32 = 220.0;
+/// Hoehe der Favoritenliste ueber dem Formular im schmalen Fenster.
+const LIST_NARROW_H: f32 = 120.0;
 const HOST_KEY_W: f32 = 520.0;
 const PROMPT_W: f32 = 420.0;
 
@@ -127,26 +129,29 @@ impl ConnectForm {
 }
 
 impl Render for ConnectForm {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let narrow = crate::dock::is_narrow(f32::from(window.viewport_size().width));
         let favorites = self.view.read(cx).client().favorites().to_vec();
-        let mut list = v_flex()
+        let list = v_flex()
             .id("favorites")
-            .w(px(LIST_W))
-            .h_full()
             .gap_1()
-            .pr_4()
-            .border_r_1()
-            .border_color(cx.theme().border)
-            .child(
-                div()
-                    .px_2()
-                    .pb_1()
-                    .text_xs()
-                    .font_semibold()
-                    .text_color(cx.theme().muted_foreground)
-                    .child("Favoriten"),
-            )
-            .overflow_y_scroll();
+            .border_color(cx.theme().border);
+        // Schmal stehen die Favoriten ueber dem Formular statt daneben.
+        let mut list = if narrow {
+            list.w_full().max_h(px(LIST_NARROW_H)).pb_2().border_b_1()
+        } else {
+            list.w(px(LIST_W)).h_full().pr_4().border_r_1()
+        }
+        .child(
+            div()
+                .px_2()
+                .pb_1()
+                .text_xs()
+                .font_semibold()
+                .text_color(cx.theme().muted_foreground)
+                .child("Favoriten"),
+        )
+        .overflow_y_scroll();
         if favorites.is_empty() {
             list = list.child(
                 div()
@@ -193,7 +198,12 @@ impl Render for ConnectForm {
                     ),
             );
         }
-        h_flex().gap_4().items_stretch().child(list).child(
+        let layout = if narrow {
+            v_flex()
+        } else {
+            h_flex().items_stretch()
+        };
+        layout.gap_4().child(list).child(
             div().flex_1().child(
                 Form::new()
                     .child(Field::new().label("Name").child(Input::new(&self.name)))
@@ -225,11 +235,11 @@ pub(super) fn open_connect(
     cx: &mut App,
 ) {
     let form = cx.new(|cx| ConnectForm::new(view, defaults, window, cx));
-    window.open_dialog(cx, move |dialog, _, _| {
+    window.open_dialog(cx, move |dialog, window, _| {
         let (save, connect) = (form.clone(), form.clone());
         dialog
             .title("Mit Server verbinden")
-            .w(px(CONNECT_W))
+            .w(super::dialog_w(CONNECT_W, window))
             .child(form.clone())
             .footer(
                 h_flex()
@@ -276,7 +286,7 @@ fn open_host_key(
     window: &mut Window,
     cx: &mut App,
 ) {
-    window.open_dialog(cx, move |dialog, _, cx| {
+    window.open_dialog(cx, move |dialog, window, cx| {
         let muted = cx.theme().muted_foreground;
         let mono = cx.theme().mono_font_family.clone();
         let (accept, prompt) = (view.clone(), prompt.clone());
@@ -287,7 +297,7 @@ fn open_host_key(
         };
         dialog
             .title("Serverschlüssel geändert")
-            .w(px(HOST_KEY_W))
+            .w(super::dialog_w(HOST_KEY_W, window))
             .child(
                 v_flex()
                     .gap_3()
@@ -343,11 +353,11 @@ fn open_password(
             .placeholder("Passwort")
     });
     input.update(cx, |s, cx| s.focus(window, cx));
-    window.open_dialog(cx, move |dialog, _, _| {
+    window.open_dialog(cx, move |dialog, window, _| {
         let (join, input_for_join) = (view.clone(), input.clone());
         dialog
             .title(format!("„{name}“ betreten"))
-            .w(px(PROMPT_W))
+            .w(super::dialog_w(PROMPT_W, window))
             .child(Input::new(&input).mask_toggle())
             .footer(
                 h_flex()
