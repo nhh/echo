@@ -133,7 +133,7 @@ pub(super) fn channel_header(
     }
     h_flex()
         .h(px(CHANNEL_HEADER_H))
-        .px_6()
+        .px(super::app_inset(narrow))
         .gap_3()
         .border_b_1()
         .border_color(cx.theme().border)

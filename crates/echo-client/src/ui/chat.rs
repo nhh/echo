@@ -818,7 +818,7 @@ impl ChatPane {
         let mut history = v_flex()
             .id("history")
             .size_full()
-            .px_6()
+            .px(super::app_inset(narrow(window)))
             .py_2()
             .gap_1()
             .overflow_y_scroll()
@@ -1092,15 +1092,16 @@ impl Render for ChatPane {
         let has_text = !self.input.read(cx).value().trim().is_empty();
         let tabs = self.tabs(cx);
         let history = self.history(window, cx);
+        let inset = super::app_inset(narrow(window));
         v_flex()
             .flex_1()
             .min_h_0()
-            .child(div().px_6().child(tabs))
+            .child(div().px(inset).child(tabs))
             .child(history)
             .child(
                 h_flex()
                     .h(px(INPUT_BAR_H))
-                    .px_6()
+                    .px(inset)
                     .gap_2()
                     .border_t_1()
                     .border_color(cx.theme().border)
@@ -1127,6 +1128,11 @@ impl Render for ChatPane {
                     ),
             )
     }
+}
+
+/// Ob das Fenster so schmal ist, dass die Apps den kleinen Rand bekommen.
+fn narrow(window: &Window) -> bool {
+    crate::dock::is_narrow(f32::from(window.viewport_size().width))
 }
 
 #[cfg(test)]

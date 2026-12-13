@@ -29,6 +29,8 @@ use super::ClientView;
 use crate::files::{Direction, TransferState, count, join, uploaded_label};
 
 const ROW_H: f32 = 44.0;
+/// Innenrand einer Zeile, damit die Auswahlflaeche ueber den Text hinausgeht.
+const ROW_PAD: f32 = 8.0;
 const TILE: f32 = 28.0;
 const SIZE_COL: f32 = 88.0;
 const BY_COL: f32 = 140.0;
@@ -87,7 +89,7 @@ pub(super) fn render(view: &ClientView, narrow: bool, cx: &mut Context<ClientVie
             this.client.upload(paths.paths().to_vec());
             this.after_change(window, cx);
         }))
-        .children(breadcrumb(view, cx))
+        .children(breadcrumb(view, narrow, cx))
         .child(div().flex_1().min_h_0().child(body))
         .child(footer(view, narrow, cx))
         .into_any_element()
@@ -141,7 +143,7 @@ fn empty(cx: &mut Context<ClientView>) -> AnyElement {
 
 /// Der Pfad erst im Unterordner: in der Wurzel stuende nur der Kanalname,
 /// den der Kanalkopf schon zeigt (echo-298).
-fn breadcrumb(view: &ClientView, cx: &mut Context<ClientView>) -> Option<AnyElement> {
+fn breadcrumb(view: &ClientView, narrow: bool, cx: &mut Context<ClientView>) -> Option<AnyElement> {
     let files = view.client.files();
     let crumbs = files.breadcrumb();
     if crumbs.len() < 2 {
@@ -185,7 +187,7 @@ fn breadcrumb(view: &ClientView, cx: &mut Context<ClientView>) -> Option<AnyElem
         path = path.child(step);
     }
     h_flex()
-        .px_6()
+        .px(super::app_inset(narrow))
         .py_2()
         .border_b_1()
         .border_color(cx.theme().border)
@@ -259,12 +261,14 @@ fn table(view: &ClientView, narrow: bool, cx: &mut Context<ClientView>) -> AnyEl
         .id("file-list")
         .size_full()
         .overflow_y_scroll()
-        .px_4();
+        // Die Zeilen haben selbst `ROW_PAD` fuer die Auswahlflaeche; der Text
+        // steht so buendig mit Kopfzeile und Fusszeile.
+        .px(super::app_inset(narrow) - px(ROW_PAD));
     if !narrow {
         list = list.child(
             h_flex()
                 .h(px(32.))
-                .px_2()
+                .px(px(ROW_PAD))
                 .gap_3()
                 .text_xs()
                 .text_color(muted)
@@ -332,7 +336,7 @@ fn row(
     let line = h_flex()
         .id(("file", index))
         .h(px(ROW_H))
-        .px_2()
+        .px(px(ROW_PAD))
         .gap_3()
         .rounded_md()
         .when(selected, |s| s.bg(cx.theme().accent))
@@ -573,7 +577,7 @@ fn footer(view: &ClientView, narrow: bool, cx: &mut Context<ClientView>) -> AnyE
     let quota = view.client.files().quota();
     let mut bar = h_flex()
         .h(px(FOOTER_H))
-        .px_6()
+        .px(super::app_inset(narrow))
         .gap_4()
         .border_t_1()
         .border_color(cx.theme().border)
