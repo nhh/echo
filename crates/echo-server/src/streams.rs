@@ -15,6 +15,8 @@ use echo_protocol::{StreamDto, StreamKind};
 use parking_lot::Mutex;
 use tokio_util::sync::CancellationToken;
 
+use crate::rate_limit::PacketLimiter;
+
 /// So lange gilt eine Eintrittskarte, wie bei den Dateien.
 const LIFETIME: Duration = Duration::from_secs(60);
 
@@ -56,6 +58,7 @@ pub(crate) struct MediaStream {
     /// Radio nur an die, die reinhoeren (echo-133).
     viewers: ArcSwap<HashSet<u16>>,
     ended: AtomicBool,
+    sound_limiter: PacketLimiter,
     /// Legt die Medienverbindung auf, sobald der Stream endet; sonst liefe
     /// ein ersetzter Stream unbemerkt weiter.
     closing: CancellationToken,
@@ -71,6 +74,7 @@ impl MediaStream {
             channel: AtomicU64::new(channel),
             viewers: ArcSwap::from_pointee(HashSet::new()),
             ended: AtomicBool::new(false),
+            sound_limiter: PacketLimiter::for_audio(),
             closing: CancellationToken::new(),
         }
     }
@@ -131,6 +135,12 @@ impl MediaStream {
     #[must_use]
     pub(crate) fn is_ended(&self) -> bool {
         self.ended.load(Ordering::Acquire)
+    }
+
+    /// Prueft, ob der Stream gerade ein weiteres Tonpaket weiterreichen darf.
+    #[must_use]
+    pub(crate) fn allow_sound(&self) -> bool {
+        self.sound_limiter.allow()
     }
 
     /// Wird abgebrochen, wenn der Stream endet.

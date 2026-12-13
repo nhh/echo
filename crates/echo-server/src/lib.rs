@@ -15,6 +15,7 @@ mod connection;
 mod files;
 mod media;
 mod paths;
+mod rate_limit;
 mod server;
 mod state;
 mod stores;

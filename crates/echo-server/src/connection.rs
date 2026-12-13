@@ -786,7 +786,7 @@ async fn voice_stream_loop(
 /// Wege, nie als Sprachstream (echo-16, echo-146). `packet` ist schon
 /// gelesen und hoechstens [`MAX_VOICE_PACKET`] gross; `kind` steht darin.
 fn forward_voice(state: &ServerState, client: &Client, kind: FrameKind, packet: Bytes) {
-    if kind != FrameKind::Voice || client.input_muted() {
+    if kind != FrameKind::Voice || client.input_muted() || !client.allow_voice() {
         return;
     }
 
