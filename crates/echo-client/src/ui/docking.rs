@@ -165,6 +165,9 @@ impl ClientView {
                 }
             }
             Main::Normal => {
+                // Vom Panel zurueck: Groesse und Rahmen wechseln im Klick,
+                // GPUI verwirft das WM_SIZE darin; also neu zeichnen.
+                let was_panel = d.panel.is_some();
                 d.maximize_on_show |= restore(main, &mut d.panel);
                 if d.hidden {
                     show(main, true);
@@ -178,6 +181,7 @@ impl ClientView {
                     return true;
                 }
                 d.maximize_on_show = false;
+                return was_panel;
             }
             Main::Hidden => {
                 // Erst verstecken, dann zurueckstellen: sonst steht das
@@ -388,8 +392,8 @@ impl ClientView {
         let (display, edge) = (settings.dock_display.clone(), settings.dock_edge);
         self.client.set_dock(false, display, edge);
         self.docking.state.undock();
-        self.sync_dock(cx);
-        cx.notify();
+        // Der Klick kommt aus dem Panel, dessen Fenster gerade in Arbeit ist.
+        Self::sync_dock_later(cx);
     }
 
     /// Aus dem Dialog: an, aus, anderer Bildschirm, andere Kante. Gilt sofort.
