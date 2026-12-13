@@ -60,6 +60,10 @@ idiomatischem Rust neu gebaut.
   Audiofehler erscheinen in der UI als Toast. Kein `unwrap()`/`expect()`
   ausserhalb von Tests, ausser mit Kommentar, warum es nicht scheitern kann.
   Kein `panic!` im Frame-Loop.
+- **Ladezustaende stehen mindestens `MIN_LOADING` (500 ms, einstellbar)**
+  (echo-290). Der Timer startet mit der Anfrage; kommt die Antwort frueher,
+  wird das Ergebnis erst nach Ablauf gezeigt, damit der Spinner nicht
+  flackert.
 - **Immutable, wo moeglich.** Was die UI liest (Snapshot des Serverbaums,
   Nachrichten), ist ein unveraenderlicher Wert, geteilt ueber `Arc`.
   Veraenderlicher Zustand hat genau einen Eigentuemer.
