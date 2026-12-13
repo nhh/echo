@@ -344,6 +344,65 @@ pub fn emojis() -> Vec<echo_core::CustomEmoji> {
         .collect()
 }
 
+/// So viele Posts mit je so vielen Fotos zeigt `--view timeline-fotos`.
+const PHOTO_POSTS: u32 = 20;
+const PHOTOS_PER_POST: u32 = 3;
+/// Groesse eines Fotos wie aus einer Kamera oder einem Bildschirmfoto.
+const PHOTO_W: u32 = 3000;
+const PHOTO_H: u32 = 2000;
+
+fn photo_id(n: u32) -> String {
+    format!("f0{n:04x}")
+}
+
+/// Posts voller grosser Fotos: misst, was die Timeline an Speicher braucht
+/// (echo-306). Jedes Foto ist ein eigenes, damit nichts geteilt wird.
+#[must_use]
+pub fn photo_posts() -> Vec<echo_core::timeline::Post> {
+    (0..PHOTO_POSTS)
+        .map(|p| echo_core::timeline::Post {
+            id: i64::from(100 + p),
+            time: evening(0, u64::from(p)),
+            author: "Jaina".into(),
+            own: false,
+            text: format!("Fotos vom Abend, Teil {}", p + 1),
+            images: (0..PHOTOS_PER_POST)
+                .map(|i| ChatImage {
+                    id: photo_id(p * PHOTOS_PER_POST + i),
+                    width: PHOTO_W,
+                    height: PHOTO_H,
+                    size: 1,
+                })
+                .collect(),
+            reactions: Vec::new(),
+            comments: Vec::new(),
+            channel: 0,
+            channel_name: String::new(),
+        })
+        .collect()
+}
+
+/// Legt die Fotos von [`photo_posts`] in den Cache der Vorschau, soweit sie
+/// fehlen.
+pub fn write_photos() {
+    let cache = ChatImageCache::new(std::env::temp_dir().join("echo-shot-bilder"));
+    for n in 0..PHOTO_POSTS * PHOTOS_PER_POST {
+        let Ok(path) = cache.path_of(&photo_id(n)) else {
+            continue;
+        };
+        if path.is_file() {
+            continue;
+        }
+        let tint = u8::try_from(n * 4 % 256).unwrap_or(0);
+        let photo = image::RgbImage::from_fn(PHOTO_W, PHOTO_H, |x, y| {
+            let fade = |v: u32, max: u32| u8::try_from(v * 255 / max).unwrap_or(0);
+            image::Rgb([fade(x, PHOTO_W), tint, fade(y, PHOTO_H)])
+        });
+        let _ = std::fs::create_dir_all(path.parent().unwrap_or(&path));
+        let _ = photo.save_with_format(&path, image::ImageFormat::Png);
+    }
+}
+
 /// Ein Lader, der das Bild des Verlaufs schon im Cache hat: ein Verlauf
 /// von Abendrot zu Nacht, ohne Netz.
 #[must_use]

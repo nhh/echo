@@ -95,6 +95,8 @@ pub enum View {
     Timeline,
     /// Ein Post mit allen Kommentaren im Drawer.
     Thread,
+    /// Viele Posts mit grossen Fotos, fuer die Speichermessung (echo-306).
+    PhotoTimeline,
     /// Naxxramas haengt beim Ziehen am Zeiger (echo-297).
     DragChannel,
     /// Eine Datei des Dateibereichs haengt beim Ziehen am Zeiger (echo-297).
@@ -105,7 +107,7 @@ pub enum View {
 const SHOT_LOADING_MS: u64 = 60_000;
 
 impl View {
-    pub const ALL: [View; 21] = [
+    pub const ALL: [View; 22] = [
         View::Chat,
         View::Disconnected,
         View::Connect,
@@ -125,6 +127,7 @@ impl View {
         View::Emojis,
         View::Timeline,
         View::Thread,
+        View::PhotoTimeline,
         View::DragChannel,
         View::DragFiles,
     ];
@@ -151,6 +154,7 @@ impl View {
             View::Emojis => "emojis",
             View::Timeline => "timeline",
             View::Thread => "thread",
+            View::PhotoTimeline => "timeline-fotos",
             View::DragChannel => "ziehen-kanal",
             View::DragFiles => "ziehen-dateien",
         }
@@ -179,6 +183,7 @@ impl View {
                 | View::Emojis
                 | View::Timeline
                 | View::Thread
+                | View::PhotoTimeline
                 | View::DragChannel
                 | View::DragFiles
         )
@@ -201,7 +206,7 @@ impl View {
             View::Viewer => Scene::Viewer,
             View::React => Scene::React,
             View::Emojis => Scene::Emojis,
-            View::Timeline => Scene::Timeline,
+            View::Timeline | View::PhotoTimeline => Scene::Timeline,
             View::Thread => Scene::Thread,
             View::NarrowChat => Scene::NarrowChat,
         }
@@ -224,6 +229,10 @@ impl View {
         let mut client = Client::demo(Box::new(link), voice);
         if let Some(images) = crate::demo::images() {
             client = client.with_images(images);
+        }
+        if self == View::PhotoTimeline {
+            crate::demo::write_photos();
+            client = client.with_posts(crate::demo::photo_posts());
         }
         let mut settings = client.settings().clone();
         settings.appearance = if dark {

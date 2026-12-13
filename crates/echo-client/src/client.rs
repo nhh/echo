@@ -267,6 +267,14 @@ impl Client {
         self
     }
 
+    /// Fuer `--shot`: diese Posts statt der ueblichen Demo-Posts.
+    #[must_use]
+    pub fn with_posts(mut self, posts: Vec<echo_core::timeline::Post>) -> Self {
+        self.timeline.clear();
+        self.timeline.received(0, posts, false);
+        self
+    }
+
     #[must_use]
     pub fn with_images(mut self, images: ChatImageLoader) -> Self {
         self.images = Some(images);
