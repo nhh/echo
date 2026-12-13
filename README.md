@@ -42,6 +42,26 @@ echo ist ein unabhaengiges Projekt ohne Verbindung zu TeamSpeak Systems.
 - **Codecs in Rust:** kein ffmpeg, kein libopus. Opus, AC-3, DTS und bald
   Video sind Rust; Fenster und GPU kommen von GPUI, Ton ueber cpal.
 
+## So sieht es aus
+
+![Sprachkanal mit Chat, Reaktionen und Bildern im dunklen Theme](docs/screenshots/chat-dark.png)
+
+| | |
+|---|---|
+| ![Bildschirmfreigabe über dem Kanal-Chat](docs/screenshots/bildschirm-dark.png) | ![Timeline mit Posts, Bildern und Kommentaren](docs/screenshots/timeline.png) |
+| **Bildschirm teilen:** der Stream steht über dem Chat, wer zusieht, bleibt im Gespräch. | **Timeline:** Posts mit Bildern, Kanal-Tags, Kommentaren und Reaktionen. |
+| ![Emoji-Auswahl mit eigenen Server-Emojis](docs/screenshots/reagieren.png) | ![Dateiablage des Kanals](docs/screenshots/dateien.png) |
+| **Reagieren:** Standard-Emojis und eigene des Servers, mit Suche. | **Dateien:** Ablage je Kanal mit Ordnern, Hochladen und Speicherplatz. |
+| ![Einstellungen für Ton und Darstellung](docs/screenshots/einstellungen-dark.png) | ![Leiste am Bildschirmrand einrichten](docs/screenshots/andocken-dark.png) |
+| **Einstellungen:** Sprachaktivierung oder Push-to-Talk, Pegel, Rauschunterdrückung, hell oder dunkel. | **Andocken:** eine schmale Leiste am Bildschirmrand, immer oben, Klicks gehen durch. |
+
+<img src="docs/screenshots/schmal-dark.png" alt="echo als schmales Fenster" width="240" align="right">
+
+Auch als schmales Fenster neben dem Spiel: ab 400 px Breite rücken Kanäle und
+Chat in Reiter.
+
+<br clear="right">
+
 ## Bauen
 
 Voraussetzung ist Rust; die Version steht in `rust-toolchain.toml` und wird
