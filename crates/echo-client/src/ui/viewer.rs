@@ -18,9 +18,13 @@ use gpui_kit::{
 use super::chat::open_picture;
 use crate::chat_images::backdrop;
 
-/// So viel des Fensters darf das Bild einnehmen.
-const IMAGE_SHARE: f32 = 0.88;
 const BAR_H: f32 = 56.0;
+/// Freiraum um das Bild: seitlich je `IMAGE_PAD`, damit die Blaetterknoepfe
+/// neben dem Bild Platz haben; senkrecht je `IMAGE_PAD / 2` zur Leiste und
+/// zum unteren Rand.
+const IMAGE_PAD: f32 = 72.0;
+/// Halbe Hoehe eines grossen Knopfs, fuer die senkrechte Mitte.
+const NAV_HALF: f32 = 16.0;
 const DIM: f32 = 0.55;
 
 /// Die Ansicht ist zu.
@@ -128,6 +132,17 @@ fn round_button(id: &'static str, icon: IconName, tip: &'static str) -> Button {
         .text_color(white())
 }
 
+/// Absoluter Platz fuer einen Blaetterknopf, senkrecht auf der Bildmitte,
+/// also mittig im Bereich unter der Leiste. Er verdeckt
+/// den Dim-Layer, sonst schliesst derselbe Klick den Betrachter (echo-302).
+fn nav_slot(id: &'static str, height: gpui_kit::Pixels) -> gpui_kit::Stateful<gpui_kit::Div> {
+    div()
+        .id(id)
+        .occlude()
+        .absolute()
+        .top((height + px(BAR_H)) / 2.0 - px(NAV_HALF))
+}
+
 impl Render for ImageViewer {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let size = window.viewport_size();
@@ -165,15 +180,18 @@ impl Render for ImageViewer {
                 v.child(
                     div()
                         .absolute()
-                        .inset_0()
+                        .top(px(BAR_H))
+                        .left_0()
+                        .right_0()
+                        .bottom_0()
                         .flex()
                         .items_center()
                         .justify_center()
                         .child(
                             div()
                                 .id("viewer-image")
-                                .w(size.width * IMAGE_SHARE)
-                                .h(size.height * IMAGE_SHARE - px(BAR_H))
+                                .w((size.width - px(2.0 * IMAGE_PAD)).max(px(0.0)))
+                                .h((size.height - px(BAR_H + IMAGE_PAD)).max(px(0.0)))
                                 // Klicks aufs Bild schliessen nicht.
                                 .on_click(|_, _, cx| cx.stop_propagation())
                                 .child(img(path).size_full().object_fit(ObjectFit::Contain)),
@@ -182,6 +200,8 @@ impl Render for ImageViewer {
             })
             .child(
                 h_flex()
+                    .id("viewer-bar")
+                    .occlude()
                     .absolute()
                     .top_0()
                     .left_0()
@@ -208,14 +228,14 @@ impl Render for ImageViewer {
             )
             .when(many, |v| {
                 v.child(
-                    div().absolute().left_4().top_1_2().child(
+                    nav_slot("viewer-back-slot", size.height).left_4().child(
                         round_button("viewer-back", IconName::ChevronLeft, "Vorheriges (←)")
                             .large()
                             .on_click(cx.listener(|this, _, _, cx| this.go(false, cx))),
                     ),
                 )
                 .child(
-                    div().absolute().right_4().top_1_2().child(
+                    nav_slot("viewer-next-slot", size.height).right_4().child(
                         round_button("viewer-next", IconName::ChevronRight, "Nächstes (→)")
                             .large()
                             .on_click(cx.listener(|this, _, _, cx| this.go(true, cx))),
@@ -235,5 +255,52 @@ mod tests {
         assert_eq!(step(2, 3, true), 0);
         assert_eq!(step(0, 3, false), 2);
         assert_eq!(step(0, 0, true), 0);
+    }
+
+    /// Klickt die Mitte eines Blaetterknopfs; `from_right` misst x vom
+    /// rechten Rand (Einzug 16 px plus halbe Knopfbreite 16 px).
+    fn nav_point(
+        size: gpui_kit::Size<gpui_kit::Pixels>,
+        from_right: bool,
+    ) -> gpui_kit::Point<gpui_kit::Pixels> {
+        let inset = px(16.0 + NAV_HALF);
+        let x = if from_right {
+            size.width - inset
+        } else {
+            inset
+        };
+        gpui_kit::point(x, (size.height + px(BAR_H)) / 2.0)
+    }
+
+    #[gpui_kit::test]
+    fn nav_buttons_page_without_closing(cx: &mut gpui_kit::TestAppContext) {
+        use std::{cell::Cell, rc::Rc};
+
+        use gpui_kit::{Modifiers, point};
+
+        cx.update(gpui_kit::component::init);
+        let paths = ["a.png", "b.png", "c.png"].map(PathBuf::from).to_vec();
+        let (viewer, cx) = cx.add_window_view(|window, cx| ImageViewer::new(paths, 0, window, cx));
+        let closed = Rc::new(Cell::new(false));
+        let flag = closed.clone();
+        cx.update(|_, app| {
+            app.subscribe(&viewer, move |_, _: &Closed, _| flag.set(true))
+                .detach();
+        });
+        cx.update(|window, app| window.draw(app).clear(app));
+        let size = cx.update(|window, _| window.viewport_size());
+        let index = |cx: &mut gpui_kit::VisualTestContext| viewer.read_with(cx, |v, _| v.index);
+
+        cx.simulate_click(nav_point(size, true), Modifiers::default());
+        assert_eq!(index(cx), 1);
+        cx.simulate_click(nav_point(size, true), Modifiers::default());
+        assert_eq!(index(cx), 2);
+        cx.simulate_click(nav_point(size, false), Modifiers::default());
+        assert_eq!(index(cx), 1);
+        assert!(!closed.get(), "Blaettern darf nicht schliessen");
+
+        // Gegenprobe: der abgedunkelte Rand unten links schliesst.
+        cx.simulate_click(point(px(8.0), size.height - px(8.0)), Modifiers::default());
+        assert!(closed.get());
     }
 }

@@ -452,6 +452,18 @@ async fn chat_images_arrive_as_messages_and_download_from_the_archive() {
             .await,
         Err("Der Empfänger ist nicht mehr online.".into())
     );
+    assert_eq!(
+        alice
+            .ask(Message::RequestChatImage {
+                scope: ChatScope::Server,
+                target: 0,
+                size: 5,
+                width: 1,
+                height: 1
+            })
+            .await,
+        Err("Den Serverchat gibt es nicht mehr, nutze die Timeline.".into())
+    );
 
     let fake = alice.request(image(4)).await;
     assert!(

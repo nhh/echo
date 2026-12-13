@@ -39,6 +39,9 @@ pub(crate) struct ImageRequest {
 }
 
 impl ServerState {
+    /// Den Serverchat ersetzt die Timeline (echo-287).
+    const NO_SERVER_CHAT: &str = "Den Serverchat gibt es nicht mehr, nutze die Timeline.";
+
     // --- Dateibereich ---------------------------------------------------------
 
     /// Den Inhalt eines Ordners; die Zahlen sind die serverweiten.
@@ -507,6 +510,9 @@ impl ServerState {
         let mut inner = self.inner.lock();
         if !Rights::may_send_images(by.role()) {
             return Err("Keine Berechtigung.".into());
+        }
+        if request.scope == ChatScope::Server {
+            return Err(Self::NO_SERVER_CHAT.into());
         }
         if request.size == 0 || request.size > Wire::MAX_CHAT_IMAGE_BYTES {
             return Err(format!(

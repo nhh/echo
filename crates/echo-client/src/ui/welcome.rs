@@ -10,7 +10,8 @@ use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _};
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::{
     AnyElement, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
-    SharedString, StatefulInteractiveElement as _, Styled as _, div, px,
+    SharedString, StatefulInteractiveElement as _, Styled as _, div, prelude::FluentBuilder as _,
+    px,
 };
 
 use super::ClientView;
@@ -104,6 +105,8 @@ pub(super) fn render(favorites: &[Favorite], cx: &mut Context<ClientView>) -> im
 pub(super) fn channel_header(
     snapshot: &ServerSnapshot,
     streams: AnyElement,
+    actions: Option<AnyElement>,
+    narrow: bool,
     cx: &mut Context<ClientView>,
 ) -> impl IntoElement {
     let channel = snapshot.own_channel();
@@ -130,7 +133,7 @@ pub(super) fn channel_header(
     }
     h_flex()
         .h(px(CHANNEL_HEADER_H))
-        .px_6()
+        .px(super::app_inset(narrow))
         .gap_3()
         .border_b_1()
         .border_color(cx.theme().border)
@@ -149,5 +152,7 @@ pub(super) fn channel_header(
                 ),
         )
         .child(streams)
-        .child(stack)
+        // Schmal verdraengen Aktionen den Stapel, damit der Kanalname lesbar bleibt.
+        .when(!(narrow && actions.is_some()), |row| row.child(stack))
+        .children(actions)
 }

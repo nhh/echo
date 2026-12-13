@@ -190,9 +190,17 @@ async fn channel_chat_gets_numbers_and_is_synced_later() {
             text: "an alle".into(),
         })
         .await;
+    alice
+        .tell(Message::SendChat {
+            scope: ChatScope::Channel,
+            target: 0,
+            text: "danach".into(),
+        })
+        .await;
+    // Den Serverchat gibt es nicht mehr (echo-287): Bob hoert nur "danach".
     assert_eq!(
-        chat_text(&bob.event(|m| chat_text(m) == Some("an alle")).await),
-        Some("an alle")
+        chat_text(&bob.event(|m| chat_text(m).is_some()).await),
+        Some("danach")
     );
 
     let room = ArchiveRef {
@@ -209,7 +217,7 @@ async fn channel_chat_gets_numbers_and_is_synced_later() {
     else {
         panic!("Verlauf erwartet")
     };
-    assert_eq!(messages.len(), 1);
+    assert_eq!(messages.len(), 2);
     assert!(!more);
     let Message::ChatHistory { messages, .. } = bob
         .request(Message::LoadHistory {
@@ -221,6 +229,22 @@ async fn channel_chat_gets_numbers_and_is_synced_later() {
         panic!("Verlauf erwartet")
     };
     assert_eq!(messages[0].text, "hallo");
+
+    // Das Server-Archiv bekommt keine Chatzeilen mehr (echo-287).
+    let Message::ChatHistory { messages, .. } = bob
+        .request(Message::LoadHistory {
+            archive: ArchiveRef {
+                scope: ChatScope::Server,
+                channel: 0,
+                peer: String::new(),
+            },
+            before_seq: i64::MAX,
+        })
+        .await
+    else {
+        panic!("Verlauf erwartet")
+    };
+    assert!(messages.is_empty());
 
     let elsewhere = ArchiveRef {
         scope: ChatScope::Channel,

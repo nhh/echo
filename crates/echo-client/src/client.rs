@@ -7,7 +7,7 @@
 
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use echo_core::{
     ChannelDraft, ChatArchive, ChatImage, ChatImageLoader, ChatImageState, ChatLine, ChatScope,
@@ -309,6 +309,9 @@ impl Client {
         client.emojis = crate::demo::emojis();
         client.timeline.received(0, crate::demo::posts(), false);
         client.settings.nickname = "Thrall".into();
+        // Eine Aufnahme ist ein einzelnes Bild: sie zeigt den fertigen
+        // Zustand, nicht den Spinner der Mindestladezeit.
+        client.settings.min_loading_ms = 0;
         client
     }
 
@@ -535,6 +538,9 @@ impl Client {
         while let Some(event) = self.link.next_event() {
             self.handle(event);
         }
+        // Eine geparkte Dateiliste wird frei, sobald ihre Mindestzeit um
+        // ist; `transferring` haelt den Takt der UI so lange am Laufen.
+        self.files.release(Instant::now());
         let connected = self.connected();
         if connected && !self.was_connected {
             // Stumm aus den Einstellungen dem Server melden.
@@ -563,7 +569,7 @@ impl Client {
     /// Reaktionen, Emojis und der Dateibereich.
     fn content_changed(&mut self, event: EventKind) {
         match event {
-            EventKind::Files(listing) => self.files.received(listing),
+            EventKind::Files(listing) => self.files.received(listing, Instant::now()),
             EventKind::FilesChanged { channel } => self.files_changed(channel),
             EventKind::Posts {
                 before,
@@ -724,7 +730,7 @@ impl Client {
     /// Dateibereich, steht der Grund auch dort.
     fn server_error(&mut self, message: &str) {
         if let Some(reason) = message.strip_prefix(FILES_ERROR) {
-            self.files.failed(reason);
+            self.files.failed(reason, Instant::now());
         }
         self.chat.system(SystemKind::Error, message);
         self.error("Fehler", message);
@@ -1201,7 +1207,6 @@ impl Client {
     fn chat_target(&mut self) -> Option<ChatTarget> {
         match self.chat.active_kind() {
             ConversationKind::Channel => Some(ChatTarget::Channel),
-            ConversationKind::Server => Some(ChatTarget::Server),
             ConversationKind::Private(peer) => {
                 let snapshot = self.link.snapshot();
                 let found = snapshot.clients.iter().find(|c| &c.fingerprint == peer);

@@ -123,6 +123,16 @@ const APP_BAR_W: f32 = 60.0;
 /// Kantenlaenge eines App-Knopfs und seines Icons.
 const APP_BUTTON: f32 = 44.0;
 const APP_ICON: f32 = 24.0;
+/// Seitlicher Rand des Inhalts aller Apps (Timeline, Chat, Dateien), damit
+/// nichts am Fensterrand klebt (echo-300).
+const APP_INSET: f32 = 24.0;
+/// Schmaler Rand bei schmalen Fenstern, wo jeder Pixel Breite zaehlt.
+const APP_INSET_NARROW: f32 = 12.0;
+
+/// Der seitliche Rand fuer den Inhalt einer App.
+fn app_inset(narrow: bool) -> gpui_kit::Pixels {
+    px(if narrow { APP_INSET_NARROW } else { APP_INSET })
+}
 
 /// Das Fenster des Clients.
 pub struct ClientView {
@@ -509,11 +519,14 @@ impl ClientView {
                 cx.open_with_system(&path);
             }
             let apps = self.app_bar(narrow, cx);
+            let actions =
+                (self.feature == Feature::Files).then(|| files::header_actions(self, narrow, cx));
+            let header = welcome::channel_header(&snapshot, buttons, actions, narrow, cx);
             let content = v_flex()
                 .flex_1()
                 .min_w_0()
                 .min_h_0()
-                .child(welcome::channel_header(&snapshot, buttons, cx))
+                .child(header)
                 .when_some(stage, |col, stage| {
                     col.child(
                         div()

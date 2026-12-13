@@ -22,7 +22,6 @@ use crate::files::{Transfer, TransferState};
 /// Wohin eine Chatnachricht geht.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ChatTarget {
-    Server,
     Channel,
     /// Ein Nutzer, solange er online ist.
     Client(u16),
@@ -406,7 +405,6 @@ impl LiveLink {
                 }
             };
             let (scope, to) = match target {
-                ChatTarget::Server => (ChatScope::Server, 0),
                 ChatTarget::Channel => (ChatScope::Channel, 0),
                 ChatTarget::Client(id) => (ChatScope::Private, id),
             };
@@ -567,7 +565,6 @@ impl Link for LiveLink {
             }
             Action::SendChat { target, text } => self.spawn(|s| async move {
                 match target {
-                    ChatTarget::Server => s.send_server_message(&text).await,
                     ChatTarget::Channel => s.send_channel_message(&text).await,
                     ChatTarget::Client(id) => s.send_private_message(id, &text).await,
                 }

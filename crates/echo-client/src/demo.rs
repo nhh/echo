@@ -198,12 +198,18 @@ pub fn history() -> Vec<ChatLine> {
             2,
             evening(0, 1),
         ),
-        line(raid, "Thrall", "Bereit. Buffs sind oben.", 3, evening(0, 2)),
         line(
-            ChatArchive::server(),
+            raid.clone(),
+            "Thrall",
+            "Bereit. Buffs sind oben.",
+            3,
+            evening(0, 2),
+        ),
+        line(
+            raid,
             "Anduin",
             "Ist noch ein Platz frei für Naxx?",
-            1,
+            4,
             evening(0, 3),
         ),
         whisper,
@@ -413,6 +419,13 @@ pub fn unread() -> Vec<ChatLine> {
             "Uther ist jetzt abwesend (Essen).",
             evening(0, 7),
         ),
+        line(
+            ChatArchive::channel(5),
+            "Thrall",
+            "Danke für die Bilder! Wir pullen gleich, alle bitte in den Raid-Kanal kommen und die Flasks nicht vergessen.",
+            9,
+            evening(0, 9),
+        ),
     ]
 }
 
@@ -445,6 +458,7 @@ pub struct DemoLink {
     connected: bool,
     snapshot: Arc<ServerSnapshot>,
     events: Vec<EventKind>,
+    empty_folders: bool,
 }
 
 impl DemoLink {
@@ -457,7 +471,15 @@ impl DemoLink {
             connected: true,
             snapshot: Arc::new(snapshot()),
             events,
+            empty_folders: false,
         }
+    }
+
+    /// Jeder Ordner antwortet leer, damit `--shot` den leeren Ordner zeigt.
+    #[must_use]
+    pub fn with_empty_folders(mut self) -> Self {
+        self.empty_folders = true;
+        self
     }
 
     /// Ohne Verbindung: die Begruessung mit den Favoriten.
@@ -467,6 +489,7 @@ impl DemoLink {
             connected: false,
             snapshot: Arc::new(ServerSnapshot::default()),
             events: Vec::new(),
+            empty_folders: false,
         }
     }
 }
@@ -505,7 +528,11 @@ impl Link for DemoLink {
         match action {
             Action::LoadApprovals => self.events.push(EventKind::Approvals(approvals())),
             Action::LoadFiles { channel, folder } => {
-                self.events.push(EventKind::Files(files(channel, &folder)));
+                let mut listing = files(channel, &folder);
+                if self.empty_folders {
+                    listing.entries.clear();
+                }
+                self.events.push(EventKind::Files(listing));
             }
             _ => {}
         }

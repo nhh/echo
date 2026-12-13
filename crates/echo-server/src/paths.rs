@@ -30,7 +30,8 @@ impl ServerPaths {
     }
 
     /// Die Archive (echo-182): eine SQLite-Datei je Kanal und je privatem
-    /// Gespraech, dazu eine fuer den Serverchat und die Konfiguration.
+    /// Gespraech, dazu das Server-Archiv (eigene Emojis, Bilder der Timeline, alte
+    /// Serverchat-Nachrichten, nur lesbar, echo-287) mit der Konfiguration.
     #[must_use]
     pub fn archives(&self) -> PathBuf {
         self.root.join("archives")

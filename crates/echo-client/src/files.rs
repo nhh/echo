@@ -8,9 +8,14 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
 
+use crate::min_delay::{MinDelay, Start};
+
 use echo_core::{FileListing, TransferProgress};
 use echo_protocol::FileEntryDto;
 use parking_lot::Mutex;
+
+/// Beschriftung der Wurzelstufe im Pfad.
+const ROOT_LABEL: &str = "Dateien";
 
 /// Eine Stufe im Pfad ueber der Liste.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -26,7 +31,9 @@ pub struct FilesModel {
     channel: u64,
     folder: String,
     listing: Option<FileListing>,
-    loading: bool,
+    /// Die laufende Anfrage; ihr Ergebnis steht erst nach der Mindestzeit
+    /// (echo-290).
+    pending: MinDelay<Result<FileListing, String>>,
     error: Option<String>,
     selected: BTreeSet<String>,
     /// Wo Umschalt+Klick die Spanne beginnt.
@@ -57,7 +64,14 @@ impl FilesModel {
 
     #[must_use]
     pub fn is_loading(&self) -> bool {
-        self.loading
+        self.pending.is_loading()
+    }
+
+    /// Wartet eine Antwort auf das Ende der Mindestzeit? Dann fragt die UI
+    /// im Takt mit [`FilesModel::release`] nach.
+    #[must_use]
+    pub fn is_holding(&self) -> bool {
+        self.pending.is_parked()
     }
 
     #[must_use]
@@ -67,7 +81,7 @@ impl FilesModel {
 
     /// Der eigene Kanal; ein anderer als bisher beginnt an der Wurzel.
     /// Liefert die Anfrage, wenn neu geladen werden muss.
-    pub fn open(&mut self, channel: u64) -> Option<(u64, String)> {
+    pub fn open(&mut self, channel: u64, start: Start) -> Option<(u64, String)> {
         if channel == self.channel && self.listing.is_some() {
             return None;
         }
@@ -76,41 +90,64 @@ impl FilesModel {
             self.folder.clear();
             self.listing = None;
         }
-        self.reload()
+        self.reload(start)
     }
 
     /// Steigt in `folder` ("" ist die Wurzel).
-    pub fn enter(&mut self, folder: &str) -> Option<(u64, String)> {
+    pub fn enter(&mut self, folder: &str, start: Start) -> Option<(u64, String)> {
         folder.clone_into(&mut self.folder);
         self.listing = None;
-        self.reload()
+        self.reload(start)
     }
 
     /// Fragt den offenen Ordner neu an.
-    pub fn reload(&mut self) -> Option<(u64, String)> {
+    pub fn reload(&mut self, start: Start) -> Option<(u64, String)> {
         if self.channel == 0 {
             return None;
         }
-        self.loading = true;
+        self.pending.start(start);
         Some((self.channel, self.folder.clone()))
     }
 
     /// Die Antwort; eine fuer einen anderen Ordner kam zu spaet und zaehlt
     /// nicht.
-    pub fn received(&mut self, listing: FileListing) {
+    pub fn received(&mut self, listing: FileListing, now: Instant) {
         if listing.channel != self.channel || listing.folder != self.folder {
             return;
         }
-        let ids: BTreeSet<_> = listing.entries.iter().map(|e| e.id.clone()).collect();
-        self.selected.retain(|id| ids.contains(id));
-        self.loading = false;
-        self.error = None;
-        self.listing = Some(listing);
+        if let Some(outcome) = self.pending.finish(Ok(listing), now) {
+            self.apply(outcome);
+        }
     }
 
-    pub fn failed(&mut self, error: &str) {
-        self.loading = false;
-        self.error = Some(error.to_owned());
+    pub fn failed(&mut self, error: &str, now: Instant) {
+        if let Some(outcome) = self.pending.finish(Err(error.to_owned()), now) {
+            self.apply(outcome);
+        }
+    }
+
+    /// Zeigt eine geparkte Antwort, sobald die Mindestzeit um ist; `true`,
+    /// wenn sich damit etwas geaendert hat.
+    pub fn release(&mut self, now: Instant) -> bool {
+        let Some(outcome) = self.pending.poll(now) else {
+            return false;
+        };
+        self.apply(outcome);
+        true
+    }
+
+    fn apply(&mut self, outcome: Result<FileListing, String>) {
+        match outcome {
+            Ok(listing) => self.show(listing),
+            Err(error) => self.error = Some(error),
+        }
+    }
+
+    fn show(&mut self, listing: FileListing) {
+        let ids: BTreeSet<_> = listing.entries.iter().map(|e| e.id.clone()).collect();
+        self.selected.retain(|id| ids.contains(id));
+        self.error = None;
+        self.listing = Some(listing);
     }
 
     /// Vergisst alles, etwa beim Trennen.
@@ -169,11 +206,12 @@ impl FilesModel {
             .collect()
     }
 
-    /// Der Pfad ueber der Liste; die Wurzel traegt den Namen des Kanals.
+    /// Der Pfad ueber der Liste; die Wurzel heisst neutral "Dateien", weil
+    /// der Kanalname schon im Kanalkopf steht (echo-298).
     #[must_use]
-    pub fn breadcrumb(&self, channel_name: &str) -> Vec<Crumb> {
+    pub fn breadcrumb(&self) -> Vec<Crumb> {
         let mut crumbs = vec![Crumb {
-            label: channel_name.to_owned(),
+            label: ROOT_LABEL.to_owned(),
             path: String::new(),
         }];
         let mut path = String::new();
@@ -445,6 +483,15 @@ impl Transfers {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::Duration;
+
+    /// Ohne Mindestzeit, damit Antworten sofort zaehlen.
+    fn at_once() -> Start {
+        Start {
+            now: Instant::now(),
+            min: Duration::ZERO,
+        }
+    }
 
     fn entry(id: &str, folder: bool) -> FileEntryDto {
         FileEntryDto {
@@ -470,24 +517,24 @@ mod tests {
     #[test]
     fn a_new_channel_starts_at_the_root_and_late_answers_drop() {
         let mut files = FilesModel::default();
-        assert_eq!(files.open(0), None, "ohne Kanal nichts");
-        assert_eq!(files.open(5), Some((5, String::new())));
-        assert_eq!(files.enter("Bilder"), Some((5, "Bilder".into())));
-        files.received(listing(5, "", &["alt"]));
+        assert_eq!(files.open(0, at_once()), None, "ohne Kanal nichts");
+        assert_eq!(files.open(5, at_once()), Some((5, String::new())));
+        assert_eq!(files.enter("Bilder", at_once()), Some((5, "Bilder".into())));
+        files.received(listing(5, "", &["alt"]), Instant::now());
         assert!(files.entries().is_empty(), "zu spaet");
-        files.received(listing(5, "Bilder", &["a", "b"]));
+        files.received(listing(5, "Bilder", &["a", "b"]), Instant::now());
         assert_eq!(files.entries().len(), 2);
         assert_eq!(files.quota(), Some((5, 100)));
-        assert_eq!(files.open(5), None, "schon da");
-        assert_eq!(files.open(6), Some((6, String::new())));
+        assert_eq!(files.open(5, at_once()), None, "schon da");
+        assert_eq!(files.open(6, at_once()), Some((6, String::new())));
         assert_eq!(files.folder(), "");
     }
 
     #[test]
     fn clicks_select_one_toggle_and_span() {
         let mut files = FilesModel::default();
-        files.open(1);
-        files.received(listing(1, "", &["a", "b", "c", "d"]));
+        files.open(1, at_once());
+        files.received(listing(1, "", &["a", "b", "c", "d"]), Instant::now());
         files.click(1, false, false);
         files.click(3, false, true);
         let ids = |f: &FilesModel| f.selection().into_iter().map(|e| e.id).collect::<Vec<_>>();
@@ -501,23 +548,43 @@ mod tests {
         files.select_for_menu(3);
         assert_eq!(ids(&files), ["d"]);
         // Was nach dem Neuladen fehlt, ist nicht mehr ausgewaehlt.
-        files.reload();
-        files.received(listing(1, "", &["a"]));
+        files.reload(at_once());
+        files.received(listing(1, "", &["a"]), Instant::now());
         assert!(ids(&files).is_empty());
-        files.failed("weg");
+        files.failed("weg", Instant::now());
         assert_eq!(files.error(), Some("weg"));
         assert!(!files.is_loading());
     }
 
     #[test]
+    fn a_quick_listing_waits_for_the_minimum_loading_time() {
+        let now = Instant::now();
+        let min = Duration::from_millis(500);
+        let mut files = FilesModel::default();
+        files.open(1, Start { now, min });
+        files.received(listing(1, "", &["a"]), now + Duration::from_millis(20));
+        assert!(files.is_loading() && files.is_holding());
+        assert!(files.entries().is_empty(), "noch nicht");
+        assert!(!files.release(now + Duration::from_millis(100)));
+        assert!(files.release(now + min));
+        assert_eq!(files.entries().len(), 1);
+        assert!(!files.is_loading());
+        files.reload(Start { now, min });
+        files.failed("weg", now);
+        assert_eq!(files.error(), None, "auch Fehler warten");
+        assert!(files.release(now + min));
+        assert_eq!(files.error(), Some("weg"));
+    }
+
+    #[test]
     fn the_breadcrumb_walks_the_folder() {
         let mut files = FilesModel::default();
-        files.open(1);
-        files.enter("Raid/Logs");
-        let crumbs = files.breadcrumb("Eiskrone");
+        files.open(1, at_once());
+        files.enter("Raid/Logs", at_once());
+        let crumbs = files.breadcrumb();
         let paths: Vec<_> = crumbs.iter().map(|c| c.path.as_str()).collect();
         assert_eq!(paths, ["", "Raid", "Raid/Logs"]);
-        assert_eq!(crumbs[0].label, "Eiskrone");
+        assert_eq!(crumbs[0].label, ROOT_LABEL);
         assert_eq!(join("", "a"), "a");
     }
 

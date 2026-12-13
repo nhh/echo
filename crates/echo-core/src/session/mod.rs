@@ -499,7 +499,6 @@ impl Session {
 
         let session = self.clone();
         tokio::spawn(async move {
-            session.sync(crate::chat::ChatArchive::server()).await;
             if let Some(own) = session.snapshot().own_channel() {
                 session
                     .sync(crate::chat::ChatArchive::channel(own.id))

@@ -1,5 +1,5 @@
-//! Der Dateibereich des eigenen Kanals (wie `FilesPane.cs`): oben der Pfad
-//! mit "Neuer Ordner" und "Hochladen …", darunter die Liste, unten die
+//! Der Dateibereich des eigenen Kanals (wie `FilesPane.cs`): oben der Pfad,
+//! darunter die Liste, unten die
 //! laufende Uebertragung und der belegte Platz. Dateien aus dem System
 //! werden durch Ablegen hochgeladen, Eintraege durch Ziehen auf einen
 //! Ordner oder eine Stufe des Pfads verschoben.
@@ -12,6 +12,7 @@ use gpui_kit::component::form::{Field, Form};
 use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenu, PopupMenuItem};
 use gpui_kit::component::progress::Progress;
+use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt, WindowExt as _,
 };
@@ -28,6 +29,8 @@ use super::ClientView;
 use crate::files::{Direction, TransferState, count, join, uploaded_label};
 
 const ROW_H: f32 = 44.0;
+/// Innenrand einer Zeile, damit die Auswahlflaeche ueber den Text hinausgeht.
+const ROW_PAD: f32 = 8.0;
 const TILE: f32 = 28.0;
 const SIZE_COL: f32 = 88.0;
 const BY_COL: f32 = 140.0;
@@ -62,10 +65,6 @@ impl Render for DraggedFiles {
 /// Der ganze Bereich.
 pub(super) fn render(view: &ClientView, narrow: bool, cx: &mut Context<ClientView>) -> AnyElement {
     let files = view.client.files();
-    let snapshot = view.client.snapshot();
-    let channel_name = snapshot
-        .own_channel()
-        .map_or_else(|| "Kanal".to_owned(), |c| c.name.clone());
     let body = if files.channel() == 0 {
         note("Kein Kanal.", cx)
     } else if let Some(error) = files.error() {
@@ -75,7 +74,7 @@ pub(super) fn render(view: &ClientView, narrow: bool, cx: &mut Context<ClientVie
             .child(error.to_owned())
             .into_any_element()
     } else if files.entries().is_empty() && files.is_loading() {
-        note("Lade …", cx)
+        loading()
     } else if files.entries().is_empty() {
         empty(cx)
     } else {
@@ -90,25 +89,41 @@ pub(super) fn render(view: &ClientView, narrow: bool, cx: &mut Context<ClientVie
             this.client.upload(paths.paths().to_vec());
             this.after_change(window, cx);
         }))
-        .child(toolbar(view, &channel_name, cx))
+        .children(breadcrumb(view, narrow, cx))
         .child(div().flex_1().min_h_0().child(body))
         .child(footer(view, narrow, cx))
         .into_any_element()
 }
 
 fn note(text: &str, cx: &Context<ClientView>) -> AnyElement {
-    div()
+    v_flex()
+        .size_full()
         .p_6()
+        .items_center()
+        .justify_center()
         .text_color(cx.theme().muted_foreground)
         .child(text.to_owned())
         .into_any_element()
 }
 
+/// Der Spinner, zentriert wie der leere Zustand.
+fn loading() -> AnyElement {
+    v_flex()
+        .size_full()
+        .p_6()
+        .items_center()
+        .justify_center()
+        .child(Spinner::new())
+        .into_any_element()
+}
+
 fn empty(cx: &mut Context<ClientView>) -> AnyElement {
     v_flex()
+        .size_full()
         .p_6()
         .gap_1()
         .items_center()
+        .justify_center()
         .text_color(cx.theme().muted_foreground)
         .child(div().font_semibold().child("Dieser Ordner ist leer."))
         .child(
@@ -126,10 +141,14 @@ fn empty(cx: &mut Context<ClientView>) -> AnyElement {
         .into_any_element()
 }
 
-/// Pfad, "Neuer Ordner", "Hochladen …".
-fn toolbar(view: &ClientView, channel_name: &str, cx: &mut Context<ClientView>) -> AnyElement {
+/// Der Pfad erst im Unterordner: in der Wurzel stuende nur der Kanalname,
+/// den der Kanalkopf schon zeigt (echo-298).
+fn breadcrumb(view: &ClientView, narrow: bool, cx: &mut Context<ClientView>) -> Option<AnyElement> {
     let files = view.client.files();
-    let crumbs = files.breadcrumb(channel_name);
+    let crumbs = files.breadcrumb();
+    if crumbs.len() < 2 {
+        return None;
+    }
     let last = crumbs.len() - 1;
     let mut path = h_flex().flex_1().min_w_0().gap_1().overflow_hidden();
     for (i, crumb) in crumbs.into_iter().enumerate() {
@@ -167,14 +186,38 @@ fn toolbar(view: &ClientView, channel_name: &str, cx: &mut Context<ClientView>) 
             .child(crumb.label);
         path = path.child(step);
     }
-    let online = view.client.connected();
     h_flex()
-        .px_6()
+        .px(super::app_inset(narrow))
         .py_2()
-        .gap_2()
         .border_b_1()
         .border_color(cx.theme().border)
+        .text_sm()
         .child(path)
+        .into_any_element()
+        .into()
+}
+
+/// "Neuer Ordner" und "Hochladen …" fuer die Aktionsleiste im Kanalkopf;
+/// schmal nur als Symbole.
+pub(super) fn header_actions(
+    view: &ClientView,
+    narrow: bool,
+    cx: &mut Context<ClientView>,
+) -> AnyElement {
+    let online = view.client.connected();
+    let upload = Button::new("files-upload")
+        .primary()
+        .small()
+        .icon(IconName::Upload)
+        .disabled(!online)
+        .on_click(cx.listener(|_, _, _, cx| pick_uploads(cx)));
+    let upload = if narrow {
+        upload.tooltip("Hochladen …")
+    } else {
+        upload.label("Hochladen …")
+    };
+    h_flex()
+        .gap_1()
         .child(
             Button::new("files-folder")
                 .ghost()
@@ -187,15 +230,7 @@ fn toolbar(view: &ClientView, channel_name: &str, cx: &mut Context<ClientView>) 
                     ask_name(view, NameAsk::NewFolder, window, cx);
                 })),
         )
-        .child(
-            Button::new("files-upload")
-                .primary()
-                .small()
-                .icon(IconName::Upload)
-                .label("Hochladen …")
-                .disabled(!online)
-                .on_click(cx.listener(|_, _, _, cx| pick_uploads(cx))),
-        )
+        .child(upload)
         .into_any_element()
 }
 
@@ -226,12 +261,14 @@ fn table(view: &ClientView, narrow: bool, cx: &mut Context<ClientView>) -> AnyEl
         .id("file-list")
         .size_full()
         .overflow_y_scroll()
-        .px_4();
+        // Die Zeilen haben selbst `ROW_PAD` fuer die Auswahlflaeche; der Text
+        // steht so buendig mit Kopfzeile und Fusszeile.
+        .px(super::app_inset(narrow) - px(ROW_PAD));
     if !narrow {
         list = list.child(
             h_flex()
                 .h(px(32.))
-                .px_2()
+                .px(px(ROW_PAD))
                 .gap_3()
                 .text_xs()
                 .text_color(muted)
@@ -299,7 +336,7 @@ fn row(
     let line = h_flex()
         .id(("file", index))
         .h(px(ROW_H))
-        .px_2()
+        .px(px(ROW_PAD))
         .gap_3()
         .rounded_md()
         .when(selected, |s| s.bg(cx.theme().accent))
@@ -540,7 +577,7 @@ fn footer(view: &ClientView, narrow: bool, cx: &mut Context<ClientView>) -> AnyE
     let quota = view.client.files().quota();
     let mut bar = h_flex()
         .h(px(FOOTER_H))
-        .px_6()
+        .px(super::app_inset(narrow))
         .gap_4()
         .border_t_1()
         .border_color(cx.theme().border)

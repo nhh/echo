@@ -1,4 +1,4 @@
-//! Der Chat rechts: oben die Gespraeche (Kanal, Server, private) mit
+//! Der Chat rechts: oben die Gespraeche (Kanal und private) mit
 //! ungelesenen Nachrichten, darunter der Verlauf mit Tagen, der Linie
 //! "Neu", gruppierten Nachrichten, Links und Bildern, unten die Eingabe mit
 //! dem Knopf fuer Bilder. Die Eintraege entstehen ohne Zeichnen
@@ -55,6 +55,13 @@ const TILE_H: f32 = 136.0;
 const TILE_GAP: f32 = 4.0;
 /// So nah am Ende gilt der Verlauf noch als "unten".
 const STICK_SLACK: f32 = 4.0;
+/// Innenabstand einer Sprechblase, waagerecht und senkrecht.
+const BUBBLE_PAD_X: f32 = 10.0;
+const BUBBLE_PAD_Y: f32 = 6.0;
+/// Abstand zwischen zwei Blasen derselben Gruppe.
+const BUBBLE_GAP: f32 = 2.0;
+/// Deckkraft der Primaerfarbe hinter eigenen Nachrichten.
+const OWN_BUBBLE_TINT: f32 = 0.18;
 
 /// Was der Nutzer im Chat will.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -571,7 +578,7 @@ impl ChatPane {
             Entry::Message { line, head, image } => {
                 let body = match image {
                     Some(state) => picture(line, state, cx),
-                    None => message_text(index, &line.text, cx),
+                    None => bubble(line.own, message_text(index, &line.text, cx), cx),
                 };
                 let text = with_copy_menu(
                     div()
@@ -579,9 +586,8 @@ impl ChatPane {
                         .relative()
                         .group(LINE_GROUP)
                         .pl(px(AVATAR_W + AVATAR_GAP))
-                        .child(body)
-                        .children(self.reactions(line, cx))
-                        .child(self.react_on_hover(line, cx)),
+                        .child(self.with_react_on_hover(body, line, cx))
+                        .children(self.reactions(line, cx)),
                     line.text.clone(),
                 );
                 self.with_head(line, *head, text, cx)
@@ -594,9 +600,11 @@ impl ChatPane {
                     .relative()
                     .group(LINE_GROUP)
                     .pl(px(AVATAR_W + AVATAR_GAP))
-                    .child(gallery(index, items, cx))
+                    .child(match first {
+                        Some(l) => self.with_react_on_hover(gallery(index, items, cx), l, cx),
+                        None => gallery(index, items, cx),
+                    })
                     .children(first.and_then(|l| self.reactions(l, cx)))
-                    .children(first.map(|l| self.react_on_hover(l, cx)))
                     .into_any_element();
                 match items.first() {
                     Some((first, _)) => self.with_head(first, *head, body, cx),
@@ -671,23 +679,33 @@ impl ChatPane {
         )
     }
 
-    /// Der Knopf zum Reagieren, oben rechts an der Nachricht, solange die
-    /// Maus darueber ist (oder der Picker dafuer offen).
-    fn react_on_hover(&self, line: &ChatLine, cx: &Context<Self>) -> AnyElement {
+    /// Haengt den Knopf zum Reagieren direkt rechts neben die Blase (echo-304),
+    /// sichtbar solange die Maus ueber der Nachricht ist (oder der Picker
+    /// dafuer offen). Absolut an der Zeile sass er am Rand der Ansicht.
+    fn with_react_on_hover(
+        &self,
+        body: AnyElement,
+        line: &ChatLine,
+        cx: &Context<Self>,
+    ) -> AnyElement {
         // Mit Reaktionen sitzt der Knopf schon in deren Zeile.
         if line.seq <= 0 || !line.reactions.is_empty() {
-            return div().into_any_element();
+            return body;
         }
         let open = self.is_picking(line);
-        div()
-            .absolute()
-            .top_0()
-            .right_0()
+        let button = div()
+            .flex_none()
+            .mt(px(BUBBLE_GAP))
             .when(!open, |d| {
                 d.invisible()
                     .group_hover(LINE_GROUP, gpui_kit::Styled::visible)
             })
-            .child(self.react_button(line, "react", cx))
+            .child(self.react_button(line, "react", cx));
+        h_flex()
+            .items_start()
+            .gap_1()
+            .child(div().min_w_0().child(body))
+            .child(button)
             .into_any_element()
     }
 
@@ -818,7 +836,7 @@ impl ChatPane {
         let mut history = v_flex()
             .id("history")
             .size_full()
-            .px_6()
+            .px(super::app_inset(narrow(window)))
             .py_2()
             .gap_1()
             .overflow_y_scroll()
@@ -867,6 +885,34 @@ fn message_key(entry: &Entry) -> Option<(std::time::SystemTime, i64)> {
         Entry::Gallery { items, .. } => items.last().map(|(l, _)| (l.time, l.seq)),
         Entry::Day(_) | Entry::New => None,
     }
+}
+
+/// Die Sprechblase um eine Textnachricht; eigene Nachrichten sind in
+/// der Primaerfarbe getoent, fremde liegen auf der gedaempften Flaeche.
+fn bubble(own: bool, body: AnyElement, cx: &Context<ChatPane>) -> AnyElement {
+    let theme = cx.theme();
+    let (fill, border) = if own {
+        (
+            theme.primary.opacity(OWN_BUBBLE_TINT),
+            theme.primary.opacity(OWN_BUBBLE_TINT),
+        )
+    } else {
+        (theme.muted, theme.border)
+    };
+    h_flex()
+        .child(
+            div()
+                .max_w_full()
+                .mt(px(BUBBLE_GAP))
+                .px(px(BUBBLE_PAD_X))
+                .py(px(BUBBLE_PAD_Y))
+                .rounded_lg()
+                .border_1()
+                .border_color(border)
+                .bg(fill)
+                .child(body),
+        )
+        .into_any_element()
 }
 
 /// Der Text einer Nachricht; Links sind blau, unterstrichen und oeffnen
@@ -1092,15 +1138,16 @@ impl Render for ChatPane {
         let has_text = !self.input.read(cx).value().trim().is_empty();
         let tabs = self.tabs(cx);
         let history = self.history(window, cx);
+        let inset = super::app_inset(narrow(window));
         v_flex()
             .flex_1()
             .min_h_0()
-            .child(div().px_6().child(tabs))
+            .child(div().px(inset).child(tabs))
             .child(history)
             .child(
                 h_flex()
                     .h(px(INPUT_BAR_H))
-                    .px_6()
+                    .px(inset)
                     .gap_2()
                     .border_t_1()
                     .border_color(cx.theme().border)
@@ -1127,6 +1174,11 @@ impl Render for ChatPane {
                     ),
             )
     }
+}
+
+/// Ob das Fenster so schmal ist, dass die Apps den kleinen Rand bekommen.
+fn narrow(window: &Window) -> bool {
+    crate::dock::is_narrow(f32::from(window.viewport_size().width))
 }
 
 #[cfg(test)]
