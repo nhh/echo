@@ -189,6 +189,8 @@ pub struct CommentDto {
     pub author: String,
     pub author_name: String,
     pub text: String,
+    /// Bilder und GIFs des Kommentars (echo-293), wie bei Posts.
+    pub images: Vec<ChatImageDto>,
     pub reactions: Vec<ReactionDto>,
 }
 
@@ -459,16 +461,24 @@ pub enum Message {
     PostCreated {
         id: i64,
     },
-    /// Ein Bild an einen eigenen Post; die Antwort ist ein `TransferTicket`.
+    /// Ein Bild an einen eigenen Post oder, mit `comment` ungleich 0, an
+    /// einen eigenen Kommentar darunter (echo-293); die Antwort ist ein
+    /// `TransferTicket`.
     RequestPostImage {
         post: i64,
+        comment: i64,
         size: u64,
         width: u32,
         height: u32,
     },
+    /// Die Antwort `CommentCreated` nennt die Nummer, damit Bilder folgen
+    /// koennen; der Text darf leer sein, wenn welche folgen.
     CommentPost {
         post: i64,
         text: String,
+    },
+    CommentCreated {
+        id: i64,
     },
     /// Eigene Posts und Kommentare loescht der Autor, fremde ein Admin.
     DeletePost {

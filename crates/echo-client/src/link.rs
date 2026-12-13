@@ -6,7 +6,7 @@
 //! als Task, ihr Ergebnis kommt als Ereignis zurueck.
 
 use std::collections::VecDeque;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, mpsc};
 use std::time::Duration;
 
@@ -102,9 +102,11 @@ pub enum Action {
         text: String,
         images: Vec<(PathBuf, Transfer)>,
     },
+    /// Ein Kommentar mit Bildern (echo-293); wie beim Post folgen sie dem Text.
     CommentPost {
         post: i64,
         text: String,
+        images: Vec<(PathBuf, Transfer)>,
     },
     DeletePost(i64),
     DeleteComment(i64),
@@ -306,45 +308,34 @@ impl LiveLink {
         });
     }
 
-    /// Prueft das Bild abseits der UI und schickt es dann.
-    /// Legt den Post an und laedt danach seine Bilder der Reihe nach hoch.
+    /// Prueft die Bilder, legt den Post an und laedt sie danach hoch.
     fn create_post(&self, text: String, images: Vec<(PathBuf, Transfer)>) {
         let session = self.session.clone();
         let failures = self.failures.clone();
         self.runtime.spawn(async move {
-            let Ok(post) = session.create_post(&text).await else {
-                for (_, transfer) in &images {
-                    transfer.set_state(TransferState::Failed("Post nicht angelegt.".into()));
-                }
+            let images = check_post_images(&failures, images).await;
+            match session.create_post(&text).await {
+                Ok(post) => upload_post_images(&session, &failures, (post, 0), images).await,
+                Err(_) => fail_all(&images, "Post nicht angelegt."),
+            }
+        });
+    }
+
+    /// Prueft die Bilder vor dem Anlegen: ohne Text und ohne gueltiges Bild
+    /// entstuende ein leerer Kommentar, der fuer alle stehen bliebe (echo-293).
+    fn comment_post(&self, post: i64, text: String, images: Vec<(PathBuf, Transfer)>) {
+        let session = self.session.clone();
+        let failures = self.failures.clone();
+        self.runtime.spawn(async move {
+            let images = check_post_images(&failures, images).await;
+            if text.trim().is_empty() && images.is_empty() {
                 return;
-            };
-            for (path, transfer) in images {
-                let outcome = match tokio::task::spawn_blocking({
-                    let path = path.clone();
-                    move || check_image(&path)
-                })
-                .await
-                {
-                    Ok(Ok(size)) => {
-                        transfer.set_state(TransferState::Running);
-                        session
-                            .upload_post_image(post, &path, size, &transfer.progress)
-                            .await
-                            .map_err(|e| e.to_string())
-                    }
-                    Ok(Err(refusal)) => Err(refusal.to_string()),
-                    Err(e) => Err(e.to_string()),
-                };
-                match outcome {
-                    Ok(()) => transfer.set_state(TransferState::Done),
-                    Err(e) => {
-                        transfer.set_state(TransferState::Failed(e.clone()));
-                        let _ = failures.send(EventKind::Error(format!(
-                            "„{}“: {e}",
-                            path.file_name().unwrap_or_default().to_string_lossy()
-                        )));
-                    }
+            }
+            match session.comment_post(post, &text).await {
+                Ok(comment) => {
+                    upload_post_images(&session, &failures, (post, comment), images).await;
                 }
+                Err(_) => fail_all(&images, "Kommentar nicht angelegt."),
             }
         });
     }
@@ -457,9 +448,7 @@ impl LiveLink {
                 self.spawn(move |s| async move { s.load_posts(before).await });
             }
             Action::CreatePost { text, images } => self.create_post(text, images),
-            Action::CommentPost { post, text } => {
-                self.spawn(move |s| async move { s.comment_post(post, &text).await });
-            }
+            Action::CommentPost { post, text, images } => self.comment_post(post, text, images),
             Action::DeletePost(post) => {
                 self.spawn(move |s| async move { s.delete_post(post).await });
             }
@@ -666,4 +655,67 @@ async fn queued<F>(
         Ok(()) => TransferState::Done,
         Err(e) => TransferState::Failed(e.to_string()),
     });
+}
+
+fn fail_all(images: &[CheckedImage], reason: &str) {
+    for (_, transfer, _) in images {
+        transfer.set_state(TransferState::Failed(reason.into()));
+    }
+}
+
+/// Ein geprueftes Bild mit seinen Massen, bereit zum Hochladen.
+type CheckedImage = (PathBuf, Transfer, (u32, u32));
+
+/// Prueft jedes Bild abseits der UI; was kein Bild ist, wird als
+/// gescheitert gemeldet und faellt heraus.
+async fn check_post_images(
+    failures: &mpsc::Sender<EventKind>,
+    images: Vec<(PathBuf, Transfer)>,
+) -> Vec<CheckedImage> {
+    let mut checked = Vec::with_capacity(images.len());
+    for (path, transfer) in images {
+        let outcome = match tokio::task::spawn_blocking({
+            let path = path.clone();
+            move || check_image(&path)
+        })
+        .await
+        {
+            Ok(Ok(size)) => Ok(size),
+            Ok(Err(refusal)) => Err(refusal.to_string()),
+            Err(e) => Err(e.to_string()),
+        };
+        match outcome {
+            Ok(size) => checked.push((path, transfer, size)),
+            Err(e) => report_failure(failures, &path, &transfer, &e),
+        }
+    }
+    checked
+}
+
+/// Laedt gepruefte Bilder eines Posts (`comment` 0) oder Kommentars der
+/// Reihe nach hoch.
+async fn upload_post_images(
+    session: &Session,
+    failures: &mpsc::Sender<EventKind>,
+    target: (i64, i64),
+    images: Vec<CheckedImage>,
+) {
+    for (path, transfer, size) in images {
+        transfer.set_state(TransferState::Running);
+        match session
+            .upload_post_image(target, &path, size, &transfer.progress)
+            .await
+        {
+            Ok(()) => transfer.set_state(TransferState::Done),
+            Err(e) => report_failure(failures, &path, &transfer, &e.to_string()),
+        }
+    }
+}
+
+fn report_failure(failures: &mpsc::Sender<EventKind>, path: &Path, transfer: &Transfer, e: &str) {
+    transfer.set_state(TransferState::Failed(e.to_owned()));
+    let _ = failures.send(EventKind::Error(format!(
+        "„{}“: {e}",
+        path.file_name().unwrap_or_default().to_string_lossy()
+    )));
 }

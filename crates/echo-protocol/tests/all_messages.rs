@@ -66,7 +66,7 @@ fn post() -> PostDto {
         author: message.author.clone(),
         author_name: message.author_name.clone(),
         text: "Post".into(),
-        images: message.image.into_iter().collect(),
+        images: message.image.clone().into_iter().collect(),
         reactions: message.reactions.clone(),
         comments: vec![CommentDto {
             id: 4,
@@ -74,6 +74,7 @@ fn post() -> PostDto {
             author: message.author,
             author_name: message.author_name,
             text: "Kommentar".into(),
+            images: message.image.into_iter().collect(),
             reactions: message.reactions,
         }],
     }
@@ -306,6 +307,7 @@ fn every_message() -> Vec<Message> {
         Message::PostCreated { id: 3 },
         Message::RequestPostImage {
             post: 3,
+            comment: 4,
             size: 99,
             width: 10,
             height: 20,
@@ -314,6 +316,7 @@ fn every_message() -> Vec<Message> {
             post: 3,
             text: "Schön".into(),
         },
+        Message::CommentCreated { id: 4 },
         Message::DeletePost { post: 3 },
         Message::DeleteComment { comment: 4 },
         Message::ReactPost {
@@ -462,8 +465,8 @@ fn every_message_survives_the_wire() {
     // 73 Nachrichten im C#-Vorgaenger, ohne DatagramOffer (echo-231), mit
     // MoveChannel (echo-275), React und Reactions (echo-283), die drei zu
     // eigenen Emojis (echo-284), die elf der Timeline (echo-285), ohne die
-    // vier der Freigaben (echo-289).
-    assert_eq!(messages.len(), 85);
+    // vier der Freigaben (echo-289), mit CommentCreated (echo-293).
+    assert_eq!(messages.len(), 86);
     for (index, message) in messages.into_iter().enumerate() {
         let envelope = Envelope {
             request_id: u32::try_from(index).unwrap() + 1,

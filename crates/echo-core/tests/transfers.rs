@@ -339,7 +339,7 @@ async fn posts_carry_images_comments_and_reactions_to_everyone() {
     let progress = TransferProgress::default();
     alice
         .session
-        .upload_post_image(id, &gif, (64, 64), &progress)
+        .upload_post_image((id, 0), &gif, (64, 64), &progress)
         .await
         .unwrap();
     assert_eq!(
@@ -352,17 +352,37 @@ async fn posts_carry_images_comments_and_reactions_to_everyone() {
     // Bilder nur an eigene Posts.
     let foreign = bob
         .session
-        .upload_post_image(id, &gif, (64, 64), &progress)
+        .upload_post_image((id, 0), &gif, (64, 64), &progress)
         .await;
     assert!(
         matches!(foreign, Err(TransferError::Refused(_))),
         "{foreign:?}"
     );
 
-    bob.session.comment_post(id, "Bin dabei").await.unwrap();
+    let comment = bob.session.comment_post(id, "Bin dabei").await.unwrap();
     let post = changed(&alice.session, |p| !p.comments.is_empty()).await;
     assert_eq!(post.comments[0].text, "Bin dabei");
-    let comment = post.comments[0].id;
+    assert_eq!(post.comments[0].id, comment);
+    // Bilder auch im Kommentar (echo-293), aber nur im eigenen.
+    let bob_gif = bob.dir.path().join("ja.gif");
+    std::fs::write(&bob_gif, fake_gif(4000)).unwrap();
+    bob.session
+        .upload_post_image((id, comment), &bob_gif, (64, 64), &progress)
+        .await
+        .unwrap();
+    let post = changed(&alice.session, |p| {
+        p.comments.first().is_some_and(|c| !c.images.is_empty())
+    })
+    .await;
+    assert_eq!(post.comments[0].images.len(), 1);
+    let foreign = alice
+        .session
+        .upload_post_image((id, comment), &gif, (64, 64), &progress)
+        .await;
+    assert!(
+        matches!(foreign, Err(TransferError::Refused(_))),
+        "{foreign:?}"
+    );
     bob.session
         .react_post(id, comment, "👍", true)
         .await

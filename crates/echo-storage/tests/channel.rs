@@ -325,6 +325,15 @@ fn posts_keep_images_comments_and_reactions_apart_from_chat() {
         std::slice::from_ref(&comment)
     );
     assert_eq!(archive.comment(comment.id).unwrap(), Some(comment.clone()));
+    archive.add_comment_image(comment.id, "gif1").unwrap();
+    archive.add_comment_image(comment.id, "img3").unwrap();
+    assert!(archive.add_comment_image(comment.id, "../x").is_err());
+    let with_images = archive.comment(comment.id).unwrap().unwrap();
+    assert_eq!(with_images.images, ["gif1", "img3"]);
+    assert_eq!(
+        archive.comments(second.id).unwrap()[0].images,
+        ["gif1", "img3"]
+    );
     let thumbs = |seq| ArchivedReaction {
         seq,
         emoji: "👍".into(),
@@ -350,7 +359,23 @@ fn posts_keep_images_comments_and_reactions_apart_from_chat() {
             .unwrap()
             .is_empty()
     );
+    let later = archive.add_comment(second.id, by, "").unwrap();
+    archive.add_comment_image(later.id, "img4").unwrap();
+    // SQLite vergibt die geloeschte id neu; erbt `later` keine Bilder,
+    // hat delete_comment sie wirklich entfernt.
+    assert_eq!(archive.comment(later.id).unwrap().unwrap().images, ["img4"]);
     archive.delete_post(second.id).unwrap();
     assert_eq!(archive.post(second.id).unwrap(), None);
+    assert_eq!(archive.comment(later.id).unwrap(), None);
+    let third = archive.create_post(by, "drei").unwrap();
+    let reborn = archive.add_comment(third.id, by, "").unwrap();
+    assert!(
+        archive
+            .comment(reborn.id)
+            .unwrap()
+            .unwrap()
+            .images
+            .is_empty()
+    );
     assert!(archive.post(first.id).unwrap().is_some());
 }

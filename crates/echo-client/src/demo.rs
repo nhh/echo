@@ -235,6 +235,7 @@ pub fn posts() -> Vec<echo_core::timeline::Post> {
         author: author.into(),
         own: author == "Thrall",
         text: text.into(),
+        images: Vec::new(),
         reactions: Vec::new(),
     };
     vec![
@@ -252,7 +253,16 @@ pub fn posts() -> Vec<echo_core::timeline::Post> {
             }],
             reactions: Vec::new(),
             comments: vec![
-                comment(7, "Arthas", "Passt.", 51),
+                // Ein Kommentar mit GIF (echo-293).
+                Comment {
+                    images: vec![ChatImage {
+                        id: DEMO_GIF.into(),
+                        width: DEMO_GIF_W,
+                        height: DEMO_GIF_H,
+                        size: 1,
+                    }],
+                    ..comment(7, "Arthas", "Passt.", 51)
+                },
                 Comment {
                     reactions: vec![Reaction {
                         emoji: "👍".into(),

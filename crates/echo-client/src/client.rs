@@ -1008,7 +1008,23 @@ impl Client {
         if text.trim().is_empty() && images.is_empty() {
             return;
         }
-        let images = images
+        let images = self.image_transfers(images);
+        self.link.perform(Action::CreatePost { text, images });
+    }
+
+    /// Ein Kommentar, auch nur mit Bildern (echo-293).
+    pub fn comment_post(&mut self, post: i64, text: String, images: Vec<PathBuf>) {
+        if text.trim().is_empty() && images.is_empty() {
+            return;
+        }
+        let images = self.image_transfers(images);
+        self.link
+            .perform(Action::CommentPost { post, text, images });
+    }
+
+    /// Je Bild ein sichtbarer Upload in der Liste der Uebertragungen.
+    fn image_transfers(&mut self, images: Vec<PathBuf>) -> Vec<(PathBuf, crate::files::Transfer)> {
+        images
             .into_iter()
             .map(|path| {
                 let name = path
@@ -1017,14 +1033,7 @@ impl Client {
                 let transfer = self.image_sends.add(crate::files::Direction::Up, &name);
                 (path, transfer)
             })
-            .collect();
-        self.link.perform(Action::CreatePost { text, images });
-    }
-
-    pub fn comment_post(&mut self, post: i64, text: String) {
-        if !text.trim().is_empty() {
-            self.link.perform(Action::CommentPost { post, text });
-        }
+            .collect()
     }
 
     pub fn delete_post(&mut self, post: i64) {

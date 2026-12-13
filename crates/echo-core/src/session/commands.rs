@@ -361,12 +361,23 @@ impl Session {
         }
     }
 
-    pub async fn comment_post(&self, post: i64, text: &str) -> Result<(), String> {
-        let request = Message::CommentPost {
-            post,
-            text: text.to_owned(),
-        };
-        self.run(request, "Kommentieren").await
+    /// Legt einen Kommentar an und nennt seine Nummer; Bilder folgen mit
+    /// `upload_post_image` (echo-293).
+    pub async fn comment_post(&self, post: i64, text: &str) -> Result<i64, String> {
+        let answer = self
+            .ask(Message::CommentPost {
+                post,
+                text: text.to_owned(),
+            })
+            .await;
+        match answer {
+            Ok(Message::CommentCreated { id }) => Ok(id),
+            other => {
+                let error = other.map_or_else(|e| e, refusal);
+                self.publish(EventKind::Error(format!("Kommentieren: {error}")));
+                Err(error)
+            }
+        }
     }
 
     pub async fn delete_post(&self, post: i64) -> Result<(), String> {

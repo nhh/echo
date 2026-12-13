@@ -200,14 +200,11 @@ fn composer(view: &ClientView, cx: &mut Context<ClientView>) -> AnyElement {
     let ui = &view.timeline_ui;
     let mut chips = h_flex().gap_1().flex_wrap();
     for (i, path) in ui.attached.iter().enumerate() {
-        let name = path
-            .file_name()
-            .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
         chips = chips.child(
             Button::new(("attached", i))
                 .xsmall()
                 .outline()
-                .label(name)
+                .label(file_name(path))
                 .icon(IconName::X)
                 .tooltip("Entfernen")
                 .on_click(cx.listener(move |v, _, _, cx| {
@@ -320,6 +317,8 @@ pub(super) struct ThreadPane {
     view: Entity<ClientView>,
     post: i64,
     input: Entity<TextareaState>,
+    /// Bilder fuer den naechsten Kommentar (echo-293).
+    attached: Vec<PathBuf>,
     picker: Entity<EmojiPicker>,
     picking: Option<Target>,
     focus: FocusHandle,
@@ -358,6 +357,7 @@ impl ThreadPane {
             view,
             post,
             input,
+            attached: Vec::new(),
             picker,
             picking: None,
             focus: cx.focus_handle(),
@@ -367,13 +367,85 @@ impl ThreadPane {
 
     fn send(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let text = self.input.read(cx).value().to_string();
-        if text.trim().is_empty() {
+        if text.trim().is_empty() && self.attached.is_empty() {
             return;
         }
-        let post = self.post;
+        let (post, images) = (self.post, std::mem::take(&mut self.attached));
         self.view
-            .update(cx, |v, _| v.client.comment_post(post, text));
+            .update(cx, |v, _| v.client.comment_post(post, text, images));
         self.input.update(cx, |i, cx| i.set_value("", window, cx));
+        cx.notify();
+    }
+
+    fn attach_images(window: &mut Window, cx: &mut Context<Self>) {
+        let picked = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: true,
+            prompt: Some("Bilder anhängen".into()),
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            if let Ok(Ok(Some(paths))) = picked.await {
+                let _ = this.update(cx, |this, cx| {
+                    this.attached.extend(paths);
+                    cx.notify();
+                });
+            }
+        })
+        .detach();
+    }
+
+    /// Eingabe, angehaengte Bilder und die Knoepfe darunter.
+    fn composer(&self, cx: &mut Context<Self>) -> AnyElement {
+        let mut chips = h_flex().gap_1().flex_wrap();
+        for (i, path) in self.attached.iter().enumerate() {
+            chips = chips.child(
+                Button::new(("comment-attached", i))
+                    .xsmall()
+                    .outline()
+                    .label(file_name(path))
+                    .icon(IconName::X)
+                    .tooltip("Entfernen")
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        if i < this.attached.len() {
+                            this.attached.remove(i);
+                        }
+                        cx.notify();
+                    })),
+            );
+        }
+        v_flex()
+            .id("comment-composer")
+            .gap_2()
+            .on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| {
+                this.attached.extend(paths.paths().iter().cloned());
+                cx.notify();
+            }))
+            .child(Textarea::new(&self.input))
+            .when(!self.attached.is_empty(), |col| col.child(chips))
+            .child(
+                h_flex()
+                    .gap_2()
+                    .child(
+                        Button::new("comment-attach")
+                            .ghost()
+                            .small()
+                            .icon(IconName::ImagePlus)
+                            .tooltip("Bilder anhängen")
+                            .on_click(
+                                cx.listener(|_, _, window, cx| Self::attach_images(window, cx)),
+                            ),
+                    )
+                    .child(div().flex_1())
+                    .child(
+                        Button::new("comment-send")
+                            .primary()
+                            .small()
+                            .label("Kommentieren")
+                            .on_click(cx.listener(|this, _, window, cx| this.send(window, cx))),
+                    ),
+            )
+            .into_any_element()
     }
 
     fn actions(&self, cx: &Context<Self>) -> PostActions {
@@ -415,6 +487,7 @@ impl Render for ThreadPane {
             comments = comments.child(comment(post.id, c, &look, &actions, cx));
         }
         let body = post_body(&post, &look, &actions, cx);
+        let composer = self.composer(cx);
         v_flex()
             .id("thread")
             .size_full()
@@ -431,17 +504,12 @@ impl Render for ThreadPane {
                     }),
             )
             .child(comments)
-            .child(
-                v_flex().gap_2().child(Textarea::new(&self.input)).child(
-                    h_flex().justify_end().child(
-                        Button::new("comment-send")
-                            .primary()
-                            .small()
-                            .label("Kommentieren")
-                            .on_click(cx.listener(|this, _, window, cx| this.send(window, cx))),
-                    ),
-                ),
-            )
+            .child(composer)
             .into_any_element()
     }
+}
+
+fn file_name(path: &std::path::Path) -> String {
+    path.file_name()
+        .map_or_else(String::new, |n| n.to_string_lossy().into_owned())
 }

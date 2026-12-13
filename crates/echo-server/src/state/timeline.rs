@@ -21,6 +21,7 @@ const POSTS_PAGE: u32 = 20;
 const MAX_POST_LENGTH: usize = 8000;
 const MAX_COMMENT_LENGTH: usize = 2000;
 const MAX_IMAGES_PER_POST: usize = 20;
+const MAX_IMAGES_PER_COMMENT: usize = 4;
 const MAX_EMOJI_LENGTH: usize = 64;
 
 impl ServerState {
@@ -58,7 +59,7 @@ impl ServerState {
     pub(crate) fn begin_post_image(
         &self,
         by: &Client,
-        post: i64,
+        (post, comment): (i64, i64),
         size: u64,
         (width, height): (u32, u32),
     ) -> Result<Message, Refusal> {
@@ -66,11 +67,20 @@ impl ServerState {
         if !Rights::may_send_images(by.role()) {
             return Err("Keine Berechtigung.".into());
         }
-        let found = own_post(&inner, by, post)?;
-        if found.images.len() >= MAX_IMAGES_PER_POST {
-            return Err(format!(
-                "Ein Post hat höchstens {MAX_IMAGES_PER_POST} Bilder."
-            ));
+        if comment == 0 {
+            let found = own_post(&inner, by, post)?;
+            if found.images.len() >= MAX_IMAGES_PER_POST {
+                return Err(format!(
+                    "Ein Post hat höchstens {MAX_IMAGES_PER_POST} Bilder."
+                ));
+            }
+        } else {
+            let found = own_comment(&inner, by, post, comment)?;
+            if found.images.len() >= MAX_IMAGES_PER_COMMENT {
+                return Err(format!(
+                    "Ein Kommentar hat höchstens {MAX_IMAGES_PER_COMMENT} Bilder."
+                ));
+            }
         }
         if size == 0 || size > Wire::MAX_CHAT_IMAGE_BYTES {
             return Err(format!(
@@ -92,7 +102,7 @@ impl ServerState {
             height,
             peer: String::new(),
             emoji: None,
-            post: Some(post),
+            post: Some((post, comment)),
         };
         let transfer = issue(
             &mut inner,
@@ -111,12 +121,13 @@ impl ServerState {
         Ok(ticket(&transfer))
     }
 
-    /// Das Bild ist da: ins Server-Archiv, an den Post und an alle.
+    /// Das Bild ist da: ins Server-Archiv, an den Post oder Kommentar und
+    /// an alle.
     pub(super) fn complete_post_image(
         &self,
         transfer: &PendingTransfer,
         image: &PendingImage,
-        post: i64,
+        (post, comment): (i64, i64),
         temp: &Path,
     ) -> Result<(), Refusal> {
         if sniff(temp).is_none() {
@@ -127,8 +138,15 @@ impl ServerState {
         let found = store
             .post(post)
             .map_err(storage_refusal)?
-            .filter(|p| p.author == transfer.by)
+            .filter(|p| comment != 0 || p.author == transfer.by)
             .ok_or("Der Post existiert nicht mehr.")?;
+        if comment != 0 {
+            store
+                .comment(comment)
+                .map_err(storage_refusal)?
+                .filter(|c| c.post == found.id && c.author == transfer.by)
+                .ok_or("Der Kommentar existiert nicht mehr.")?;
+        }
         let archived = ArchivedImage {
             id: image.id.clone(),
             width: i64::from(image.width),
@@ -139,9 +157,12 @@ impl ServerState {
         store
             .put_image(&archived, &mut content)
             .map_err(storage_refusal)?;
-        store
-            .add_post_image(found.id, &archived.id)
-            .map_err(storage_refusal)?;
+        if comment == 0 {
+            store.add_post_image(found.id, &archived.id)
+        } else {
+            store.add_comment_image(comment, &archived.id)
+        }
+        .map_err(storage_refusal)?;
         let updated = store
             .post(found.id)
             .map_err(storage_refusal)?
@@ -150,20 +171,27 @@ impl ServerState {
         Ok(())
     }
 
-    pub(crate) fn comment_post(&self, by: &Client, post: i64, text: &str) -> Result<(), Refusal> {
+    /// Legt den Kommentar an und nennt seine Nummer; leer ist er nur, wenn
+    /// Bilder folgen (echo-293).
+    pub(crate) fn comment_post(
+        &self,
+        by: &Client,
+        post: i64,
+        text: &str,
+    ) -> Result<Message, Refusal> {
         let text = text.trim();
-        if text.is_empty() || text.chars().count() > MAX_COMMENT_LENGTH {
-            return Err("Kommentare haben 1 bis 2000 Zeichen.".into());
+        if text.chars().count() > MAX_COMMENT_LENGTH {
+            return Err("Kommentare haben höchstens 2000 Zeichen.".into());
         }
         let inner = self.inner.lock();
         let store = inner.archives.server();
         let found = existing_post(store, post)?;
         let name = by.name();
-        store
+        let comment = store
             .add_comment(found.id, byline(by, &name), text)
             .map_err(storage_refusal)?;
         announce(&inner, &found);
-        Ok(())
+        Ok(Message::CommentCreated { id: comment.id })
     }
 
     pub(crate) fn delete_post(&self, by: &Client, post: i64) -> Result<(), Refusal> {
@@ -252,6 +280,26 @@ fn own_post(inner: &Inner, by: &Client, post: i64) -> Result<ArchivedPost, Refus
     }
 }
 
+fn own_comment(
+    inner: &Inner,
+    by: &Client,
+    post: i64,
+    comment: i64,
+) -> Result<ArchivedComment, Refusal> {
+    let found = inner
+        .archives
+        .server()
+        .comment(comment)
+        .map_err(storage_refusal)?
+        .filter(|c| c.post == post)
+        .ok_or("Der Kommentar existiert nicht mehr.")?;
+    if found.author == by.fingerprint() {
+        Ok(found)
+    } else {
+        Err("Bilder kommen nur an eigene Kommentare.".into())
+    }
+}
+
 /// Eigenes loescht der Autor, Fremdes die Moderation.
 fn allowed(by: &Client, author: &str) -> Result<(), Refusal> {
     if author == by.fingerprint() || Rights::may_moderate(by.role()) {
@@ -270,10 +318,8 @@ fn announce(inner: &Inner, post: &ArchivedPost) {
     broadcast(inner, &Message::PostChanged { post: dto }, None);
 }
 
-fn post_dto(store: &ChannelArchive, post: &ArchivedPost) -> PostDto {
-    let images = post
-        .images
-        .iter()
+fn image_dtos(store: &ChannelArchive, ids: &[String]) -> Vec<ChatImageDto> {
+    ids.iter()
         .filter_map(|id| store.image(id).ok().flatten())
         .map(|i| ChatImageDto {
             id: i.id,
@@ -281,13 +327,18 @@ fn post_dto(store: &ChannelArchive, post: &ArchivedPost) -> PostDto {
             height: u32::try_from(i.height).unwrap_or(0),
             size: i.size,
         })
-        .collect();
+        .collect()
+}
+
+fn post_dto(store: &ChannelArchive, post: &ArchivedPost) -> PostDto {
+    let images = image_dtos(store, &post.images);
     let comments = store
         .comments(post.id)
         .unwrap_or_default()
         .into_iter()
         .map(|c| CommentDto {
             reactions: reaction_dtos(store.post_reactions(post.id, c.id).unwrap_or_default()),
+            images: image_dtos(store, &c.images),
             id: c.id,
             time: c.time,
             author: c.author,

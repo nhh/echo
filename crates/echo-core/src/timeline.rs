@@ -29,6 +29,7 @@ pub struct Comment {
     pub author: String,
     pub own: bool,
     pub text: String,
+    pub images: Vec<ChatImage>,
     pub reactions: Vec<Reaction>,
 }
 
@@ -69,6 +70,7 @@ fn comment(dto: &CommentDto, own: &str) -> Comment {
         author: dto.author_name.clone(),
         own: dto.author == own,
         text: dto.text.clone(),
+        images: dto.images.iter().map(image).collect(),
         reactions: reactions(&dto.reactions, own),
     }
 }
@@ -114,6 +116,7 @@ mod tests {
             author: "b".into(),
             author_name: "Bob".into(),
             text: format!("k{id}"),
+            images: Vec::new(),
             reactions: Vec::new(),
         };
         PostDto {

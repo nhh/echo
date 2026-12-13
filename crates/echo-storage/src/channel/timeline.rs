@@ -8,7 +8,7 @@ use super::{ChannelArchive, check_id, scalar};
 use crate::database::{Connection, Row, param};
 use crate::{ArchivedReaction, StorageError};
 
-pub(super) const SCHEMA: [&str; 4] = [
+pub(super) const SCHEMA: [&str; 5] = [
     "CREATE TABLE IF NOT EXISTS posts(
         id INTEGER PRIMARY KEY,
         time INTEGER NOT NULL,
@@ -27,6 +27,11 @@ pub(super) const SCHEMA: [&str; 4] = [
         author TEXT NOT NULL,
         author_name TEXT NOT NULL,
         text TEXT NOT NULL)",
+    "CREATE TABLE IF NOT EXISTS comment_images(
+        comment INTEGER NOT NULL,
+        position INTEGER NOT NULL,
+        image TEXT NOT NULL,
+        PRIMARY KEY(comment, position))",
     // `comment` ist 0 fuer den Post selbst.
     "CREATE TABLE IF NOT EXISTS post_reactions(
         post INTEGER NOT NULL,
@@ -57,6 +62,7 @@ pub struct ArchivedComment {
     pub author: String,
     pub author_name: String,
     pub text: String,
+    pub images: Vec<String>,
 }
 
 /// Wer etwas schreibt: Zeit, Fingerabdruck und Name zu der Zeit.
@@ -153,6 +159,11 @@ impl ChannelArchive {
     /// Archiv, weil sie im Cache anderer noch stehen duerfen.
     pub fn delete_post(&self, id: i64) -> Result<(), StorageError> {
         self.archive.write(|c| {
+            c.execute(
+                "DELETE FROM comment_images
+                 WHERE comment IN (SELECT id FROM post_comments WHERE post = ?1)",
+                &[param::int(id)],
+            )?;
             for table in ["post_reactions", "post_comments", "post_images"] {
                 c.execute(
                     &format!("DELETE FROM {table} WHERE post = ?1"),
@@ -192,6 +203,20 @@ impl ChannelArchive {
             author: by.author.to_owned(),
             author_name: by.author_name.to_owned(),
             text: text.to_owned(),
+            images: Vec::new(),
+        })
+    }
+
+    /// Haengt ein schon abgelegtes Bild hinten an den Kommentar (echo-293).
+    pub fn add_comment_image(&self, comment: i64, image: &str) -> Result<(), StorageError> {
+        check_id(image)?;
+        self.archive.write(|c| {
+            c.execute(
+                "INSERT INTO comment_images(comment, position, image)
+                 SELECT ?1, coalesce(max(position), 0) + 1, ?2 FROM comment_images
+                 WHERE comment = ?1",
+                &[param::int(comment), param::text(image)],
+            )
         })
     }
 
@@ -204,7 +229,9 @@ impl ChannelArchive {
                 &[param::int(post)],
             )
         })?;
-        rows.iter().map(comment).collect()
+        rows.iter()
+            .map(|row| self.comment_with_images(row))
+            .collect()
     }
 
     pub fn comment(&self, id: i64) -> Result<Option<ArchivedComment>, StorageError> {
@@ -214,13 +241,19 @@ impl ChannelArchive {
                 &[param::int(id)],
             )
         })?;
-        row.as_ref().map(comment).transpose()
+        row.as_ref()
+            .map(|row| self.comment_with_images(row))
+            .transpose()
     }
 
     pub fn delete_comment(&self, id: i64) -> Result<(), StorageError> {
         self.archive.write(|c| {
             c.execute(
                 "DELETE FROM post_reactions WHERE comment = ?1",
+                &[param::int(id)],
+            )?;
+            c.execute(
+                "DELETE FROM comment_images WHERE comment = ?1",
                 &[param::int(id)],
             )?;
             c.execute("DELETE FROM post_comments WHERE id = ?1", &[param::int(id)])
@@ -300,13 +333,26 @@ fn set_reaction(
     }
 }
 
-fn comment(row: &Row) -> Result<ArchivedComment, StorageError> {
-    Ok(ArchivedComment {
-        id: row.int(0)?,
-        post: row.int(1)?,
-        time: row.int(2)?,
-        author: row.text(3)?.to_owned(),
-        author_name: row.text(4)?.to_owned(),
-        text: row.text(5)?.to_owned(),
-    })
+impl ChannelArchive {
+    fn comment_with_images(&self, row: &Row) -> Result<ArchivedComment, StorageError> {
+        let id = row.int(0)?;
+        let images = self.archive.read(|c| {
+            c.query(
+                "SELECT image FROM comment_images WHERE comment = ?1 ORDER BY position",
+                &[param::int(id)],
+            )
+        })?;
+        Ok(ArchivedComment {
+            id,
+            post: row.int(1)?,
+            time: row.int(2)?,
+            author: row.text(3)?.to_owned(),
+            author_name: row.text(4)?.to_owned(),
+            text: row.text(5)?.to_owned(),
+            images: images
+                .iter()
+                .map(|r| r.text(0).map(str::to_owned))
+                .collect::<Result<_, _>>()?,
+        })
+    }
 }

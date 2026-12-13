@@ -7,7 +7,7 @@ use std::rc::Rc;
 use std::time::SystemTime;
 
 use echo_core::timeline::{Comment, Post};
-use echo_core::{ChatArchive, ChatImageState, Reaction};
+use echo_core::{ChatArchive, ChatImage, ChatImageState, Reaction};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::avatar::Avatar;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
@@ -45,6 +45,8 @@ const COMMENT_PAD_Y: f32 = 8.0;
 const COMMENT_GAP: f32 = 2.0;
 /// Abstand zwischen Kreis und Blase eines Kommentars.
 const COMMENT_AVATAR_GAP: f32 = 8.0;
+/// Bilder im Kommentar bleiben kleiner als im Post (echo-293).
+const COMMENT_IMAGES_W: f32 = 320.0;
 /// Abstand zwischen Kopf, Text, Bildern und Reaktionen eines Posts.
 const POST_GAP: f32 = 10.0;
 
@@ -176,7 +178,13 @@ pub(super) fn post_body(
             ))
         })
         .when(!post.images.is_empty(), |col| {
-            col.child(images(post, look, actions, cx))
+            col.child(images(
+                &format!("post-{id}"),
+                &post.images,
+                look,
+                actions,
+                cx,
+            ))
         })
         .child(reactions((id, 0), &post.reactions, look, actions, cx))
         .into_any_element()
@@ -209,11 +217,13 @@ pub(super) fn comment(
                 .truncate()
                 .child(comment.author.clone()),
         )
-        .child(linked_text(
-            ElementId::Name(SharedString::from(format!("comment-text-{id}"))),
-            &comment.text,
-            cx,
-        ));
+        .when(!comment.text.is_empty(), |col| {
+            col.child(linked_text(
+                ElementId::Name(SharedString::from(format!("comment-text-{id}"))),
+                &comment.text,
+                cx,
+            ))
+        });
     let meta = h_flex()
         .items_center()
         .gap(px(NAME_GAP))
@@ -243,6 +253,15 @@ pub(super) fn comment(
                 .items_start()
                 .gap(px(COMMENT_GAP))
                 .child(bubble)
+                .when(!comment.images.is_empty(), |col| {
+                    col.child(div().w_full().max_w(px(COMMENT_IMAGES_W)).child(images(
+                        &format!("comment-{id}"),
+                        &comment.images,
+                        look,
+                        actions,
+                        cx,
+                    )))
+                })
                 .child(meta)
                 .when(
                     !comment.reactions.is_empty() || look.picking == Some((post, id)),
@@ -262,8 +281,16 @@ pub(super) fn comment(
 }
 
 /// Ein Bild gross, mehrere als Kacheln; ein Klick zeigt sie gross.
-fn images(post: &Post, look: &Look<'_>, actions: &PostActions, cx: &App) -> AnyElement {
-    let states: Vec<_> = post.images.iter().map(|i| look.image(i)).collect();
+/// Die Bilder eines Posts oder Kommentars; `key` macht die Element-Ids
+/// eindeutig (`post-3`, `comment-7`).
+fn images(
+    key: &str,
+    pictures: &[ChatImage],
+    look: &Look<'_>,
+    actions: &PostActions,
+    cx: &App,
+) -> AnyElement {
+    let states: Vec<_> = pictures.iter().map(|i| look.image(i)).collect();
     let ready: Vec<PathBuf> = states
         .iter()
         .filter_map(|s| match s {
@@ -275,10 +302,7 @@ fn images(post: &Post, look: &Look<'_>, actions: &PostActions, cx: &App) -> AnyE
     let shown = states.len().min(TILES);
     let more = states.len().saturating_sub(TILES);
     let mut grid = h_flex()
-        .id(ElementId::Name(SharedString::from(format!(
-            "post-images-{}",
-            post.id
-        ))))
+        .id(ElementId::Name(SharedString::from(format!("{key}-images"))))
         .w_full()
         .flex_wrap()
         .gap(px(TILE_GAP));
@@ -287,11 +311,13 @@ fn images(post: &Post, look: &Look<'_>, actions: &PostActions, cx: &App) -> AnyE
             && let ChatImageState::Ready(path) = state
             && is_gif(path)
         {
-            grid = grid.child(native_gif(post, i, path, &ready, actions));
+            grid = grid.child(native_gif((key, pictures), i, path, &ready, actions));
             continue;
         }
         let tile = div()
-            .id(("post-image", i))
+            .id(ElementId::Name(SharedString::from(format!(
+                "{key}-tile-{i}"
+            ))))
             .relative()
             .h(px(if single { SINGLE_MAX_H } else { TILE_H }))
             .when(single, gpui_kit::Styled::w_full)
@@ -312,8 +338,7 @@ fn images(post: &Post, look: &Look<'_>, actions: &PostActions, cx: &App) -> AnyE
                         img(path.clone())
                             // Mit Id spielt GPUI ein GIF ab, ohne nur das erste Bild.
                             .id(ElementId::Name(SharedString::from(format!(
-                                "post-img-{}-{i}",
-                                post.id
+                                "{key}-img-{i}"
                             ))))
                             .size_full()
                             .object_fit(if single {
@@ -353,7 +378,7 @@ fn images(post: &Post, look: &Look<'_>, actions: &PostActions, cx: &App) -> AnyE
 /// Kartenbreite verkleinert, nie vergroessert. Ohne Element-Id spielt GPUI
 /// nur das erste Bild ab.
 fn native_gif(
-    post: &Post,
+    (key, pictures): (&str, &[ChatImage]),
     i: usize,
     path: &PathBuf,
     ready: &[PathBuf],
@@ -363,8 +388,7 @@ fn native_gif(
     let (all, view) = (ready.to_vec(), Rc::clone(&actions.view));
     let mut gif = img(path.clone())
         .id(ElementId::Name(SharedString::from(format!(
-            "post-gif-{}-{i}",
-            post.id
+            "{key}-gif-{i}"
         ))))
         .max_w_full()
         .object_fit(ObjectFit::Contain)
@@ -372,7 +396,7 @@ fn native_gif(
         .on_click(move |_, window, cx| view(all.clone(), at, window, cx));
     // Groessen ueber u16 gibt es bei GIFs nicht; dann bleibt die Groesse,
     // die GPUI aus der Datei liest.
-    let size = post.images.get(i).and_then(|m| {
+    let size = pictures.get(i).and_then(|m| {
         Some((
             f32::from(u16::try_from(m.width).ok()?),
             f32::from(u16::try_from(m.height).ok()?),
