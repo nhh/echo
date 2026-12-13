@@ -1,5 +1,5 @@
-//! Der Dateibereich des eigenen Kanals (wie `FilesPane.cs`): oben der Pfad
-//! mit "Neuer Ordner" und "Hochladen …", darunter die Liste, unten die
+//! Der Dateibereich des eigenen Kanals (wie `FilesPane.cs`): oben der Pfad,
+//! darunter die Liste, unten die
 //! laufende Uebertragung und der belegte Platz. Dateien aus dem System
 //! werden durch Ablegen hochgeladen, Eintraege durch Ziehen auf einen
 //! Ordner oder eine Stufe des Pfads verschoben.
@@ -63,10 +63,6 @@ impl Render for DraggedFiles {
 /// Der ganze Bereich.
 pub(super) fn render(view: &ClientView, narrow: bool, cx: &mut Context<ClientView>) -> AnyElement {
     let files = view.client.files();
-    let snapshot = view.client.snapshot();
-    let channel_name = snapshot
-        .own_channel()
-        .map_or_else(|| "Kanal".to_owned(), |c| c.name.clone());
     let body = if files.channel() == 0 {
         note("Kein Kanal.", cx)
     } else if let Some(error) = files.error() {
@@ -91,7 +87,7 @@ pub(super) fn render(view: &ClientView, narrow: bool, cx: &mut Context<ClientVie
             this.client.upload(paths.paths().to_vec());
             this.after_change(window, cx);
         }))
-        .child(toolbar(view, &channel_name, cx))
+        .children(breadcrumb(view, cx))
         .child(div().flex_1().min_h_0().child(body))
         .child(footer(view, narrow, cx))
         .into_any_element()
@@ -143,10 +139,14 @@ fn empty(cx: &mut Context<ClientView>) -> AnyElement {
         .into_any_element()
 }
 
-/// Pfad, "Neuer Ordner", "Hochladen …".
-fn toolbar(view: &ClientView, channel_name: &str, cx: &mut Context<ClientView>) -> AnyElement {
+/// Der Pfad erst im Unterordner: in der Wurzel stuende nur der Kanalname,
+/// den der Kanalkopf schon zeigt (echo-298).
+fn breadcrumb(view: &ClientView, cx: &mut Context<ClientView>) -> Option<AnyElement> {
     let files = view.client.files();
-    let crumbs = files.breadcrumb(channel_name);
+    let crumbs = files.breadcrumb();
+    if crumbs.len() < 2 {
+        return None;
+    }
     let last = crumbs.len() - 1;
     let mut path = h_flex().flex_1().min_w_0().gap_1().overflow_hidden();
     for (i, crumb) in crumbs.into_iter().enumerate() {
@@ -184,14 +184,38 @@ fn toolbar(view: &ClientView, channel_name: &str, cx: &mut Context<ClientView>) 
             .child(crumb.label);
         path = path.child(step);
     }
-    let online = view.client.connected();
     h_flex()
         .px_6()
         .py_2()
-        .gap_2()
         .border_b_1()
         .border_color(cx.theme().border)
+        .text_sm()
         .child(path)
+        .into_any_element()
+        .into()
+}
+
+/// "Neuer Ordner" und "Hochladen …" fuer die Aktionsleiste im Kanalkopf;
+/// schmal nur als Symbole.
+pub(super) fn header_actions(
+    view: &ClientView,
+    narrow: bool,
+    cx: &mut Context<ClientView>,
+) -> AnyElement {
+    let online = view.client.connected();
+    let upload = Button::new("files-upload")
+        .primary()
+        .small()
+        .icon(IconName::Upload)
+        .disabled(!online)
+        .on_click(cx.listener(|_, _, _, cx| pick_uploads(cx)));
+    let upload = if narrow {
+        upload.tooltip("Hochladen …")
+    } else {
+        upload.label("Hochladen …")
+    };
+    h_flex()
+        .gap_1()
         .child(
             Button::new("files-folder")
                 .ghost()
@@ -204,15 +228,7 @@ fn toolbar(view: &ClientView, channel_name: &str, cx: &mut Context<ClientView>) 
                     ask_name(view, NameAsk::NewFolder, window, cx);
                 })),
         )
-        .child(
-            Button::new("files-upload")
-                .primary()
-                .small()
-                .icon(IconName::Upload)
-                .label("Hochladen …")
-                .disabled(!online)
-                .on_click(cx.listener(|_, _, _, cx| pick_uploads(cx))),
-        )
+        .child(upload)
         .into_any_element()
 }
 

@@ -14,6 +14,9 @@ use echo_core::{FileListing, TransferProgress};
 use echo_protocol::FileEntryDto;
 use parking_lot::Mutex;
 
+/// Beschriftung der Wurzelstufe im Pfad.
+const ROOT_LABEL: &str = "Dateien";
+
 /// Eine Stufe im Pfad ueber der Liste.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Crumb {
@@ -203,11 +206,12 @@ impl FilesModel {
             .collect()
     }
 
-    /// Der Pfad ueber der Liste; die Wurzel traegt den Namen des Kanals.
+    /// Der Pfad ueber der Liste; die Wurzel heisst neutral "Dateien", weil
+    /// der Kanalname schon im Kanalkopf steht (echo-298).
     #[must_use]
-    pub fn breadcrumb(&self, channel_name: &str) -> Vec<Crumb> {
+    pub fn breadcrumb(&self) -> Vec<Crumb> {
         let mut crumbs = vec![Crumb {
-            label: channel_name.to_owned(),
+            label: ROOT_LABEL.to_owned(),
             path: String::new(),
         }];
         let mut path = String::new();
@@ -577,10 +581,10 @@ mod tests {
         let mut files = FilesModel::default();
         files.open(1, at_once());
         files.enter("Raid/Logs", at_once());
-        let crumbs = files.breadcrumb("Eiskrone");
+        let crumbs = files.breadcrumb();
         let paths: Vec<_> = crumbs.iter().map(|c| c.path.as_str()).collect();
         assert_eq!(paths, ["", "Raid", "Raid/Logs"]);
-        assert_eq!(crumbs[0].label, "Eiskrone");
+        assert_eq!(crumbs[0].label, ROOT_LABEL);
         assert_eq!(join("", "a"), "a");
     }
 

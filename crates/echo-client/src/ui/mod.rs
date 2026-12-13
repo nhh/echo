@@ -507,11 +507,14 @@ impl ClientView {
                 cx.open_with_system(&path);
             }
             let apps = self.app_bar(narrow, cx);
+            let actions =
+                (self.feature == Feature::Files).then(|| files::header_actions(self, narrow, cx));
+            let header = welcome::channel_header(&snapshot, buttons, actions, narrow, cx);
             let content = v_flex()
                 .flex_1()
                 .min_w_0()
                 .min_h_0()
-                .child(welcome::channel_header(&snapshot, buttons, cx))
+                .child(header)
                 .when_some(stage, |col, stage| {
                     col.child(
                         div()
