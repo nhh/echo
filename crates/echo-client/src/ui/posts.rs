@@ -241,7 +241,10 @@ pub(super) fn comment(
                 .label("Löschen")
                 .on_click(move |_, window, cx| delete(id, window, cx)),
             )
-        });
+        })
+        // Immer da, damit auch ein Kommentar ohne Reaktion den Picker
+        // oeffnen kann (echo-294); in der Zeile mit Zeit und "Loeschen".
+        .child(reactions((post, id), &comment.reactions, look, actions, cx));
     h_flex()
         .items_start()
         .gap(px(COMMENT_AVATAR_GAP))
@@ -262,20 +265,7 @@ pub(super) fn comment(
                         cx,
                     )))
                 })
-                .child(meta)
-                .when(
-                    !comment.reactions.is_empty() || look.picking == Some((post, id)),
-                    |col| {
-                        // Buendig mit Zeit und "Loeschen", nicht mit der Blasenkante.
-                        col.child(div().pl(px(COMMENT_PAD_X)).child(reactions(
-                            (post, id),
-                            &comment.reactions,
-                            look,
-                            actions,
-                            cx,
-                        )))
-                    },
-                ),
+                .child(meta),
         )
         .into_any_element()
 }

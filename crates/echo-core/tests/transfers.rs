@@ -392,6 +392,15 @@ async fn posts_carry_images_comments_and_reactions_to_everyone() {
     })
     .await;
     assert_eq!(post.comments[0].reactions[0].emoji, "👍");
+    bob.session
+        .react_post(id, comment, "👍", false)
+        .await
+        .unwrap();
+    let post = changed(&alice.session, |p| {
+        p.comments.first().is_some_and(|c| c.reactions.is_empty())
+    })
+    .await;
+    assert!(post.comments[0].reactions.is_empty());
     alice.session.react_post(id, 0, "🎉", true).await.unwrap();
     let post = changed(&bob.session, |p| !p.reactions.is_empty()).await;
     assert!(!post.reactions[0].mine && post.reactions[0].emoji == "🎉");
