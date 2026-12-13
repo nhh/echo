@@ -36,10 +36,6 @@
   <circle cx="186" cy="256" r="42" fill="url(#source)"/>
   <path d="M247.7 182.5A96 96 0 0 1 247.7 329.5" fill="none" stroke="url(#near)" stroke-width="42" stroke-linecap="round"/>
   <path d="M291.4 130.4A164 164 0 0 1 291.4 381.6" fill="none" stroke="url(#far)" stroke-width="36" stroke-linecap="round" opacity=".85"/>
-  <g fill="none" stroke="#ffffff" stroke-linecap="round" stroke-width="3" opacity=".55">
-    <path d="M252 202A76 76 0 0 1 263 236"/>
-    <path d="M298 152A144 144 0 0 1 318 208"/>
-  </g>
 </g>
 <text x="138" y="94" font-family="Inter, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="92" font-weight="800" letter-spacing="-3.5" fill="#0e2244"><tspan fill-opacity="1">e</tspan><tspan fill-opacity="0.78">c</tspan><tspan fill-opacity="0.56">h</tspan><tspan fill-opacity="0.4">o</tspan></text>
 </svg>
