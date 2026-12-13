@@ -23,7 +23,7 @@ echo-core = { path = "crates/echo-core" }
 echo-media = { path = "crates/echo-media" }
 echo-devices = { path = "crates/echo-devices" }
 
-base64 = "0.22"
+base64 = "0.23"
 bytes = "1"
 serde = { version = "1", features = ["derive"] }
 # Kompaktes, festgelegtes Format fuer die Nachrichten (statt MemoryPack).
@@ -33,7 +33,7 @@ anyhow = "1"
 arc-swap = "1"
 clap = { version = "4", features = ["derive"] }
 dirs = "7"
-parking_lot = "0.12"
+parking_lot = "0.13"
 serde_json = "1"
 socket2 = "0.6"
 time = { version = "0.3", features = ["formatting", "macros"] }
@@ -48,16 +48,16 @@ quinn = { version = "0.11", default-features = false, features = ["runtime-tokio
 quinn-proto = { version = "0.11", default-features = false }
 rustls = { version = "0.23", default-features = false, features = ["std"] }
 # RustCrypto-Bausteine fuer den Provider.
-aes = "0.8"
-aes-gcm = "0.10"
-hkdf = "0.12"
-hmac = "0.12"
-sha2 = { version = "0.10", features = ["oid"] }
-p256 = { version = "0.13", features = ["ecdsa", "pkcs8", "pem"] }
-x25519-dalek = "2"
+aes = "0.9"
+aes-gcm = "0.11"
+hkdf = "0.13"
+hmac = "0.13"
+sha2 = { version = "0.11", features = ["oid"] }
+p256 = { version = "0.14", features = ["ecdsa", "pkcs8", "pem"] }
+x25519-dalek = "3"
 rand_core = { version = "0.6", features = ["getrandom"] }
-getrandom = "0.2"
-x509-cert = { version = "0.2", features = ["builder"] }
+getrandom = "0.4"
+x509-cert = { version = "0.3", features = ["builder"] }
 tempfile = "3"
 thiserror = "2"
 # SQLite in Rust (echo-226). Nicht das Crate `turso`: das zieht C mit. Ohne
@@ -101,7 +101,7 @@ png = "0.18"
 # `windows`-Crate: WASAPI fuer Aufnahme, Wiedergabe und Process Loopback.
 cpal = "0.18.2"
 rusty_h264 = { version = "0.17.4", default-features = false, features = ["std", "asm"] }
-wasapi = "0.26"
+wasapi = "0.28"
 # Windows Graphics Capture: Bildschirm, einzelnes Fenster, Mauszeiger. Das
 # Crate bringt auch einen Kodierer ueber Media Foundation mit; echo ruft ihn
 # nie (CLAUDE.md 5).
@@ -112,7 +112,7 @@ raw-window-handle = "0.6"
 # Was wasapi und windows-capture nicht abdecken: MMCSS, Tastenzustand,
 # Monitore mit Arbeitsbereich und DPI, Prozessnamen, Fensterstile und Tray
 # fuer das Andocken (echo-267).
-windows = { version = "0.62", features = [
+windows = { version = "0.101", features = [
   "Win32_Foundation",
   "Win32_Graphics_Gdi",
   "Win32_Storage_FileSystem",
