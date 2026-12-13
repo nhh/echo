@@ -9,6 +9,7 @@ mod chat;
 mod dialogs;
 mod dock_dialog;
 mod docking;
+mod drag;
 mod edge;
 mod emoji_dialog;
 mod emoji_picker;
@@ -85,8 +86,6 @@ pub enum Scene {
     Channel,
     /// "Bannen" fuer die erste andere Person ist offen.
     Ban,
-    /// Die Freigaben sind offen.
-    Approvals,
     /// Der Dateibereich ist gewaehlt (im schmalen Fenster mit dem
     /// Chat-Reiter).
     Files,
@@ -306,10 +305,6 @@ impl ClientView {
                 {
                     people_dialog::open_ban(cx.entity(), c.id, c.name.clone(), window, cx);
                 }
-            }
-            Scene::Approvals => {
-                self.client.open_approvals();
-                people_dialog::open_approvals(cx.entity(), window, cx);
             }
             Scene::Channel => {
                 if let Some(channel) = self.client.snapshot().own_channel().cloned() {

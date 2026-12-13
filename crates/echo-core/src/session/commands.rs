@@ -277,31 +277,6 @@ impl Session {
         .await
     }
 
-    pub async fn decide_approval(&self, fingerprint: &str, allow: bool) -> Result<(), String> {
-        let request = Message::DecideApproval {
-            fingerprint: fingerprint.to_owned(),
-            allow,
-        };
-        self.run(request, "Freigabe").await
-    }
-
-    pub async fn approvals(&self) -> Result<Vec<echo_protocol::ApprovalDto>, String> {
-        match self.ask(Message::ListApprovals).await? {
-            Message::ApprovalList { entries } => Ok(entries),
-            answer => Err(refusal(answer)),
-        }
-    }
-
-    /// Holt die Liste und legt sie als [`EventKind::Approvals`] in die
-    /// Queue; so braucht die Oberflaeche nicht auf die Antwort zu warten.
-    pub async fn load_approvals(&self) -> Result<(), String> {
-        let entries = self.approvals().await.inspect_err(|error| {
-            self.publish(EventKind::Error(format!("Freigaben: {error}")));
-        })?;
-        self.publish(EventKind::Approvals(entries));
-        Ok(())
-    }
-
     // --- Dateien (echo-20) ----------------------------------------------------
 
     /// Wie [`Self::list_files`], die Antwort kommt als `EventKind::Files`,
@@ -366,10 +341,12 @@ impl Session {
 
     /// Legt einen Post an und nennt seine Nummer; die Bilder folgen mit
     /// `upload_post_image`.
-    pub async fn create_post(&self, text: &str) -> Result<i64, String> {
+    /// `channel` ist der Kanal als Tag (echo-295), 0 ohne.
+    pub async fn create_post(&self, text: &str, channel: u64) -> Result<i64, String> {
         let answer = self
             .ask(Message::CreatePost {
                 text: text.to_owned(),
+                channel,
             })
             .await;
         match answer {
@@ -382,12 +359,23 @@ impl Session {
         }
     }
 
-    pub async fn comment_post(&self, post: i64, text: &str) -> Result<(), String> {
-        let request = Message::CommentPost {
-            post,
-            text: text.to_owned(),
-        };
-        self.run(request, "Kommentieren").await
+    /// Legt einen Kommentar an und nennt seine Nummer; Bilder folgen mit
+    /// `upload_post_image` (echo-293).
+    pub async fn comment_post(&self, post: i64, text: &str) -> Result<i64, String> {
+        let answer = self
+            .ask(Message::CommentPost {
+                post,
+                text: text.to_owned(),
+            })
+            .await;
+        match answer {
+            Ok(Message::CommentCreated { id }) => Ok(id),
+            other => {
+                let error = other.map_or_else(|e| e, refusal);
+                self.publish(EventKind::Error(format!("Kommentieren: {error}")));
+                Err(error)
+            }
+        }
     }
 
     pub async fn delete_post(&self, post: i64) -> Result<(), String> {

@@ -255,7 +255,19 @@ fn announce_dpi(h: HWND, bounds: Rect) {
             Some(LPARAM((&raw const rect) as isize)),
         );
     }
+    // Scheitert nur ohne Fenster; dann gibt es nichts anzukuendigen.
     let _ = position(h, None, bounds, SWP_NOZORDER);
+}
+
+/// Kurz ein Pixel schmaler, dann zurueck: GPUI uebernimmt Groesse und
+/// Skalierung nur aus einem WM_SIZE, und das kommt nur bei anderer Groesse.
+fn nudge_size(h: HWND, bounds: Rect) -> Result<(), DeviceError> {
+    let narrower = Rect {
+        right: bounds.right - 1,
+        ..bounds
+    };
+    position(h, None, narrower, SWP_NOZORDER)?;
+    position(h, None, bounds, SWP_NOZORDER)
 }
 
 /// Zeigen ohne Fokus oder verstecken (auch aus der Taskleiste).
@@ -265,6 +277,47 @@ pub fn show(window: NativeWindow, visible: bool) {
     // SAFETY: `ShowWindow` ist fuer jedes gueltige Fenster erlaubt; der
     // Rueckgabewert sagt nur, ob es vorher sichtbar war.
     let _ = unsafe { ShowWindow(hwnd(window), command) };
+}
+
+/// Laesst ein gerade wieder gezeigtes Fenster neu zeichnen (echo-303).
+/// `restore_frame` hat das Fenster schon versteckt angestossen, aber ein
+/// WM_SIZE am versteckten Fenster zeichnet nicht; darum noch einmal, wenn
+/// es sichtbar ist. Muss ausserhalb eines GPUI-Updates laufen, sonst
+/// verwirft GPUI das synchrone WM_SIZE (die App ist dann ausgeliehen).
+#[allow(unsafe_code)]
+pub fn repaint(window: NativeWindow) -> Result<(), DeviceError> {
+    let h = hwnd(window);
+    let mut rect = RECT::default();
+    // SAFETY: `h` ist ein Fenster dieses Threads, `rect` lebt ueber
+    // `GetWindowRect`; `IsZoomed` liest nur den Zustand des Fensters.
+    let (found, zoomed) = unsafe {
+        (
+            GetWindowRect(h, &raw mut rect).is_ok(),
+            IsZoomed(h).as_bool(),
+        )
+    };
+    if !found || zoomed {
+        // Maximiert setzt Windows die Groesse ohnehin neu.
+        return Ok(());
+    }
+    nudge_size(
+        h,
+        Rect {
+            left: rect.left,
+            top: rect.top,
+            right: rect.right,
+            bottom: rect.bottom,
+        },
+    )
+}
+
+/// Maximiert ein sichtbares Fenster, etwa nach dem Abdocken aus dem
+/// eingeklappten Zustand, wo `restore_frame` es versteckt nicht durfte.
+#[allow(unsafe_code)]
+pub fn maximize(window: NativeWindow) {
+    // SAFETY: `ShowWindow` ist fuer jedes gueltige Fenster erlaubt; der
+    // Rueckgabewert sagt nur, ob es vorher sichtbar war.
+    let _ = unsafe { ShowWindow(hwnd(window), SW_MAXIMIZE) };
 }
 
 /// Nach vorne und in den Fokus, auch aus der Taskleiste heraus.

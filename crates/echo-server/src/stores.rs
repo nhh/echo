@@ -5,7 +5,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use echo_protocol::{ApprovalState, Role, Wire};
+use echo_protocol::{Role, Wire};
 use echo_storage::{ChannelArchive, Connection, SqlarArchive, StorageError, param};
 use serde::{Deserialize, Serialize};
 
@@ -21,9 +21,8 @@ pub struct ServerSettings {
     pub port: u16,
     /// Serverpasswort im Klartext (die Datei gehoert dem Betreiber); `None` = keines.
     pub password: Option<String>,
-    /// Unbekannte Schluessel muessen erst freigeschaltet werden; bekannte
-    /// Mitglieder kommen weiter durch, damit das Einschalten niemanden
-    /// aussperrt (echo-39).
+    /// Steht nur noch fuer alte Archive in der Datei; der Server laesst
+    /// jeden Schluessel herein, die Freigaben sind weg (echo-289).
     pub require_approval: bool,
     /// Rolle fuer unbekannte Schluessel.
     pub default_role: Role,
@@ -82,18 +81,6 @@ pub(crate) struct BanEntry {
     pub(crate) by: String,
 }
 
-/// Wer angeklopft hat und wie entschieden wurde (echo-39).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Approval {
-    pub(crate) fingerprint: String,
-    pub(crate) name: String,
-    pub(crate) state: ApprovalState,
-    /// .NET-Ticks UTC.
-    pub(crate) requested: i64,
-    pub(crate) decided: i64,
-    pub(crate) decided_by: String,
-}
-
 const SCHEMA: [&str; 6] = [
     "CREATE TABLE IF NOT EXISTS settings(id INTEGER PRIMARY KEY CHECK(id = 1), json TEXT NOT NULL)",
     "CREATE TABLE IF NOT EXISTS channels(
@@ -101,20 +88,21 @@ const SCHEMA: [&str; 6] = [
         password TEXT, is_default INTEGER NOT NULL, max_clients INTEGER NOT NULL, needed_talk_power INTEGER NOT NULL)",
     "CREATE TABLE IF NOT EXISTS members(fingerprint TEXT PRIMARY KEY, role INTEGER NOT NULL, last_name TEXT NOT NULL, last_seen INTEGER NOT NULL)",
     "CREATE TABLE IF NOT EXISTS bans(fingerprint TEXT PRIMARY KEY, name TEXT NOT NULL, reason TEXT NOT NULL, until INTEGER NOT NULL, by TEXT NOT NULL)",
+    // Ungenutzt seit echo-289, bleibt fuer die Kompatibilitaet mit dem
+    // Archiv des C#-Servers.
     "CREATE TABLE IF NOT EXISTS approvals(
         fingerprint TEXT PRIMARY KEY, name TEXT NOT NULL, state INTEGER NOT NULL,
         requested INTEGER NOT NULL, decided INTEGER NOT NULL, decided_by TEXT NOT NULL)",
     "CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY, time INTEGER NOT NULL, kind TEXT NOT NULL, text TEXT NOT NULL)",
 ];
 
-/// Die Konfiguration im Server-Archiv. Mitglieder, Banns und Freigaben liegen
+/// Die Konfiguration im Server-Archiv. Mitglieder und Banns liegen
 /// zusaetzlich im Speicher, weil jeder Verbindungsaufbau sie fragt.
 #[derive(Debug)]
 pub(crate) struct ServerDatabase {
     archive: Arc<ChannelArchive>,
     members: HashMap<String, Member>,
     bans: HashMap<String, BanEntry>,
-    approvals: HashMap<String, Approval>,
 }
 
 impl ServerDatabase {
@@ -129,7 +117,6 @@ impl ServerDatabase {
             archive,
             members: HashMap::new(),
             bans: HashMap::new(),
-            approvals: HashMap::new(),
         };
         database.load()?;
         Ok(database)
@@ -168,25 +155,6 @@ impl ServerDatabase {
                 by: row.text(4)?.to_owned(),
             };
             self.bans.insert(ban.fingerprint.clone(), ban);
-        }
-
-        let approvals = self.db().read(|c| {
-            c.query(
-                "SELECT fingerprint, name, state, requested, decided, decided_by FROM approvals",
-                &[],
-            )
-        })?;
-        for row in approvals {
-            let approval = Approval {
-                fingerprint: row.text(0)?.to_owned(),
-                name: row.text(1)?.to_owned(),
-                state: approval_state_from(row.int(2)?),
-                requested: row.int(3)?,
-                decided: row.int(4)?,
-                decided_by: row.text(5)?.to_owned(),
-            };
-            self.approvals
-                .insert(approval.fingerprint.clone(), approval);
         }
         Ok(())
     }
@@ -309,47 +277,6 @@ impl ServerDatabase {
         Ok(())
     }
 
-    // --- Freigaben ------------------------------------------------------------
-
-    #[must_use]
-    pub(crate) fn approval(&self, fingerprint: &str) -> Option<&Approval> {
-        self.approvals.get(fingerprint)
-    }
-
-    pub(crate) fn approvals(&self) -> impl Iterator<Item = &Approval> {
-        self.approvals.values()
-    }
-
-    #[must_use]
-    pub(crate) fn pending_approvals(&self) -> u32 {
-        let pending = self
-            .approvals
-            .values()
-            .filter(|a| a.state == ApprovalState::Pending)
-            .count();
-        u32::try_from(pending).unwrap_or(u32::MAX)
-    }
-
-    pub(crate) fn save_approval(&mut self, approval: Approval) -> Result<(), StorageError> {
-        self.db().write(|c| {
-            c.execute(
-                "INSERT OR REPLACE INTO approvals(fingerprint, name, state, requested, decided, decided_by)
-                 VALUES(?1, ?2, ?3, ?4, ?5, ?6)",
-                &[
-                    param::text(&approval.fingerprint),
-                    param::text(&approval.name),
-                    param::int(approval.state as i64),
-                    param::int(approval.requested),
-                    param::int(approval.decided),
-                    param::text(&approval.decided_by),
-                ],
-            )
-        })?;
-        self.approvals
-            .insert(approval.fingerprint.clone(), approval);
-        Ok(())
-    }
-
     // --- Ereignisse -----------------------------------------------------------
 
     /// Haengt ein Ereignis an. Scheitert das (volles Laufwerk), laeuft der
@@ -394,14 +321,6 @@ fn role_from(value: i64) -> Role {
         2 => Role::Admin,
         3 => Role::Owner,
         _ => Role::Guest,
-    }
-}
-
-fn approval_state_from(value: i64) -> ApprovalState {
-    match value {
-        1 => ApprovalState::Allowed,
-        2 => ApprovalState::Denied,
-        _ => ApprovalState::Pending,
     }
 }
 
@@ -452,7 +371,7 @@ mod tests {
     }
 
     #[test]
-    fn members_bans_and_approvals_survive_a_reopen() {
+    fn members_and_bans_survive_a_reopen() {
         let dir = tempfile::TempDir::new().unwrap();
         let path = dir.path().join("server.sqlar");
         {
@@ -482,15 +401,6 @@ mod tests {
                 by: "SHA256:a".into(),
             })
             .unwrap();
-            db.save_approval(Approval {
-                fingerprint: "SHA256:e".into(),
-                name: "Eve".into(),
-                state: ApprovalState::Pending,
-                requested: ticks::now(),
-                decided: 0,
-                decided_by: String::new(),
-            })
-            .unwrap();
             db.log_event("test", "Eintrag");
         }
 
@@ -499,9 +409,6 @@ mod tests {
         assert_eq!(db.member("SHA256:a").unwrap().last_name, "Alice");
         assert!(db.active_ban("SHA256:m").is_some());
         assert!(db.active_ban("SHA256:old").is_none());
-        assert_eq!(db.pending_approvals(), 1);
-        assert_eq!(db.approvals().count(), 1);
-        assert_eq!(db.approval("SHA256:e").unwrap().name, "Eve");
     }
 
     #[test]
@@ -528,7 +435,6 @@ mod tests {
     fn unknown_numbers_map_to_the_safe_side() {
         assert_eq!(role_from(9), Role::Guest);
         assert_eq!(role_from(3), Role::Owner);
-        assert_eq!(approval_state_from(9), ApprovalState::Pending);
         assert_eq!(narrow(i64::MAX), i32::MAX);
         assert_eq!(narrow(i64::MIN), i32::MIN);
         assert_eq!(unsigned(-1), 0);

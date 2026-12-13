@@ -328,18 +328,76 @@ async fn posts_carry_images_comments_and_reactions_to_everyone() {
         .await
     };
 
-    let id = alice.session.create_post("Raid heute Abend").await.unwrap();
+    let id = alice
+        .session
+        .create_post("Raid heute Abend", 0)
+        .await
+        .unwrap();
     assert_eq!(
         changed(&bob.session, |_| true).await.text,
         "Raid heute Abend"
     );
+
+    // Ein Kanal als Tag (echo-295): der Name kommt vom Server mit, ein
+    // unbekannter Kanal wird kein Tag.
+    let lobby = alice.session.snapshot().own_channel().unwrap().clone();
+    alice
+        .session
+        .create_post("Getaggt", lobby.id)
+        .await
+        .unwrap();
+    let tagged = changed(&bob.session, |p| p.text == "Getaggt").await;
+    assert_eq!(
+        (tagged.channel, tagged.channel_name),
+        (lobby.id, lobby.name)
+    );
+    alice.session.create_post("Ins Leere", 9999).await.unwrap();
+    let untagged = changed(&bob.session, |p| p.text == "Ins Leere").await;
+    assert_eq!((untagged.channel, untagged.channel_name.as_str()), (0, ""));
+
+    // Ein geloeschter Kanal laesst den Tag als Text stehen (echo-295).
+    alice
+        .session
+        .create_channel(echo_core::ChannelDraft {
+            name: "Raid".into(),
+            parent: 0,
+            permanent: true,
+            password: None,
+            max_clients: -1,
+            topic: None,
+        })
+        .await
+        .unwrap();
+    until(&alice.session, |s| {
+        s.channels.iter().any(|c| c.name == "Raid")
+    })
+    .await;
+    let raid = alice
+        .session
+        .snapshot()
+        .channels
+        .iter()
+        .find(|c| c.name == "Raid")
+        .unwrap()
+        .id;
+    alice.session.create_post("Im Raid", raid).await.unwrap();
+    changed(&bob.session, |p| p.text == "Im Raid").await;
+    alice.session.delete_channel(raid).await.unwrap();
+    until(&bob.session, |s| s.channel(raid).is_none()).await;
+    bob.session.load_posts(0).await.unwrap();
+    let kept = event(&bob.session, |k| match k {
+        EventKind::Posts { posts, .. } => posts.iter().find(|p| p.text == "Im Raid").cloned(),
+        _ => None,
+    })
+    .await;
+    assert_eq!((kept.channel, kept.channel_name.as_str()), (raid, "Raid"));
 
     let gif = alice.dir.path().join("plan.gif");
     std::fs::write(&gif, fake_gif(4000)).unwrap();
     let progress = TransferProgress::default();
     alice
         .session
-        .upload_post_image(id, &gif, (64, 64), &progress)
+        .upload_post_image((id, 0), &gif, (64, 64), &progress)
         .await
         .unwrap();
     assert_eq!(
@@ -352,17 +410,37 @@ async fn posts_carry_images_comments_and_reactions_to_everyone() {
     // Bilder nur an eigene Posts.
     let foreign = bob
         .session
-        .upload_post_image(id, &gif, (64, 64), &progress)
+        .upload_post_image((id, 0), &gif, (64, 64), &progress)
         .await;
     assert!(
         matches!(foreign, Err(TransferError::Refused(_))),
         "{foreign:?}"
     );
 
-    bob.session.comment_post(id, "Bin dabei").await.unwrap();
+    let comment = bob.session.comment_post(id, "Bin dabei").await.unwrap();
     let post = changed(&alice.session, |p| !p.comments.is_empty()).await;
     assert_eq!(post.comments[0].text, "Bin dabei");
-    let comment = post.comments[0].id;
+    assert_eq!(post.comments[0].id, comment);
+    // Bilder auch im Kommentar (echo-293), aber nur im eigenen.
+    let bob_gif = bob.dir.path().join("ja.gif");
+    std::fs::write(&bob_gif, fake_gif(4000)).unwrap();
+    bob.session
+        .upload_post_image((id, comment), &bob_gif, (64, 64), &progress)
+        .await
+        .unwrap();
+    let post = changed(&alice.session, |p| {
+        p.comments.first().is_some_and(|c| !c.images.is_empty())
+    })
+    .await;
+    assert_eq!(post.comments[0].images.len(), 1);
+    let foreign = alice
+        .session
+        .upload_post_image((id, comment), &gif, (64, 64), &progress)
+        .await;
+    assert!(
+        matches!(foreign, Err(TransferError::Refused(_))),
+        "{foreign:?}"
+    );
     bob.session
         .react_post(id, comment, "👍", true)
         .await
@@ -372,6 +450,15 @@ async fn posts_carry_images_comments_and_reactions_to_everyone() {
     })
     .await;
     assert_eq!(post.comments[0].reactions[0].emoji, "👍");
+    bob.session
+        .react_post(id, comment, "👍", false)
+        .await
+        .unwrap();
+    let post = changed(&alice.session, |p| {
+        p.comments.first().is_some_and(|c| c.reactions.is_empty())
+    })
+    .await;
+    assert!(post.comments[0].reactions.is_empty());
     alice.session.react_post(id, 0, "🎉", true).await.unwrap();
     let post = changed(&bob.session, |p| !p.reactions.is_empty()).await;
     assert!(!post.reactions[0].mine && post.reactions[0].emoji == "🎉");
@@ -382,8 +469,8 @@ async fn posts_carry_images_comments_and_reactions_to_everyone() {
         _ => None,
     })
     .await;
-    assert_eq!(page.0.len(), 1);
-    assert!(page.0[0].own && !page.1);
+    assert_eq!(page.0.len(), 4, "mit den drei getaggten");
+    assert!(page.0[3].own && page.0[3].id == id && !page.1);
 
     // Fremdes loeschen darf ein Mitglied nicht.
     assert!(bob.session.delete_post(id).await.is_err());

@@ -44,15 +44,6 @@ pub enum StreamKind {
     Screen,
 }
 
-/// Wo ein Schluessel steht, wenn der Server Freigaben verlangt (echo-39).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub enum ApprovalState {
-    /// Hat angeklopft und wartet.
-    Pending,
-    Allowed,
-    Denied,
-}
-
 /// Ein Kanal, wie beide Seiten ihn sehen. `order` ist die ID des Vorgaengers
 /// unter demselben Elternkanal (0 = erster), damit die Sortierung des
 /// Clients sich nicht von der des Servers unterscheidet.
@@ -132,15 +123,6 @@ pub struct ShapeDto {
     pub json: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ApprovalDto {
-    pub fingerprint: String,
-    pub name: String,
-    /// Unix-Millisekunden.
-    pub requested: i64,
-    pub state: ApprovalState,
-}
-
 /// Ein Bild im Chat (echo-166). `id` vergibt der Server; Breite und Hoehe
 /// nennt der Absender, damit der Verlauf den Platz reserviert, bevor das
 /// Bild geladen ist.
@@ -199,6 +181,10 @@ pub struct PostDto {
     pub images: Vec<ChatImageDto>,
     pub reactions: Vec<ReactionDto>,
     pub comments: Vec<CommentDto>,
+    /// Der Kanal als Tag (echo-295), 0 ohne; der Name bleibt, auch wenn der
+    /// Kanal geloescht ist.
+    pub channel: u64,
+    pub channel_name: String,
 }
 
 /// Ein Kommentar unter einem Post.
@@ -209,6 +195,8 @@ pub struct CommentDto {
     pub author: String,
     pub author_name: String,
     pub text: String,
+    /// Bilder und GIFs des Kommentars (echo-293), wie bei Posts.
+    pub images: Vec<ChatImageDto>,
     pub reactions: Vec<ReactionDto>,
 }
 
@@ -478,20 +466,30 @@ pub enum Message {
     /// die Bilder folgen koennen.
     CreatePost {
         text: String,
+        /// Der Kanal als Tag (echo-295), 0 ohne.
+        channel: u64,
     },
     PostCreated {
         id: i64,
     },
-    /// Ein Bild an einen eigenen Post; die Antwort ist ein `TransferTicket`.
+    /// Ein Bild an einen eigenen Post oder, mit `comment` ungleich 0, an
+    /// einen eigenen Kommentar darunter (echo-293); die Antwort ist ein
+    /// `TransferTicket`.
     RequestPostImage {
         post: i64,
+        comment: i64,
         size: u64,
         width: u32,
         height: u32,
     },
+    /// Die Antwort `CommentCreated` nennt die Nummer, damit Bilder folgen
+    /// koennen; der Text darf leer sein, wenn welche folgen.
     CommentPost {
         post: i64,
         text: String,
+    },
+    CommentCreated {
+        id: i64,
     },
     /// Eigene Posts und Kommentare loescht der Autor, fremde ein Admin.
     DeletePost {
@@ -632,20 +630,6 @@ pub enum Message {
     /// fliessen auf demselben Stream die reinen Bytes.
     TransferHello {
         token: String,
-    },
-
-    // --- Freigaben (echo-39) ------------------------------------------------
-    ListApprovals,
-    ApprovalList {
-        entries: Vec<ApprovalDto>,
-    },
-    DecideApproval {
-        fingerprint: String,
-        allow: bool,
-    },
-    /// Die Liste hat sich geaendert, `pending` wartet noch.
-    ApprovalsChanged {
-        pending: u32,
     },
 
     // --- Ereignisse des Servers ---------------------------------------------

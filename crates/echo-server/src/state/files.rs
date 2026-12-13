@@ -334,7 +334,7 @@ impl ServerState {
         if let Some(image) = &transfer.image {
             let result = match (&image.emoji, image.post) {
                 (Some(name), _) => self.complete_emoji(transfer, image, name, temp),
-                (None, Some(post)) => self.complete_post_image(transfer, image, post, temp),
+                (None, Some(target)) => self.complete_post_image(transfer, image, target, temp),
                 (None, None) => self.complete_chat_image(transfer, image, temp),
             };
             let _ = std::fs::remove_file(temp);

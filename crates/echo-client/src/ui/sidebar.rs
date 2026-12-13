@@ -1,6 +1,6 @@
-//! Die Seitenleiste: oben der Server mit Status und Menue, in der Mitte der
-//! Baum, unten die Eigenleiste mit Pegel und den Knoepfen fuer Mikrofon,
-//! Ton, Abwesend und Einstellungen.
+//! Die Seitenleiste: oben der Server mit Status und Menue, direkt darunter
+//! die Eigenleiste mit Pegel und den Knoepfen fuer Mikrofon, Ton, Abwesend
+//! und Einstellungen (echo-286), darunter der Baum.
 
 use echo_core::{ConnectionState, ServerSnapshot};
 use gpui_kit::assets::IconName;
@@ -23,14 +23,14 @@ use super::ClientView;
 use crate::channels::{ChannelRights, top_level_rights};
 use crate::client::{Me, Presence, ServerInfo};
 use crate::dock::Edge;
-use crate::people::may_approve;
+use crate::people::may_manage_emojis;
 
 const HEADER_H: f32 = 64.0;
 const METER_H: f32 = 4.0;
 const PERCENT: f32 = 100.0;
 
 /// Die Seitenleiste. Mit `narrow` (das schmale Fenster, echo-269) steht
-/// zwischen Kopf und Eigenleiste statt des Baums ein Reiter "Kanäle" oder
+/// unter der Eigenleiste statt des Baums ein Reiter "Kanäle" oder
 /// "Chat" mit `narrow` als Inhalt des zweiten.
 pub(super) fn render(
     view: &mut ClientView,
@@ -60,16 +60,16 @@ pub(super) fn render(
             &info,
             panel_state(view),
             top_level_rights(snapshot),
-            approvals_entry(view, snapshot),
+            manages_emojis(view, snapshot),
             cx,
         ))
+        .child(self_bar(&me, view.client.sharing(), cx))
         .children(narrow_tabs)
         .child(div().flex_1().min_h_0().child(middle))
-        .child(self_bar(&me, view.client.sharing(), cx))
         .into_any_element()
 }
 
-/// Was im schmalen Fenster zwischen Kopf und Eigenleiste steht.
+/// Was im schmalen Fenster unter der Eigenleiste steht.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(super) enum NarrowTab {
     #[default]
@@ -157,16 +157,16 @@ fn panel_buttons(panel: PanelState, cx: &mut Context<ClientView>) -> impl IntoEl
         )
 }
 
-/// "Freigaben …" mit der Zahl der Wartenden, nur fuer wer zulassen darf.
-fn approvals_entry(view: &ClientView, snapshot: &ServerSnapshot) -> Option<u32> {
-    (view.client.connected() && may_approve(snapshot)).then(|| view.client.pending_approvals())
+/// Ob das Menue "Eigene Emojis …" zeigt: nur verbunden und mit dem Recht dazu.
+fn manages_emojis(view: &ClientView, snapshot: &ServerSnapshot) -> bool {
+    view.client.connected() && may_manage_emojis(snapshot)
 }
 
 fn header(
     info: &ServerInfo,
     panel: PanelState,
     rights: ChannelRights,
-    approvals: Option<u32>,
+    emoji_admin: bool,
     cx: &mut Context<ClientView>,
 ) -> impl IntoElement {
     let connected = info.state != ConnectionState::Disconnected;
@@ -183,7 +183,7 @@ fn header(
         .tooltip("Menü")
         .dropdown_menu(move |menu, _, _| {
             let (connect, settings, disconnect) = (view.clone(), view.clone(), view.clone());
-            let (dock, channel, approve) = (view.clone(), view.clone(), view.clone());
+            let (dock, channel) = (view.clone(), view.clone());
             let emojis = view.clone();
             menu.item(
                 PopupMenuItem::new("Verbinden …").on_click(move |_, window, cx| {
@@ -209,18 +209,8 @@ fn header(
                         super::channel_dialog::open_create(channel.clone(), 0, rights, window, cx);
                     }),
             )
-            .when_some(approvals, |menu, pending| {
-                let label = if pending == 0 {
-                    "Freigaben …".to_owned()
-                } else {
-                    format!("Freigaben ({pending}) …")
-                };
-                menu.item(PopupMenuItem::new(label).on_click(move |_, window, cx| {
-                    approve.update(cx, |v, _| v.client.open_approvals());
-                    super::people_dialog::open_approvals(approve.clone(), window, cx);
-                }))
-                // Wer zulassen darf, ist Admin und pflegt auch die Emojis.
-                .item(
+            .when(emoji_admin, |menu| {
+                menu.item(
                     PopupMenuItem::new("Eigene Emojis …").on_click(move |_, window, cx| {
                         super::emoji_dialog::open(&emojis, window, cx);
                     }),
@@ -374,7 +364,7 @@ fn self_bar(me: &Me, sharing: bool, cx: &mut Context<ClientView>) -> impl IntoEl
         .pt_3()
         .pb_2()
         .gap_3()
-        .border_t_1()
+        .border_b_1()
         .border_color(cx.theme().sidebar_border)
         .child(
             h_flex()

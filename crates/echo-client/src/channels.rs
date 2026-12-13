@@ -1,8 +1,8 @@
 //! Was mit einem Kanal geht, ohne Fenster gerechnet (echo-275): welche
-//! Eintraege das Menue anbietet, wohin ein gezogener Kanal faellt und wohin
-//! "Nach oben"/"Nach unten" ihn stellen. Der Server prueft dieselben Regeln
-//! (`Rights`) noch einmal; hier geht es nur darum, nichts anzubieten, was er
-//! ohnehin ablehnt.
+//! Eintraege das Menue anbietet und wohin ein gezogener Kanal faellt;
+//! umsortiert wird nur per Drag and Drop (echo-288). Der Server prueft
+//! dieselben Regeln (`Rights`) noch einmal; hier geht es nur darum, nichts
+//! anzubieten, was er ohnehin ablehnt.
 
 use echo_core::{ChannelInfo, ServerSnapshot, children_of};
 use echo_protocol::Rights;
@@ -110,27 +110,6 @@ pub fn placement(
     (place != (moving.parent, moving.order)).then_some(place)
 }
 
-/// "Nach oben" (`up`) oder "Nach unten" unter denselben Geschwistern.
-#[must_use]
-pub fn step(snapshot: &ServerSnapshot, channel: u64, up: bool) -> Option<(u64, u64)> {
-    let moving = snapshot.channel(channel)?;
-    let row: Vec<u64> = children_of(&snapshot.channels, moving.parent)
-        .into_iter()
-        .map(|c| c.id)
-        .collect();
-    let at = row.iter().position(|id| *id == channel)?;
-    let after = if up {
-        match at {
-            0 => return None,
-            1 => 0,
-            _ => row[at - 2],
-        }
-    } else {
-        *row.get(at + 1)?
-    };
-    Some((moving.parent, after))
-}
-
 /// Ob `id` unter `ancestor` liegt oder er selbst ist.
 #[must_use]
 pub fn is_within(snapshot: &ServerSnapshot, id: u64, ancestor: u64) -> bool {
@@ -231,17 +210,6 @@ mod tests {
         assert_eq!(placement(&s, 2, 4, Zone::Into), None, "in sich selbst");
         assert_eq!(placement(&s, 2, 2, Zone::Into), None);
         assert_eq!(placement(&s, 2, 99, Zone::Into), None);
-    }
-
-    #[test]
-    fn steps_up_and_down_between_siblings() {
-        let s = snapshot(Some(Role::Admin));
-        assert_eq!(step(&s, 1, true), None);
-        assert_eq!(step(&s, 2, true), Some((0, 0)));
-        assert_eq!(step(&s, 3, true), Some((0, 1)));
-        assert_eq!(step(&s, 1, false), Some((0, 2)));
-        assert_eq!(step(&s, 3, false), None);
-        assert_eq!(step(&s, 4, false), Some((2, 5)));
         assert!(is_within(&s, 5, 2) && !is_within(&s, 2, 5));
     }
 }

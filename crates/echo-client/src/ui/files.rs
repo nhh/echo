@@ -48,17 +48,7 @@ pub(super) struct DraggedFiles {
 
 impl Render for DraggedFiles {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        h_flex()
-            .px_2()
-            .py_1()
-            .gap_1()
-            .rounded_md()
-            .bg(cx.theme().popover)
-            .border_1()
-            .border_color(cx.theme().border)
-            .text_sm()
-            .child(Icon::new(IconName::File).xsmall())
-            .child(self.label.clone())
+        super::drag::drag_chip(IconName::File, self.label.clone(), cx)
     }
 }
 

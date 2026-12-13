@@ -35,34 +35,19 @@ struct Args {
     /// Serverpasswort (wird gespeichert; "" entfernt es).
     #[arg(long)]
     password: Option<String>,
-
-    /// Unbekannte muessen erst freigeschaltet werden: on oder off (wird gespeichert).
-    #[arg(long, value_parser = parse_switch)]
-    approval: Option<bool>,
-}
-
-fn parse_switch(value: &str) -> Result<bool, String> {
-    match value {
-        "on" | "an" | "true" => Ok(true),
-        "off" | "aus" | "false" => Ok(false),
-        other => Err(format!("on oder off erwartet, nicht „{other}“")),
-    }
 }
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     let args = Args::parse();
     let paths = ServerPaths::new(args.data).context("Datenordner nicht anlegbar")?;
-    if args.name.is_some() || args.password.is_some() || args.approval.is_some() {
+    if args.name.is_some() || args.password.is_some() {
         EchoServer::update_settings(&paths, |settings| {
             if let Some(name) = args.name {
                 settings.name = name;
             }
             if let Some(password) = args.password {
                 settings.password = (!password.is_empty()).then_some(password);
-            }
-            if let Some(approval) = args.approval {
-                settings.require_approval = approval;
             }
         })
         .context("Einstellungen nicht gespeichert")?;

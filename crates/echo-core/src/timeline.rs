@@ -20,6 +20,10 @@ pub struct Post {
     pub reactions: Vec<Reaction>,
     /// Alle Kommentare, aelteste zuerst.
     pub comments: Vec<Comment>,
+    /// Der Kanal als Tag (echo-295): Kennung (0 ohne) und Name, der auch
+    /// nach dem Loeschen des Kanals stehen bleibt.
+    pub channel: u64,
+    pub channel_name: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -29,6 +33,7 @@ pub struct Comment {
     pub author: String,
     pub own: bool,
     pub text: String,
+    pub images: Vec<ChatImage>,
     pub reactions: Vec<Reaction>,
 }
 
@@ -50,6 +55,8 @@ impl Post {
                 .iter()
                 .map(|c| comment(c, own_fingerprint))
                 .collect(),
+            channel: dto.channel,
+            channel_name: dto.channel_name.clone(),
         }
     }
 
@@ -69,6 +76,7 @@ fn comment(dto: &CommentDto, own: &str) -> Comment {
         author: dto.author_name.clone(),
         own: dto.author == own,
         text: dto.text.clone(),
+        images: dto.images.iter().map(image).collect(),
         reactions: reactions(&dto.reactions, own),
     }
 }
@@ -114,6 +122,7 @@ mod tests {
             author: "b".into(),
             author_name: "Bob".into(),
             text: format!("k{id}"),
+            images: Vec::new(),
             reactions: Vec::new(),
         };
         PostDto {
@@ -130,6 +139,8 @@ mod tests {
             }],
             reactions: thumbs,
             comments: (1..=5).map(comment).collect(),
+            channel: 4,
+            channel_name: "Battlefield".into(),
         }
     }
 

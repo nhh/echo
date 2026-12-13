@@ -12,13 +12,13 @@ use std::time::{Duration, Instant};
 use echo_core::{
     ChannelDraft, ChatArchive, ChatImage, ChatImageLoader, ChatImageState, ChatLine, ChatScope,
     ConnectOptions, ConnectionState, CustomEmoji, EventKind, ServerSnapshot, SystemKind,
-    children_of, custom_name,
+    custom_name,
 };
-use echo_protocol::{ApprovalDto, Role, StreamKind};
+use echo_protocol::{Role, StreamKind};
 use echo_storage::{ClientDatabase, Favorite};
 use time::UtcOffset;
 
-use crate::channels::{Zone, placement, step};
+use crate::channels::{Zone, placement};
 use crate::chat::{ChatModel, ConversationKind};
 use crate::dock::{BarInfo, Edge, MuteLevel, Person};
 use crate::files::{FilesModel, Transfers};
@@ -197,10 +197,6 @@ pub struct Client {
     was_connected: bool,
     notices: Vec<Notice>,
     prompts: Vec<Prompt>,
-    /// So viele klopfen an (echo-39); nur fuer Admins von Belang.
-    pending_approvals: u32,
-    /// Die zuletzt geholte Liste; `None`, solange der Dialog zu ist.
-    approvals: Option<Vec<ApprovalDto>>,
     /// Holt Chatbilder in den Cache; ohne ihn (in Tests) bleiben sie
     /// Platzhalter.
     images: Option<ChatImageLoader>,
@@ -248,8 +244,6 @@ impl Client {
             was_connected: false,
             notices: Vec::new(),
             prompts: Vec::new(),
-            pending_approvals: 0,
-            approvals: None,
             images: None,
             files: FilesModel::default(),
             image_sends: Transfers::default(),
@@ -682,12 +676,6 @@ impl Client {
             | EventKind::BoardPointer { .. }
             // Kino teilt dieser Client nicht.
             | EventKind::KeyframeRequested { .. } => {}
-            EventKind::ApprovalsChanged { pending } => self.approvals_changed(pending),
-            EventKind::Approvals(entries) => {
-                if self.approvals.is_some() {
-                    self.approvals = Some(entries);
-                }
-            }
             EventKind::Poke { from, text, .. } => {
                 let line = ChatLine {
                     from: from.clone(),
@@ -916,27 +904,6 @@ impl Client {
         self.move_channel(dragged, place);
     }
 
-    /// "Nach oben" (`up`) oder "Nach unten".
-    pub fn step_channel(&mut self, channel: u64, up: bool) {
-        let place = step(&self.link.snapshot(), channel, up);
-        self.move_channel(channel, place);
-    }
-
-    /// Auf die oberste Ebene, ans Ende.
-    pub fn lift_channel(&mut self, channel: u64) {
-        let snapshot = self.link.snapshot();
-        let last = children_of(&snapshot.channels, 0)
-            .into_iter()
-            .map(|c| c.id)
-            .rfind(|id| *id != channel)
-            .unwrap_or(0);
-        let place = snapshot
-            .channel(channel)
-            .is_some_and(|c| c.parent != 0)
-            .then_some((0, last));
-        self.move_channel(channel, place);
-    }
-
     fn move_channel(&mut self, channel: u64, place: Option<(u64, u64)>) {
         if let Some((parent, after)) = place {
             self.link.perform(Action::MoveChannel {
@@ -988,42 +955,6 @@ impl Client {
                 role,
             });
         }
-    }
-
-    #[must_use]
-    pub fn pending_approvals(&self) -> u32 {
-        self.pending_approvals
-    }
-
-    /// Die Liste fuer den Dialog; `None`, solange er zu ist.
-    #[must_use]
-    pub fn approvals(&self) -> Option<&[ApprovalDto]> {
-        self.approvals.as_deref()
-    }
-
-    /// Der Dialog geht auf: Liste holen und aktuell halten.
-    pub fn open_approvals(&mut self) {
-        self.approvals = Some(Vec::new());
-        self.link.perform(Action::LoadApprovals);
-    }
-
-    /// Mit offenem Dialog gleich die neue Liste holen.
-    fn approvals_changed(&mut self, pending: u32) {
-        self.pending_approvals = pending;
-        if self.approvals.is_some() {
-            self.link.perform(Action::LoadApprovals);
-        }
-    }
-
-    pub fn close_approvals(&mut self) {
-        self.approvals = None;
-    }
-
-    pub fn decide_approval(&mut self, fingerprint: &str, allow: bool) {
-        self.link.perform(Action::DecideApproval {
-            fingerprint: fingerprint.to_owned(),
-            allow,
-        });
     }
 
     /// Oeffnet das private Gespraech mit `client`.
@@ -1079,11 +1010,32 @@ impl Client {
     }
 
     /// Ein neuer Post; Bilder gehen danach hoch und erscheinen am Post.
-    pub fn create_post(&mut self, text: String, images: Vec<PathBuf>) {
+    /// `channel` ist der Kanal als Tag (echo-295), 0 ohne.
+    pub fn create_post(&mut self, text: String, channel: u64, images: Vec<PathBuf>) {
         if text.trim().is_empty() && images.is_empty() {
             return;
         }
-        let images = images
+        let images = self.image_transfers(images);
+        self.link.perform(Action::CreatePost {
+            text,
+            channel,
+            images,
+        });
+    }
+
+    /// Ein Kommentar, auch nur mit Bildern (echo-293).
+    pub fn comment_post(&mut self, post: i64, text: String, images: Vec<PathBuf>) {
+        if text.trim().is_empty() && images.is_empty() {
+            return;
+        }
+        let images = self.image_transfers(images);
+        self.link
+            .perform(Action::CommentPost { post, text, images });
+    }
+
+    /// Je Bild ein sichtbarer Upload in der Liste der Uebertragungen.
+    fn image_transfers(&mut self, images: Vec<PathBuf>) -> Vec<(PathBuf, crate::files::Transfer)> {
+        images
             .into_iter()
             .map(|path| {
                 let name = path
@@ -1092,14 +1044,7 @@ impl Client {
                 let transfer = self.image_sends.add(crate::files::Direction::Up, &name);
                 (path, transfer)
             })
-            .collect();
-        self.link.perform(Action::CreatePost { text, images });
-    }
-
-    pub fn comment_post(&mut self, post: i64, text: String) {
-        if !text.trim().is_empty() {
-            self.link.perform(Action::CommentPost { post, text });
-        }
+            .collect()
     }
 
     pub fn delete_post(&mut self, post: i64) {

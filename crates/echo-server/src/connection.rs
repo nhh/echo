@@ -456,10 +456,6 @@ fn answer(state: &Arc<ServerState>, client: &Client, message: Message) -> Answer
             Ok(None)
         }
         Message::Poke { client_id, text } => done(state.poke(client, client_id, &text)),
-        Message::ListApprovals => state.list_approvals(client).map(Some),
-        Message::DecideApproval { fingerprint, allow } => {
-            done(state.decide_approval(client, &fingerprint, allow))
-        }
         request @ (Message::ListFiles { .. }
         | Message::CreateFolder { .. }
         | Message::RenameFile { .. }
@@ -703,11 +699,12 @@ fn file_request(state: &Arc<ServerState>, client: &Client, message: Message) -> 
         Message::DeleteEmoji { name } => done(state.delete_emoji(client, &name)),
         Message::RequestPostImage {
             post,
+            comment,
             size,
             width,
             height,
         } => state
-            .begin_post_image(client, post, size, (width, height))
+            .begin_post_image(client, (post, comment), size, (width, height))
             .map(Some),
         Message::RequestImageDownload { archive, image_id } => state
             .begin_image_download(client, &archive, &image_id)
@@ -720,8 +717,10 @@ fn file_request(state: &Arc<ServerState>, client: &Client, message: Message) -> 
 fn answer_timeline(state: &ServerState, client: &Client, message: Message) -> Answer {
     match message {
         Message::LoadPosts { before } => state.load_posts(before).map(Some),
-        Message::CreatePost { text } => state.create_post(client, &text).map(Some),
-        Message::CommentPost { post, text } => done(state.comment_post(client, post, &text)),
+        Message::CreatePost { text, channel } => {
+            state.create_post(client, &text, channel).map(Some)
+        }
+        Message::CommentPost { post, text } => state.comment_post(client, post, &text).map(Some),
         Message::DeletePost { post } => done(state.delete_post(client, post)),
         Message::DeleteComment { comment } => done(state.delete_comment(client, comment)),
         Message::ReactPost {

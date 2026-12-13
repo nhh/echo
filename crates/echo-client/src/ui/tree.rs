@@ -176,21 +176,6 @@ fn channel_menu(
                 }),
         );
     }
-    if rights.edit {
-        menu = menu
-            .separator()
-            .item(act("Nach oben", IconName::ArrowUp, |v, id| {
-                v.client.step_channel(id, true);
-            }))
-            .item(act("Nach unten", IconName::ArrowDown, |v, id| {
-                v.client.step_channel(id, false);
-            }));
-        if channel.parent != 0 {
-            menu = menu.item(act("Auf oberste Ebene", IconName::ChevronsUp, |v, id| {
-                v.client.lift_channel(id);
-            }));
-        }
-    }
     if rights.delete {
         let (delete, name) = (owner.clone(), channel.display_name().to_owned());
         menu = menu.separator().item(
@@ -243,17 +228,7 @@ struct DraggedChannel {
 
 impl Render for DraggedChannel {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        h_flex()
-            .px_2()
-            .py_1()
-            .gap_1()
-            .rounded_md()
-            .bg(cx.theme().popover)
-            .border_1()
-            .border_color(cx.theme().border)
-            .text_sm()
-            .child(Icon::new(IconName::Hash).xsmall())
-            .child(self.name.clone())
+        super::drag::drag_chip(IconName::Hash, self.name.clone(), cx)
     }
 }
 

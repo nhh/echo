@@ -187,11 +187,12 @@ impl Session {
         .await
     }
 
-    /// Ein Bild an einen eigenen Post (echo-285); der Post kommt danach als
-    /// `PostChanged` mit dem Bild.
+    /// Ein Bild an einen eigenen Post (echo-285) oder, mit `comment`
+    /// ungleich 0, an einen eigenen Kommentar (echo-293); der Post kommt
+    /// danach als `PostChanged` mit dem Bild.
     pub async fn upload_post_image(
         &self,
-        post: i64,
+        (post, comment): (i64, i64),
         path: &Path,
         size: (u32, u32),
         progress: &TransferProgress,
@@ -203,6 +204,7 @@ impl Session {
         let ticket = self
             .ticket(Message::RequestPostImage {
                 post,
+                comment,
                 size: bytes,
                 width: size.0,
                 height: size.1,

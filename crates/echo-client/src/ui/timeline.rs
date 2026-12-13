@@ -9,6 +9,7 @@ use echo_core::timeline::Post;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Textarea, TextareaState};
+use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::{ActiveTheme as _, Sizable as _, WindowExt as _, h_flex, v_flex};
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, ElementId, Entity, ExternalPaths, FocusHandle,
@@ -20,7 +21,7 @@ use gpui_kit::{
 use super::ClientView;
 use super::emoji_picker::{EmojiPicker, Picked};
 use super::posts::{COLUMN_W, Look, PostActions, Target, comment, post_body};
-use crate::timeline::SHOWN_COMMENTS;
+use crate::timeline::{ChannelFilter, SHOWN_COMMENTS};
 
 /// Breite des Drawers mit dem Thread; schmaler, wenn das Fenster es ist.
 const THREAD_W: f32 = 460.0;
@@ -32,6 +33,10 @@ pub(super) struct TimelineUi {
     attached: Vec<PathBuf>,
     picker: Entity<EmojiPicker>,
     picking: Option<Target>,
+    /// Der Kanal, mit dem der naechste Post getaggt wird, 0 ohne (echo-295).
+    tag: u64,
+    /// Der Kanal-Filter der Liste; `None` zeigt alle Posts, der Standard.
+    filter: Option<ChannelFilter>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -54,6 +59,8 @@ impl TimelineUi {
             attached: Vec::new(),
             picker,
             picking: None,
+            tag: 0,
+            filter: None,
             _subscriptions: vec![on_pick],
         }
     }
@@ -99,7 +106,7 @@ impl ClientView {
         if text.trim().is_empty() && images.is_empty() {
             return;
         }
-        self.client.create_post(text, images);
+        self.client.create_post(text, self.timeline_ui.tag, images);
         self.timeline_ui
             .composer
             .update(cx, |c, cx| c.set_value("", window, cx));
@@ -154,8 +161,9 @@ pub(super) fn render(
         .w_full()
         .max_w(px(COLUMN_W))
         .gap_4()
-        .child(composer(view, cx));
-    for post in timeline.posts() {
+        .child(composer(view, cx))
+        .child(filter_row(view, cx));
+    for post in timeline.filtered(view.timeline_ui.filter.as_ref()) {
         column = column.child(card(post, &look, &actions, cx));
     }
     let muted = cx.theme().muted_foreground;
@@ -173,6 +181,17 @@ pub(super) fn render(
                 v.client.load_posts();
                 cx.notify();
             }))
+            .into_any_element()
+    } else if view.timeline_ui.filter.is_some()
+        && timeline
+            .filtered(view.timeline_ui.filter.as_ref())
+            .next()
+            .is_none()
+    {
+        div()
+            .text_sm()
+            .text_color(muted)
+            .child("Keine Posts in diesem Kanal.")
             .into_any_element()
     } else if timeline.posts().is_empty() {
         div()
@@ -195,18 +214,132 @@ pub(super) fn render(
         .into_any_element()
 }
 
+/// Die Kanaele des Servers als (Kennung, Name), fuer Tag und Filter.
+fn channels(view: &ClientView) -> Vec<(u64, String)> {
+    view.client
+        .snapshot()
+        .channels
+        .iter()
+        .map(|c| (c.id, c.name.clone()))
+        .collect()
+}
+
+/// Waehlt den Kanal, mit dem der Post getaggt wird (echo-295).
+fn tag_button(view: &ClientView, cx: &mut Context<ClientView>) -> AnyElement {
+    let tag = view.timeline_ui.tag;
+    let label = channels(view)
+        .into_iter()
+        .find(|(id, _)| *id == tag)
+        .map_or_else(|| "Kein Kanal".to_owned(), |(_, name)| name);
+    let entity = cx.entity();
+    Button::new("post-tag")
+        .ghost()
+        .small()
+        .icon(IconName::Hash)
+        .label(label)
+        .tooltip("Kanal zuordnen")
+        .dropdown_menu(move |mut menu, _, cx| {
+            let choices = channels(entity.read(cx));
+            let none = entity.clone();
+            menu = menu.item(PopupMenuItem::new("Kein Kanal").checked(tag == 0).on_click(
+                move |_, _, cx| {
+                    none.update(cx, |v, cx| {
+                        v.timeline_ui.tag = 0;
+                        cx.notify();
+                    });
+                },
+            ));
+            for (id, name) in choices {
+                let pick = entity.clone();
+                menu = menu.item(PopupMenuItem::new(name).checked(tag == id).on_click(
+                    move |_, _, cx| {
+                        pick.update(cx, |v, cx| {
+                            v.timeline_ui.tag = id;
+                            cx.notify();
+                        });
+                    },
+                ));
+            }
+            menu
+        })
+        .into_any_element()
+}
+
+/// Filtert die Liste nach Kanal; Standard sind alle Posts (echo-295). Zur
+/// Wahl stehen die Kanaele des Servers und die Tags geloeschter Kanaele.
+fn filter_row(view: &ClientView, cx: &mut Context<ClientView>) -> AnyElement {
+    let current = view.timeline_ui.filter.clone();
+    let choices = filter_choices(view);
+    let label = choices
+        .iter()
+        .find(|(f, _)| Some(f) == current.as_ref())
+        .map_or_else(|| "Alle Posts".to_owned(), |(_, name)| format!("# {name}"));
+    let entity = cx.entity();
+    let menu = Button::new("posts-filter")
+        .ghost()
+        .small()
+        .icon(IconName::ListFilter)
+        .label(label)
+        .tooltip("Nach Kanal filtern")
+        .dropdown_menu(move |mut menu, _, cx| {
+            let choices = filter_choices(entity.read(cx));
+            let all = entity.clone();
+            menu = menu.item(
+                PopupMenuItem::new("Alle Posts")
+                    .checked(current.is_none())
+                    .on_click(move |_, _, cx| {
+                        all.update(cx, |v, cx| {
+                            v.timeline_ui.filter = None;
+                            cx.notify();
+                        });
+                    }),
+            );
+            for (filter, name) in choices {
+                let pick = entity.clone();
+                let checked = current.as_ref() == Some(&filter);
+                menu = menu.item(PopupMenuItem::new(name).checked(checked).on_click(
+                    move |_, _, cx| {
+                        pick.update(cx, |v, cx| {
+                            v.timeline_ui.filter = Some(filter.clone());
+                            cx.notify();
+                        });
+                    },
+                ));
+            }
+            menu
+        });
+    h_flex().child(menu).into_any_element()
+}
+
+/// Die Kanaele des Servers nach ID, dazu die Tags geloeschter Kanaele nach
+/// Namen, sortiert nach dem angezeigten Namen.
+fn filter_choices(view: &ClientView) -> Vec<(ChannelFilter, String)> {
+    let channels = channels(view);
+    let ids: Vec<u64> = channels.iter().map(|(id, _)| *id).collect();
+    let mut choices: Vec<(ChannelFilter, String)> = channels
+        .into_iter()
+        .map(|(id, name)| (ChannelFilter::Id(id), name))
+        .chain(
+            view.client
+                .timeline()
+                .orphan_tags(&ids)
+                .into_iter()
+                .map(|name| (ChannelFilter::Name(name.clone()), name)),
+        )
+        .collect();
+    choices.sort_by(|a, b| a.1.cmp(&b.1));
+    choices
+}
+
 fn composer(view: &ClientView, cx: &mut Context<ClientView>) -> AnyElement {
     let ui = &view.timeline_ui;
     let mut chips = h_flex().gap_1().flex_wrap();
     for (i, path) in ui.attached.iter().enumerate() {
-        let name = path
-            .file_name()
-            .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
         chips = chips.child(
             Button::new(("attached", i))
                 .xsmall()
                 .outline()
-                .label(name)
+                .label(file_name(path))
                 .icon(IconName::X)
                 .tooltip("Entfernen")
                 .on_click(cx.listener(move |v, _, _, cx| {
@@ -244,6 +377,7 @@ fn composer(view: &ClientView, cx: &mut Context<ClientView>) -> AnyElement {
                             cx.listener(|_, _, window, cx| ClientView::attach_images(window, cx)),
                         ),
                 )
+                .child(tag_button(view, cx))
                 .child(div().flex_1())
                 .child(
                     Button::new("post-send")
@@ -256,6 +390,15 @@ fn composer(view: &ClientView, cx: &mut Context<ClientView>) -> AnyElement {
         .into_any_element()
 }
 
+/// Innenabstand einer Post-Karte; seitlich groesser als oben, damit
+/// Avatar und Loeschknopf nicht am Kartenrand kleben (echo-291).
+const CARD_PAD_X: f32 = 20.0;
+const CARD_PAD_Y: f32 = 14.0;
+/// Abstand zwischen Post, Kommentaren und Kommentar-Knopf.
+const CARD_GAP: f32 = 12.0;
+/// Abstand zwischen zwei Kommentaren.
+const CARD_COMMENT_GAP: f32 = 8.0;
+
 /// Ein Post mit seinen letzten Kommentaren und dem Weg in den Thread.
 fn card(
     post: &Post,
@@ -265,7 +408,11 @@ fn card(
 ) -> AnyElement {
     let id = post.id;
     let total = post.comments.len();
-    let mut comments = v_flex().gap_2();
+    let mut comments = v_flex()
+        .gap(px(CARD_COMMENT_GAP))
+        .pt(px(CARD_GAP))
+        .border_t_1()
+        .border_color(cx.theme().border);
     for c in post.latest_comments(SHOWN_COMMENTS) {
         comments = comments.child(comment(id, c, look, actions, cx));
     }
@@ -275,8 +422,9 @@ fn card(
         "Kommentieren".to_owned()
     };
     v_flex()
-        .gap_3()
-        .p_4()
+        .gap(px(CARD_GAP))
+        .px(px(CARD_PAD_X))
+        .py(px(CARD_PAD_Y))
         .rounded_lg()
         .border_1()
         .border_color(cx.theme().border)
@@ -286,8 +434,9 @@ fn card(
         .child(
             div().child(
                 Button::new(ElementId::Name(SharedString::from(format!("thread-{id}"))))
-                    .ghost()
+                    .text()
                     .xsmall()
+                    .text_color(cx.theme().muted_foreground)
                     .icon(IconName::MessageSquare)
                     .label(link)
                     .on_click(cx.listener(move |_, _, window, cx| {
@@ -304,6 +453,8 @@ pub(super) struct ThreadPane {
     view: Entity<ClientView>,
     post: i64,
     input: Entity<TextareaState>,
+    /// Bilder fuer den naechsten Kommentar (echo-293).
+    attached: Vec<PathBuf>,
     picker: Entity<EmojiPicker>,
     picking: Option<Target>,
     focus: FocusHandle,
@@ -342,6 +493,7 @@ impl ThreadPane {
             view,
             post,
             input,
+            attached: Vec::new(),
             picker,
             picking: None,
             focus: cx.focus_handle(),
@@ -351,13 +503,85 @@ impl ThreadPane {
 
     fn send(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let text = self.input.read(cx).value().to_string();
-        if text.trim().is_empty() {
+        if text.trim().is_empty() && self.attached.is_empty() {
             return;
         }
-        let post = self.post;
+        let (post, images) = (self.post, std::mem::take(&mut self.attached));
         self.view
-            .update(cx, |v, _| v.client.comment_post(post, text));
+            .update(cx, |v, _| v.client.comment_post(post, text, images));
         self.input.update(cx, |i, cx| i.set_value("", window, cx));
+        cx.notify();
+    }
+
+    fn attach_images(window: &mut Window, cx: &mut Context<Self>) {
+        let picked = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: true,
+            prompt: Some("Bilder anhängen".into()),
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            if let Ok(Ok(Some(paths))) = picked.await {
+                let _ = this.update(cx, |this, cx| {
+                    this.attached.extend(paths);
+                    cx.notify();
+                });
+            }
+        })
+        .detach();
+    }
+
+    /// Eingabe, angehaengte Bilder und die Knoepfe darunter.
+    fn composer(&self, cx: &mut Context<Self>) -> AnyElement {
+        let mut chips = h_flex().gap_1().flex_wrap();
+        for (i, path) in self.attached.iter().enumerate() {
+            chips = chips.child(
+                Button::new(("comment-attached", i))
+                    .xsmall()
+                    .outline()
+                    .label(file_name(path))
+                    .icon(IconName::X)
+                    .tooltip("Entfernen")
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        if i < this.attached.len() {
+                            this.attached.remove(i);
+                        }
+                        cx.notify();
+                    })),
+            );
+        }
+        v_flex()
+            .id("comment-composer")
+            .gap_2()
+            .on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| {
+                this.attached.extend(paths.paths().iter().cloned());
+                cx.notify();
+            }))
+            .child(Textarea::new(&self.input))
+            .when(!self.attached.is_empty(), |col| col.child(chips))
+            .child(
+                h_flex()
+                    .gap_2()
+                    .child(
+                        Button::new("comment-attach")
+                            .ghost()
+                            .small()
+                            .icon(IconName::ImagePlus)
+                            .tooltip("Bilder anhängen")
+                            .on_click(
+                                cx.listener(|_, _, window, cx| Self::attach_images(window, cx)),
+                            ),
+                    )
+                    .child(div().flex_1())
+                    .child(
+                        Button::new("comment-send")
+                            .primary()
+                            .small()
+                            .label("Kommentieren")
+                            .on_click(cx.listener(|this, _, window, cx| this.send(window, cx))),
+                    ),
+            )
+            .into_any_element()
     }
 
     fn actions(&self, cx: &Context<Self>) -> PostActions {
@@ -399,6 +623,7 @@ impl Render for ThreadPane {
             comments = comments.child(comment(post.id, c, &look, &actions, cx));
         }
         let body = post_body(&post, &look, &actions, cx);
+        let composer = self.composer(cx);
         v_flex()
             .id("thread")
             .size_full()
@@ -415,17 +640,12 @@ impl Render for ThreadPane {
                     }),
             )
             .child(comments)
-            .child(
-                v_flex().gap_2().child(Textarea::new(&self.input)).child(
-                    h_flex().justify_end().child(
-                        Button::new("comment-send")
-                            .primary()
-                            .small()
-                            .label("Kommentieren")
-                            .on_click(cx.listener(|this, _, window, cx| this.send(window, cx))),
-                    ),
-                ),
-            )
+            .child(composer)
             .into_any_element()
     }
+}
+
+fn file_name(path: &std::path::Path) -> String {
+    path.file_name()
+        .map_or_else(String::new, |n| n.to_string_lossy().into_owned())
 }

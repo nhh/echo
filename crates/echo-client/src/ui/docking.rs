@@ -11,7 +11,8 @@ use std::time::Instant;
 use echo_devices::video::{MonitorInfo, Rect, find_monitor, list_monitors};
 use echo_devices::window::{
     NativeWindow, SavedFrame, Tray, TrayEvent, bring_to_front, cursor_position, make_overlay,
-    make_panel, place_overlay, restore_frame, set_click_through, show, window_bounds,
+    make_panel, maximize, place_overlay, repaint, restore_frame, set_click_through, show,
+    window_bounds,
 };
 use gpui_kit::{
     AppContext as _, Bounds, Context, WindowBackgroundAppearance, WindowBounds, WindowHandle,
@@ -53,6 +54,8 @@ pub(super) struct Docking {
     /// Wie das Hauptfenster vor dem Panel war.
     panel: Option<SavedFrame>,
     hidden: bool,
+    /// War vor dem Panel maximiert, wurde aber versteckt zurueckgestellt.
+    maximize_on_show: bool,
     tray: Option<Tray>,
     ticks: u32,
 }
@@ -112,7 +115,13 @@ impl ClientView {
         } else {
             self.close_bar(cx);
         }
-        self.apply_main(main, monitor.as_ref(), edge);
+        if self.apply_main(main, monitor.as_ref(), edge) {
+            // Nach dem Update: darin verwirft GPUI das synchrone WM_SIZE.
+            cx.defer(move |_| {
+                // Scheitert nur ohne Fenster; dann gibt es nichts zu zeichnen.
+                let _ = repaint(main);
+            });
+        }
         if self.docking.state.shows_tray_icon() {
             if self.docking.tray.is_none() {
                 match Tray::new(TRAY_TIP) {
@@ -125,7 +134,14 @@ impl ClientView {
         }
     }
 
-    fn apply_main(&mut self, main: NativeWindow, monitor: Option<&MonitorInfo>, edge: Edge) {
+    /// Liefert, ob das Fenster gerade wieder sichtbar wurde und neu
+    /// gezeichnet werden muss (echo-303).
+    fn apply_main(
+        &mut self,
+        main: NativeWindow,
+        monitor: Option<&MonitorInfo>,
+        edge: Edge,
+    ) -> bool {
         let d = &mut self.docking;
         match d.state.main() {
             Main::Panel => {
@@ -149,12 +165,19 @@ impl ClientView {
                 }
             }
             Main::Normal => {
-                restore(main, &mut d.panel);
+                d.maximize_on_show |= restore(main, &mut d.panel);
                 if d.hidden {
                     show(main, true);
                     bring_to_front(main);
                     d.hidden = false;
+                    if std::mem::take(&mut d.maximize_on_show) {
+                        maximize(main);
+                    }
+                    // Versteckt verschoben zeichnete GPUI nicht neu: ein
+                    // leerer, starrer Rahmen (echo-303).
+                    return true;
                 }
+                d.maximize_on_show = false;
             }
             Main::Hidden => {
                 // Erst verstecken, dann zurueckstellen: sonst steht das
@@ -164,9 +187,12 @@ impl ClientView {
                     show(main, false);
                     d.hidden = true;
                 }
-                restore(main, &mut d.panel);
+                // Versteckt maximiert `restore_frame` nicht; das holt
+                // `Main::Normal` nach dem Zeigen nach.
+                d.maximize_on_show |= restore(main, &mut d.panel);
             }
         }
+        false
     }
 
     fn show_bar(&mut self, monitor: &MonitorInfo, edge: Edge, cx: &mut Context<Self>) {
@@ -431,9 +457,11 @@ fn display_for(
     })
 }
 
-fn restore(main: NativeWindow, panel: &mut Option<SavedFrame>) {
-    if let Some(saved) = panel.take() {
+/// Liefert, ob das Fenster vor dem Panel maximiert war.
+fn restore(main: NativeWindow, panel: &mut Option<SavedFrame>) -> bool {
+    panel.take().is_some_and(|saved| {
         // Scheitert nur ohne Fenster; dann gibt es nichts zurueckzustellen.
         let _ = restore_frame(main, &saved);
-    }
+        saved.maximized
+    })
 }

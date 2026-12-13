@@ -299,15 +299,21 @@ fn reactions_come_and_go_per_person_and_emoji() {
 
 #[test]
 fn posts_keep_images_comments_and_reactions_apart_from_chat() {
-    use echo_storage::{ArchivedReaction, Byline};
+    use echo_storage::{ArchivedReaction, Byline, ChannelTag};
     let (_dir, archive) = archive();
     let by = Byline {
         time: T0,
         author: ALICE,
         author_name: "Alice",
     };
-    let first = archive.create_post(by, "Erster").unwrap();
-    let second = archive.create_post(by, "Zweiter").unwrap();
+    let tag = ChannelTag {
+        id: 4,
+        name: "Battlefield".into(),
+    };
+    let first = archive.create_post(by, "Erster", &tag).unwrap();
+    let second = archive
+        .create_post(by, "Zweiter", &ChannelTag::default())
+        .unwrap();
     assert_eq!((first.id, second.id), (1, 2));
     assert_eq!(archive.last_seq().unwrap(), 0, "kein Chat");
     archive.add_post_image(second.id, "img1").unwrap();
@@ -317,6 +323,8 @@ fn posts_keep_images_comments_and_reactions_apart_from_chat() {
     let page = archive.posts_before(0, 10).unwrap();
     assert_eq!(page.iter().map(|p| p.id).collect::<Vec<_>>(), [2, 1]);
     assert_eq!(page[0].images, ["img1", "img2"]);
+    assert_eq!(page[1].tag, tag, "der Tag behaelt den Namen des Kanals");
+    assert_eq!(page[0].tag.id, 0);
     assert_eq!(archive.posts_before(2, 10).unwrap().len(), 1);
 
     let comment = archive.add_comment(second.id, by, "Schön").unwrap();
@@ -325,6 +333,15 @@ fn posts_keep_images_comments_and_reactions_apart_from_chat() {
         std::slice::from_ref(&comment)
     );
     assert_eq!(archive.comment(comment.id).unwrap(), Some(comment.clone()));
+    archive.add_comment_image(comment.id, "gif1").unwrap();
+    archive.add_comment_image(comment.id, "img3").unwrap();
+    assert!(archive.add_comment_image(comment.id, "../x").is_err());
+    let with_images = archive.comment(comment.id).unwrap().unwrap();
+    assert_eq!(with_images.images, ["gif1", "img3"]);
+    assert_eq!(
+        archive.comments(second.id).unwrap()[0].images,
+        ["gif1", "img3"]
+    );
     let thumbs = |seq| ArchivedReaction {
         seq,
         emoji: "👍".into(),
@@ -350,7 +367,53 @@ fn posts_keep_images_comments_and_reactions_apart_from_chat() {
             .unwrap()
             .is_empty()
     );
+    let later = archive.add_comment(second.id, by, "").unwrap();
+    archive.add_comment_image(later.id, "img4").unwrap();
+    // SQLite vergibt die geloeschte id neu; erbt `later` keine Bilder,
+    // hat delete_comment sie wirklich entfernt.
+    assert_eq!(archive.comment(later.id).unwrap().unwrap().images, ["img4"]);
     archive.delete_post(second.id).unwrap();
     assert_eq!(archive.post(second.id).unwrap(), None);
+    assert_eq!(archive.comment(later.id).unwrap(), None);
+    let third = archive
+        .create_post(by, "drei", &echo_storage::ChannelTag::default())
+        .unwrap();
+    let reborn = archive.add_comment(third.id, by, "").unwrap();
+    assert!(
+        archive
+            .comment(reborn.id)
+            .unwrap()
+            .unwrap()
+            .images
+            .is_empty()
+    );
     assert!(archive.post(first.id).unwrap().is_some());
+}
+
+#[test]
+fn posts_of_older_archives_get_an_empty_tag() {
+    use echo_storage::{ChannelTag, SqlarArchive};
+    let dir = TempDir::new().unwrap();
+    let path = dir.path().join("alt.sqlar");
+    {
+        let old = SqlarArchive::open(&path).unwrap();
+        old.write(|c| {
+            c.execute(
+                "CREATE TABLE posts(id INTEGER PRIMARY KEY, time INTEGER NOT NULL,
+                 author TEXT NOT NULL, author_name TEXT NOT NULL, text TEXT NOT NULL)",
+                &[],
+            )?;
+            c.execute(
+                "INSERT INTO posts VALUES(1, 0, 'SHA256:alice', 'Alice', 'Alt')",
+                &[],
+            )
+        })
+        .unwrap();
+    }
+    for _ in 0..2 {
+        let archive = ChannelArchive::open(&path).unwrap();
+        let posts = archive.posts_before(0, 10).unwrap();
+        assert_eq!(posts.len(), 1);
+        assert_eq!(posts[0].tag, ChannelTag::default());
+    }
 }

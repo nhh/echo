@@ -1,4 +1,4 @@
-//! Zeitpunkte in den Server-Tabellen (`members`, `bans`, `approvals`,
+//! Zeitpunkte in den Server-Tabellen (`members`, `bans`,
 //! `events`) stehen wie beim C#-Vorgaenger als .NET-Ticks UTC: 100 ns seit
 //! dem 1. Januar 0001. Genau, sortierbar, und `DateTime.MaxValue` steht fuer
 //! einen Bann ohne Ende.
@@ -47,12 +47,6 @@ pub(crate) fn display(ticks: i64) -> String {
         .unwrap_or_else(|| "9999-12-31 23:59:59Z".to_owned())
 }
 
-/// Unix-Millisekunden, wie sie im Protokoll stehen.
-#[must_use]
-pub(crate) fn to_unix_millis(ticks: i64) -> i64 {
-    (ticks - UNIX_EPOCH_TICKS) / (TICKS_PER_SECOND / 1000)
-}
-
 #[must_use]
 pub(crate) fn unix_millis_now() -> i64 {
     SystemTime::now()
@@ -72,7 +66,6 @@ mod tests {
         let time = UNIX_EPOCH + Duration::from_hours(497_460);
         assert_eq!(from_system_time(time), 639_264_528_000_000_000);
         assert_eq!(display(639_264_528_000_000_000), "2026-10-01 12:00:00Z");
-        assert_eq!(to_unix_millis(639_264_528_000_000_000), 1_790_856_000_000);
     }
 
     #[test]

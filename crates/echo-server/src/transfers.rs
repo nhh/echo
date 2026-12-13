@@ -25,8 +25,9 @@ pub(crate) struct PendingImage {
     pub(crate) peer: String,
     /// Ein eigenes Emoji mit diesem Namen statt einer Nachricht (echo-284).
     pub(crate) emoji: Option<String>,
-    /// Ein Bild an diesen Post der Timeline (echo-285).
-    pub(crate) post: Option<i64>,
+    /// Ein Bild an diesen Post der Timeline (echo-285) und, wenn nicht 0,
+    /// an diesen Kommentar darunter (echo-293).
+    pub(crate) post: Option<(i64, i64)>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

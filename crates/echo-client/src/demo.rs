@@ -9,7 +9,7 @@ use echo_core::{
     ChannelInfo, ChatArchive, ChatImage, ChatImageCache, ChatImageLoader, ChatLine, ClientInfo,
     ConnectionState, EventKind, FileListing, Reaction, ServerSnapshot, StreamInfo, SystemKind,
 };
-use echo_protocol::{ApprovalDto, ApprovalState, FileEntryDto, Role, StreamKind};
+use echo_protocol::{FileEntryDto, Role, StreamKind};
 use echo_storage::Favorite;
 use time::macros::time;
 use time::{OffsetDateTime, Time};
@@ -219,7 +219,13 @@ pub fn history() -> Vec<ChatLine> {
 /// Kennung des Bildes im Verlauf von `--shot`.
 const DEMO_IMAGE: &str = "d3e0";
 
-/// Posts der Vorschau: einer mit vielen Kommentaren, einer mit Bildern.
+/// Kennung des kleinen animierten GIFs in der Timeline (echo-292).
+const DEMO_GIF: &str = "91f0";
+const DEMO_GIF_W: u32 = 160;
+const DEMO_GIF_H: u32 = 90;
+
+/// Posts der Vorschau: ein kurzer mit langem Namen, einer mit vielen
+/// Kommentaren, einer mit Bildern.
 #[must_use]
 pub fn posts() -> Vec<echo_core::timeline::Post> {
     use echo_core::timeline::{Comment, Post};
@@ -235,9 +241,46 @@ pub fn posts() -> Vec<echo_core::timeline::Post> {
         author: author.into(),
         own: author == "Thrall",
         text: text.into(),
+        images: Vec::new(),
         reactions: Vec::new(),
     };
     vec![
+        Post {
+            id: 3,
+            time: evening(0, 50),
+            author: "Großmagierin Jaina Prachtmeer von Theramore".into(),
+            own: true,
+            text: "Raid am Donnerstag um 20 Uhr.".into(),
+            images: vec![ChatImage {
+                id: DEMO_GIF.into(),
+                width: DEMO_GIF_W,
+                height: DEMO_GIF_H,
+                size: 1,
+            }],
+            reactions: Vec::new(),
+            comments: vec![
+                // Ein Kommentar mit GIF (echo-293).
+                Comment {
+                    images: vec![ChatImage {
+                        id: DEMO_GIF.into(),
+                        width: DEMO_GIF_W,
+                        height: DEMO_GIF_H,
+                        size: 1,
+                    }],
+                    ..comment(7, "Arthas", "Passt.", 51)
+                },
+                Comment {
+                    reactions: vec![Reaction {
+                        emoji: "👍".into(),
+                        by: vec!["Jaina".into()],
+                        mine: false,
+                    }],
+                    ..comment(8, "Thrall", "Bin da.", 52)
+                },
+            ],
+            channel: 2,
+            channel_name: "Raid".into(),
+        },
         Post {
             id: 2,
             time: evening(0, 30),
@@ -265,6 +308,8 @@ pub fn posts() -> Vec<echo_core::timeline::Post> {
                 comment(4, "Thrall", "Ich mache den Kalender fertig.", 34),
                 comment(5, "Jaina", "Perfekt, danke!", 35),
             ],
+            channel: 2,
+            channel_name: "Raid".into(),
         },
         Post {
             id: 1,
@@ -276,6 +321,8 @@ pub fn posts() -> Vec<echo_core::timeline::Post> {
             images: Vec::new(),
             reactions: Vec::new(),
             comments: vec![comment(6, "Anduin", "Sehr schön!", 12)],
+            channel: 0,
+            channel_name: String::new(),
         },
     ]
 }
@@ -310,11 +357,37 @@ pub fn images() -> Option<ChatImageLoader> {
     let path = cache.path_of(DEMO_IMAGE).ok()?;
     std::fs::create_dir_all(path.parent()?).ok()?;
     write_sunset(&path).ok()?;
+    write_pulse(&cache.path_of(DEMO_GIF).ok()?).ok()?;
     Some(ChatImageLoader::new(
         cache,
         runtime.handle().clone(),
         |_, _, _| async { Err("Kein Netz in der Vorschau.".to_owned()) },
     ))
+}
+
+/// Ein kleines GIF, dessen Farbe pulsiert: zeigt Originalgroesse und
+/// Animation in der Timeline.
+fn write_pulse(path: &std::path::Path) -> image::ImageResult<()> {
+    use image::codecs::gif::{GifEncoder, Repeat};
+    use image::{Delay, Frame, Rgba, RgbaImage};
+    const FRAMES: u8 = 6;
+    const FRAME_MS: u32 = 120;
+    let mut encoder = GifEncoder::new(std::fs::File::create(path)?);
+    encoder.set_repeat(Repeat::Infinite)?;
+    for step in 0..FRAMES {
+        let shade = 80 + step * 30;
+        let buffer = RgbaImage::from_fn(DEMO_GIF_W, DEMO_GIF_H, |x, _| {
+            let band = u8::try_from(x * 100 / DEMO_GIF_W).unwrap_or(0);
+            Rgba([shade, 60 + band, 200 - shade / 2, 255])
+        });
+        encoder.encode_frame(Frame::from_parts(
+            buffer,
+            0,
+            0,
+            Delay::from_numer_denom_ms(FRAME_MS, 1),
+        ))?;
+    }
+    Ok(())
 }
 
 fn write_sunset(path: &std::path::Path) -> Result<(), png::EncodingError> {
@@ -523,18 +596,14 @@ impl Link for DemoLink {
         }
     }
 
-    /// Nur Freigaben und Dateien antworten, damit `--shot` sie zeigt.
+    /// Nur Dateien antworten, damit `--shot` sie zeigt.
     fn perform(&mut self, action: Action) {
-        match action {
-            Action::LoadApprovals => self.events.push(EventKind::Approvals(approvals())),
-            Action::LoadFiles { channel, folder } => {
-                let mut listing = files(channel, &folder);
-                if self.empty_folders {
-                    listing.entries.clear();
-                }
-                self.events.push(EventKind::Files(listing));
+        if let Action::LoadFiles { channel, folder } = action {
+            let mut listing = files(channel, &folder);
+            if self.empty_folders {
+                listing.entries.clear();
             }
-            _ => {}
+            self.events.push(EventKind::Files(listing));
         }
     }
 }
@@ -584,22 +653,6 @@ pub fn files(channel: u64, folder: &str) -> FileListing {
         used: 1_340_000_000,
         limit: 10_000_000_000,
     }
-}
-
-/// Zwei klopfen an, einer ist schon abgewiesen.
-#[must_use]
-pub fn approvals() -> Vec<ApprovalDto> {
-    let entry = |name: &str, key: &str, state| ApprovalDto {
-        fingerprint: format!("SHA256:{key}"),
-        name: name.to_owned(),
-        requested: 0,
-        state,
-    };
-    vec![
-        entry("Garrosh", "9f2c41d07ab3", ApprovalState::Pending),
-        entry("Varian", "41be09c2d77f", ApprovalState::Pending),
-        entry("Kael'thas", "c3a1f80e12d4", ApprovalState::Denied),
-    ]
 }
 
 /// Thrall spricht mit Pegel, Jaina ebenfalls; fuer `--shot`.
