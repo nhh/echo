@@ -55,6 +55,13 @@ const TILE_H: f32 = 136.0;
 const TILE_GAP: f32 = 4.0;
 /// So nah am Ende gilt der Verlauf noch als "unten".
 const STICK_SLACK: f32 = 4.0;
+/// Innenabstand einer Sprechblase, waagerecht und senkrecht.
+const BUBBLE_PAD_X: f32 = 10.0;
+const BUBBLE_PAD_Y: f32 = 6.0;
+/// Abstand zwischen zwei Blasen derselben Gruppe.
+const BUBBLE_GAP: f32 = 2.0;
+/// Deckkraft der Primaerfarbe hinter eigenen Nachrichten.
+const OWN_BUBBLE_TINT: f32 = 0.18;
 
 /// Was der Nutzer im Chat will.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -571,7 +578,7 @@ impl ChatPane {
             Entry::Message { line, head, image } => {
                 let body = match image {
                     Some(state) => picture(line, state, cx),
-                    None => message_text(index, &line.text, cx),
+                    None => bubble(line.own, message_text(index, &line.text, cx), cx),
                 };
                 let text = with_copy_menu(
                     div()
@@ -867,6 +874,34 @@ fn message_key(entry: &Entry) -> Option<(std::time::SystemTime, i64)> {
         Entry::Gallery { items, .. } => items.last().map(|(l, _)| (l.time, l.seq)),
         Entry::Day(_) | Entry::New => None,
     }
+}
+
+/// Die Sprechblase um eine Textnachricht; eigene Nachrichten sind in
+/// der Primaerfarbe getoent, fremde liegen auf der gedaempften Flaeche.
+fn bubble(own: bool, body: AnyElement, cx: &Context<ChatPane>) -> AnyElement {
+    let theme = cx.theme();
+    let (fill, border) = if own {
+        (
+            theme.primary.opacity(OWN_BUBBLE_TINT),
+            theme.primary.opacity(OWN_BUBBLE_TINT),
+        )
+    } else {
+        (theme.muted, theme.border)
+    };
+    h_flex()
+        .child(
+            div()
+                .max_w_full()
+                .mt(px(BUBBLE_GAP))
+                .px(px(BUBBLE_PAD_X))
+                .py(px(BUBBLE_PAD_Y))
+                .rounded_lg()
+                .border_1()
+                .border_color(border)
+                .bg(fill)
+                .child(body),
+        )
+        .into_any_element()
 }
 
 /// Der Text einer Nachricht; Links sind blau, unterstrichen und oeffnen

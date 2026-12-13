@@ -419,6 +419,13 @@ pub fn unread() -> Vec<ChatLine> {
             "Uther ist jetzt abwesend (Essen).",
             evening(0, 7),
         ),
+        line(
+            ChatArchive::channel(5),
+            "Thrall",
+            "Danke für die Bilder! Wir pullen gleich, alle bitte in den Raid-Kanal kommen und die Flasks nicht vergessen.",
+            9,
+            evening(0, 9),
+        ),
     ]
 }
 
