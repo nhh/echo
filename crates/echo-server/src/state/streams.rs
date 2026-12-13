@@ -133,14 +133,14 @@ impl ServerState {
     /// Ein Tonpaket mit der Kennung des Streams als Absender, an die, die es
     /// wollen; ohne Sperre.
     pub(crate) fn forward_sound(&self, stream: &MediaStream, frame: &Bytes) {
-        if stream.is_ended() {
+        if stream.is_ended() || !stream.allow_sound() {
             return;
         }
         let viewers = stream.viewers();
         let members = self.members();
         for member in members.get(&stream.channel()).into_iter().flatten() {
             if !member.output_muted() && stream.wants_sound(&viewers, member.id()) {
-                member.send_voice(frame.clone());
+                member.send_voice(frame);
             }
         }
     }

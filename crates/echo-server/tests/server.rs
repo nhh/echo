@@ -383,6 +383,41 @@ async fn voice_goes_to_the_others_in_the_channel_as_datagrams() {
 }
 
 #[tokio::test]
+async fn voice_flood_is_rate_limited_and_recovers() {
+    let server = TestServer::start(settings());
+    let mut alice = connect(&server, Login::named("Alice")).await.unwrap();
+    let bob = connect(&server, Login::named("Bob")).await.unwrap();
+    alice
+        .event(|m| matches!(m, Message::ClientJoined { .. }))
+        .await;
+
+    let flood = 120u16;
+    for seq in 0..flood {
+        alice.send_voice(seq, b"flut");
+    }
+
+    let drain = Duration::from_millis(100);
+    let mut received = 0u16;
+    while bob.voice(drain).await.is_some() {
+        received += 1;
+    }
+    assert!(received > 0, "Bob hat kein einziges Paket erhalten");
+    assert!(
+        received < flood,
+        "Flut wurde nicht begrenzt: {received} von {flood} Paketen kamen durch"
+    );
+
+    // Nach der kurzen Pause beim Leeren ist wieder Spielraum frei.
+    alice.send_voice(999, b"danach");
+    let heard = bob
+        .voice(common::TIMEOUT)
+        .await
+        .expect("Nach der Flut kommt kein Sprachpaket mehr durch");
+    let frame = VoiceFrame::parse(&heard).unwrap();
+    assert_eq!((frame.sequence, frame.opus), (999, &b"danach"[..]));
+}
+
+#[tokio::test]
 async fn temporary_channels_vanish_with_the_last_member() {
     let server = TestServer::start(settings());
     let mut alice = connect(&server, Login::named("Alice")).await.unwrap();

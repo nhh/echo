@@ -20,6 +20,7 @@ use parking_lot::Mutex;
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
+use crate::rate_limit::PacketLimiter;
 use crate::streams::{Delivery, KeyframeSkip, SharedFrame};
 
 /// Haengt der Client, stapeln sich keine Frames: darueber wird verworfen.
@@ -70,6 +71,7 @@ pub(crate) struct Client {
     output_muted: AtomicBool,
     leave: Mutex<(LeaveReason, Option<String>)>,
     voice_in_flight: Arc<AtomicUsize>,
+    voice_limiter: PacketLimiter,
     video_skip: KeyframeSkip,
 }
 
@@ -102,6 +104,7 @@ impl Client {
             output_muted: AtomicBool::new(new.output_muted),
             leave: Mutex::new((LeaveReason::Left, None)),
             voice_in_flight: Arc::new(AtomicUsize::new(0)),
+            voice_limiter: PacketLimiter::for_audio(),
             video_skip: KeyframeSkip::default(),
         }
     }
@@ -185,6 +188,12 @@ impl Client {
         }
     }
 
+    /// Prueft, ob der Client gerade ein weiteres Sprachpaket senden darf.
+    #[must_use]
+    pub(crate) fn allow_voice(&self) -> bool {
+        self.voice_limiter.allow()
+    }
+
     // --- Senden ---------------------------------------------------------------
 
     /// Ein Ereignis ohne Anfrage.
@@ -217,10 +226,10 @@ impl Client {
 
     /// Als Datagramm, wenn die Verbindung das kann und der Frame passt; sonst
     /// ein Frame = ein unidirektionaler Stream.
-    pub(crate) fn send_voice(&self, frame: Bytes) {
+    pub(crate) fn send_voice(&self, frame: &Bytes) {
         match self.link.connection.send_datagram(frame.clone()) {
             Ok(()) | Err(quinn::SendDatagramError::ConnectionLost(_)) => {}
-            Err(_) => self.send_voice_as_stream(frame),
+            Err(_) => self.send_voice_as_stream(frame.clone()),
         }
     }
 
