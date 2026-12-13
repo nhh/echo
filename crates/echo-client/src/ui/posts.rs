@@ -283,6 +283,13 @@ fn images(post: &Post, look: &Look<'_>, actions: &PostActions, cx: &App) -> AnyE
         .flex_wrap()
         .gap(px(TILE_GAP));
     for (i, state) in states.iter().take(shown).enumerate() {
+        if single
+            && let ChatImageState::Ready(path) = state
+            && is_gif(path)
+        {
+            grid = grid.child(native_gif(post, i, path, &ready, actions));
+            continue;
+        }
         let tile = div()
             .id(("post-image", i))
             .relative()
@@ -301,11 +308,20 @@ fn images(post: &Post, look: &Look<'_>, actions: &PostActions, cx: &App) -> AnyE
                 let (all, view) = (ready.clone(), Rc::clone(&actions.view));
                 tile.cursor_pointer()
                     .on_click(move |_, window, cx| view(all.clone(), at, window, cx))
-                    .child(img(path.clone()).size_full().object_fit(if single {
-                        ObjectFit::Contain
-                    } else {
-                        ObjectFit::Cover
-                    }))
+                    .child(
+                        img(path.clone())
+                            // Mit Id spielt GPUI ein GIF ab, ohne nur das erste Bild.
+                            .id(ElementId::Name(SharedString::from(format!(
+                                "post-img-{}-{i}",
+                                post.id
+                            ))))
+                            .size_full()
+                            .object_fit(if single {
+                                ObjectFit::Contain
+                            } else {
+                                ObjectFit::Cover
+                            }),
+                    )
             }
             ChatImageState::Loading => tile
                 .child(Icon::new(IconName::LoaderCircle).text_color(cx.theme().muted_foreground)),
@@ -331,6 +347,66 @@ fn images(post: &Post, look: &Look<'_>, actions: &PostActions, cx: &App) -> AnyE
         }));
     }
     grid.into_any_element()
+}
+
+/// Ein GIF laeuft in seiner echten Groesse (echo-292): hoechstens auf die
+/// Kartenbreite verkleinert, nie vergroessert. Ohne Element-Id spielt GPUI
+/// nur das erste Bild ab.
+fn native_gif(
+    post: &Post,
+    i: usize,
+    path: &PathBuf,
+    ready: &[PathBuf],
+    actions: &PostActions,
+) -> AnyElement {
+    let at = ready.iter().position(|p| p == path).unwrap_or(0);
+    let (all, view) = (ready.to_vec(), Rc::clone(&actions.view));
+    let mut gif = img(path.clone())
+        .id(ElementId::Name(SharedString::from(format!(
+            "post-gif-{}-{i}",
+            post.id
+        ))))
+        .max_w_full()
+        .object_fit(ObjectFit::Contain)
+        .cursor_pointer()
+        .on_click(move |_, window, cx| view(all.clone(), at, window, cx));
+    // Groessen ueber u16 gibt es bei GIFs nicht; dann bleibt die Groesse,
+    // die GPUI aus der Datei liest.
+    let size = post.images.get(i).and_then(|m| {
+        Some((
+            f32::from(u16::try_from(m.width).ok()?),
+            f32::from(u16::try_from(m.height).ok()?),
+        ))
+    });
+    if let Some((w, h)) = size.filter(|(w, h)| *w > 0.0 && *h > 0.0) {
+        gif = gif.w(px(w)).max_w_full().aspect_ratio(w / h);
+    }
+    gif.into_any_element()
+}
+
+/// Ob die Datei ein GIF ist; der Cache speichert Bilder ohne Endung, also
+/// entscheidet die Signatur. Das Ergebnis wird je Pfad gemerkt: ein GIF
+/// rendert jedes Animationsbild neu, und die UI liest nicht jedes Mal von
+/// der Platte (CLAUDE.md §4).
+fn is_gif(path: &std::path::Path) -> bool {
+    thread_local! {
+        static KNOWN: std::cell::RefCell<std::collections::HashMap<PathBuf, bool>> =
+            std::cell::RefCell::default();
+    }
+    KNOWN.with_borrow_mut(|known| {
+        *known
+            .entry(path.to_path_buf())
+            .or_insert_with(|| sniff_gif(path))
+    })
+}
+
+fn sniff_gif(path: &std::path::Path) -> bool {
+    use echo_protocol::ImageFormat;
+    use std::io::Read as _;
+    let mut head = [0u8; ImageFormat::HEADER_BYTES];
+    std::fs::File::open(path)
+        .and_then(|mut f| f.read(&mut head))
+        .is_ok_and(|n| ImageFormat::sniff(&head[..n]) == Some(ImageFormat::Gif))
 }
 
 /// Die Reaktionen und der Knopf, der den Picker oeffnet.
@@ -400,4 +476,21 @@ fn reactions(
     )
     .content(move |_, _, _| picker.clone());
     row.child(popover).into_any_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_gif;
+
+    #[test]
+    fn is_gif_reads_the_signature_not_the_name() {
+        let dir = tempfile::tempdir().unwrap();
+        let gif = dir.path().join("91f0");
+        let png = dir.path().join("d3e0");
+        std::fs::write(&gif, b"GIF89a....").unwrap();
+        std::fs::write(&png, b"\x89PNG\r\n\x1a\n").unwrap();
+        assert!(is_gif(&gif));
+        assert!(!is_gif(&png));
+        assert!(!is_gif(&dir.path().join("fehlt")));
+    }
 }

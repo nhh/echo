@@ -213,6 +213,11 @@ pub fn history() -> Vec<ChatLine> {
 /// Kennung des Bildes im Verlauf von `--shot`.
 const DEMO_IMAGE: &str = "d3e0";
 
+/// Kennung des kleinen animierten GIFs in der Timeline (echo-292).
+const DEMO_GIF: &str = "91f0";
+const DEMO_GIF_W: u32 = 160;
+const DEMO_GIF_H: u32 = 90;
+
 /// Posts der Vorschau: ein kurzer mit langem Namen, einer mit vielen
 /// Kommentaren, einer mit Bildern.
 #[must_use]
@@ -239,7 +244,12 @@ pub fn posts() -> Vec<echo_core::timeline::Post> {
             author: "Großmagierin Jaina Prachtmeer von Theramore".into(),
             own: true,
             text: "Raid am Donnerstag um 20 Uhr.".into(),
-            images: Vec::new(),
+            images: vec![ChatImage {
+                id: DEMO_GIF.into(),
+                width: DEMO_GIF_W,
+                height: DEMO_GIF_H,
+                size: 1,
+            }],
             reactions: Vec::new(),
             comments: vec![
                 comment(7, "Arthas", "Passt.", 51),
@@ -325,11 +335,37 @@ pub fn images() -> Option<ChatImageLoader> {
     let path = cache.path_of(DEMO_IMAGE).ok()?;
     std::fs::create_dir_all(path.parent()?).ok()?;
     write_sunset(&path).ok()?;
+    write_pulse(&cache.path_of(DEMO_GIF).ok()?).ok()?;
     Some(ChatImageLoader::new(
         cache,
         runtime.handle().clone(),
         |_, _, _| async { Err("Kein Netz in der Vorschau.".to_owned()) },
     ))
+}
+
+/// Ein kleines GIF, dessen Farbe pulsiert: zeigt Originalgroesse und
+/// Animation in der Timeline.
+fn write_pulse(path: &std::path::Path) -> image::ImageResult<()> {
+    use image::codecs::gif::{GifEncoder, Repeat};
+    use image::{Delay, Frame, Rgba, RgbaImage};
+    const FRAMES: u8 = 6;
+    const FRAME_MS: u32 = 120;
+    let mut encoder = GifEncoder::new(std::fs::File::create(path)?);
+    encoder.set_repeat(Repeat::Infinite)?;
+    for step in 0..FRAMES {
+        let shade = 80 + step * 30;
+        let buffer = RgbaImage::from_fn(DEMO_GIF_W, DEMO_GIF_H, |x, _| {
+            let band = u8::try_from(x * 100 / DEMO_GIF_W).unwrap_or(0);
+            Rgba([shade, 60 + band, 200 - shade / 2, 255])
+        });
+        encoder.encode_frame(Frame::from_parts(
+            buffer,
+            0,
+            0,
+            Delay::from_numer_denom_ms(FRAME_MS, 1),
+        ))?;
+    }
+    Ok(())
 }
 
 fn write_sunset(path: &std::path::Path) -> Result<(), png::EncodingError> {
