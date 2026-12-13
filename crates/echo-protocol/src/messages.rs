@@ -179,6 +179,10 @@ pub struct PostDto {
     pub images: Vec<ChatImageDto>,
     pub reactions: Vec<ReactionDto>,
     pub comments: Vec<CommentDto>,
+    /// Der Kanal als Tag (echo-295), 0 ohne; der Name bleibt, auch wenn der
+    /// Kanal geloescht ist.
+    pub channel: u64,
+    pub channel_name: String,
 }
 
 /// Ein Kommentar unter einem Post.
@@ -457,6 +461,8 @@ pub enum Message {
     /// die Bilder folgen koennen.
     CreatePost {
         text: String,
+        /// Der Kanal als Tag (echo-295), 0 ohne.
+        channel: u64,
     },
     PostCreated {
         id: i64,

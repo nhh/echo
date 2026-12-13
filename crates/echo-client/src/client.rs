@@ -1004,12 +1004,17 @@ impl Client {
     }
 
     /// Ein neuer Post; Bilder gehen danach hoch und erscheinen am Post.
-    pub fn create_post(&mut self, text: String, images: Vec<PathBuf>) {
+    /// `channel` ist der Kanal als Tag (echo-295), 0 ohne.
+    pub fn create_post(&mut self, text: String, channel: u64, images: Vec<PathBuf>) {
         if text.trim().is_empty() && images.is_empty() {
             return;
         }
         let images = self.image_transfers(images);
-        self.link.perform(Action::CreatePost { text, images });
+        self.link.perform(Action::CreatePost {
+            text,
+            channel,
+            images,
+        });
     }
 
     /// Ein Kommentar, auch nur mit Bildern (echo-293).

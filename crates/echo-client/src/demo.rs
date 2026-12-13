@@ -272,6 +272,8 @@ pub fn posts() -> Vec<echo_core::timeline::Post> {
                     ..comment(8, "Thrall", "Bin da.", 52)
                 },
             ],
+            channel: 2,
+            channel_name: "Raid".into(),
         },
         Post {
             id: 2,
@@ -300,6 +302,8 @@ pub fn posts() -> Vec<echo_core::timeline::Post> {
                 comment(4, "Thrall", "Ich mache den Kalender fertig.", 34),
                 comment(5, "Jaina", "Perfekt, danke!", 35),
             ],
+            channel: 2,
+            channel_name: "Raid".into(),
         },
         Post {
             id: 1,
@@ -311,6 +315,8 @@ pub fn posts() -> Vec<echo_core::timeline::Post> {
             images: Vec::new(),
             reactions: Vec::new(),
             comments: vec![comment(6, "Anduin", "Sehr schön!", 12)],
+            channel: 0,
+            channel_name: String::new(),
         },
     ]
 }

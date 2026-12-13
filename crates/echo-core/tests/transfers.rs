@@ -328,11 +328,69 @@ async fn posts_carry_images_comments_and_reactions_to_everyone() {
         .await
     };
 
-    let id = alice.session.create_post("Raid heute Abend").await.unwrap();
+    let id = alice
+        .session
+        .create_post("Raid heute Abend", 0)
+        .await
+        .unwrap();
     assert_eq!(
         changed(&bob.session, |_| true).await.text,
         "Raid heute Abend"
     );
+
+    // Ein Kanal als Tag (echo-295): der Name kommt vom Server mit, ein
+    // unbekannter Kanal wird kein Tag.
+    let lobby = alice.session.snapshot().own_channel().unwrap().clone();
+    alice
+        .session
+        .create_post("Getaggt", lobby.id)
+        .await
+        .unwrap();
+    let tagged = changed(&bob.session, |p| p.text == "Getaggt").await;
+    assert_eq!(
+        (tagged.channel, tagged.channel_name),
+        (lobby.id, lobby.name)
+    );
+    alice.session.create_post("Ins Leere", 9999).await.unwrap();
+    let untagged = changed(&bob.session, |p| p.text == "Ins Leere").await;
+    assert_eq!((untagged.channel, untagged.channel_name.as_str()), (0, ""));
+
+    // Ein geloeschter Kanal laesst den Tag als Text stehen (echo-295).
+    alice
+        .session
+        .create_channel(echo_core::ChannelDraft {
+            name: "Raid".into(),
+            parent: 0,
+            permanent: true,
+            password: None,
+            max_clients: -1,
+            topic: None,
+        })
+        .await
+        .unwrap();
+    until(&alice.session, |s| {
+        s.channels.iter().any(|c| c.name == "Raid")
+    })
+    .await;
+    let raid = alice
+        .session
+        .snapshot()
+        .channels
+        .iter()
+        .find(|c| c.name == "Raid")
+        .unwrap()
+        .id;
+    alice.session.create_post("Im Raid", raid).await.unwrap();
+    changed(&bob.session, |p| p.text == "Im Raid").await;
+    alice.session.delete_channel(raid).await.unwrap();
+    until(&bob.session, |s| s.channel(raid).is_none()).await;
+    bob.session.load_posts(0).await.unwrap();
+    let kept = event(&bob.session, |k| match k {
+        EventKind::Posts { posts, .. } => posts.iter().find(|p| p.text == "Im Raid").cloned(),
+        _ => None,
+    })
+    .await;
+    assert_eq!((kept.channel, kept.channel_name.as_str()), (raid, "Raid"));
 
     let gif = alice.dir.path().join("plan.gif");
     std::fs::write(&gif, fake_gif(4000)).unwrap();
@@ -411,8 +469,8 @@ async fn posts_carry_images_comments_and_reactions_to_everyone() {
         _ => None,
     })
     .await;
-    assert_eq!(page.0.len(), 1);
-    assert!(page.0[0].own && !page.1);
+    assert_eq!(page.0.len(), 4, "mit den drei getaggten");
+    assert!(page.0[3].own && page.0[3].id == id && !page.1);
 
     // Fremdes loeschen darf ein Mitglied nicht.
     assert!(bob.session.delete_post(id).await.is_err());

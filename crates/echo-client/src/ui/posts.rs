@@ -38,6 +38,8 @@ const TILES: usize = 4;
 const HEAD_GAP: f32 = 10.0;
 /// Abstand zwischen Name und Zeit; beide stehen auf einer Grundlinie.
 const NAME_GAP: f32 = 6.0;
+/// Seitlicher Innenabstand des Kanal-Schilds am Post.
+const TAG_PAD_X: f32 = 6.0;
 /// Innenabstand eines Kommentars.
 const COMMENT_PAD_X: f32 = 12.0;
 const COMMENT_PAD_Y: f32 = 8.0;
@@ -105,11 +107,24 @@ impl Look<'_> {
 /// Eigener Innenabstand des kleinen Ghost-Knopfs neben dem Symbol.
 const DELETE_PAD: f32 = 6.0;
 
+/// Der Kanal eines Posts als kleines Schild hinter der Zeit (echo-295).
+fn channel_tag(name: &str, cx: &App) -> AnyElement {
+    div()
+        .flex_none()
+        .px(px(TAG_PAD_X))
+        .rounded_sm()
+        .text_xs()
+        .bg(cx.theme().muted)
+        .text_color(cx.theme().muted_foreground)
+        .child(format!("# {name}"))
+        .into_any_element()
+}
+
 /// Kreis, Name, Zeit und Loeschen, wenn man darf.
 fn head(
     id: ElementId,
     author: &str,
-    when: String,
+    (when, tag): (String, &str),
     deletable: bool,
     on_delete: Rc<ActFn>,
     cx: &App,
@@ -130,7 +145,8 @@ fn head(
                         .text_xs()
                         .text_color(cx.theme().muted_foreground)
                         .child(when),
-                ),
+                )
+                .when(!tag.is_empty(), |row| row.child(channel_tag(tag, cx))),
         )
         .child(div().flex_1())
         .when(deletable, |row| {
@@ -165,7 +181,7 @@ pub(super) fn post_body(
         .child(head(
             ElementId::Name(SharedString::from(format!("post-delete-{id}"))),
             &post.author,
-            look.when(post.time),
+            (look.when(post.time), &post.channel_name),
             post.own || look.may_moderate,
             Rc::new(move |window, cx| delete(id, window, cx)),
             cx,

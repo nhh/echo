@@ -77,6 +77,8 @@ fn post() -> PostDto {
             images: message.image.into_iter().collect(),
             reactions: message.reactions,
         }],
+        channel: 7,
+        channel_name: "Battlefield".into(),
     }
 }
 
@@ -303,7 +305,10 @@ fn every_message() -> Vec<Message> {
             posts: vec![post()],
             more: true,
         },
-        Message::CreatePost { text: "Neu".into() },
+        Message::CreatePost {
+            text: "Neu".into(),
+            channel: 7,
+        },
         Message::PostCreated { id: 3 },
         Message::RequestPostImage {
             post: 3,

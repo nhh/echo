@@ -7,6 +7,7 @@ use std::path::Path;
 use echo_protocol::{ChatImageDto, CommentDto, Message, PostDto, Rights, Wire};
 use echo_storage::{
     ArchivedComment, ArchivedImage, ArchivedPost, ArchivedReaction, Byline, ChannelArchive,
+    ChannelTag,
 };
 
 use super::files::{MEGABYTE, issue, sniff, ticket};
@@ -40,17 +41,30 @@ impl ServerState {
         Ok(Message::Posts { posts, more })
     }
 
-    pub(crate) fn create_post(&self, by: &Client, text: &str) -> Result<Message, Refusal> {
+    pub(crate) fn create_post(
+        &self,
+        by: &Client,
+        text: &str,
+        channel: u64,
+    ) -> Result<Message, Refusal> {
         let text = text.trim();
         if text.chars().count() > MAX_POST_LENGTH {
             return Err("Der Post ist zu lang.".into());
         }
         let inner = self.inner.lock();
         let name = by.name();
+        // Ein unbekannter Kanal wird kein Tag: lieber ohne als mit leerem Namen.
+        let tag = inner
+            .channels
+            .get(channel)
+            .map_or_else(ChannelTag::default, |c| ChannelTag {
+                id: i64::try_from(c.id).unwrap_or(0),
+                name: c.name.clone(),
+            });
         let post = inner
             .archives
             .server()
-            .create_post(byline(by, &name), text)
+            .create_post(byline(by, &name), text, &tag)
             .map_err(storage_refusal)?;
         announce(&inner, &post);
         Ok(Message::PostCreated { id: post.id })
@@ -355,5 +369,7 @@ fn post_dto(store: &ChannelArchive, post: &ArchivedPost) -> PostDto {
         images,
         reactions: reaction_dtos(store.post_reactions(post.id, 0).unwrap_or_default()),
         comments,
+        channel: u64::try_from(post.tag.id).unwrap_or(0),
+        channel_name: post.tag.name.clone(),
     }
 }

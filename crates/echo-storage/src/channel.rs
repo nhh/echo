@@ -8,7 +8,7 @@
 
 mod timeline;
 
-pub use timeline::{ArchivedComment, ArchivedPost, Byline};
+pub use timeline::{ArchivedComment, ArchivedPost, Byline, ChannelTag};
 
 use std::io::Read;
 use std::path::Path;
@@ -174,6 +174,7 @@ impl ChannelArchive {
             for statement in SCHEMA.iter().chain(&timeline::SCHEMA) {
                 c.execute(statement, &[])?;
             }
+            timeline::add_tag_columns(c)?;
             c.execute(&format!("PRAGMA application_id={APPLICATION_ID}"), &[])?;
             c.execute(&format!("PRAGMA user_version={SCHEMA_VERSION}"), &[])
         })?;

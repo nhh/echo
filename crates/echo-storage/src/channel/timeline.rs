@@ -14,7 +14,9 @@ pub(super) const SCHEMA: [&str; 5] = [
         time INTEGER NOT NULL,
         author TEXT NOT NULL,
         author_name TEXT NOT NULL,
-        text TEXT NOT NULL)",
+        text TEXT NOT NULL,
+        channel INTEGER NOT NULL DEFAULT 0,
+        channel_name TEXT NOT NULL DEFAULT '')",
     "CREATE TABLE IF NOT EXISTS post_images(
         post INTEGER NOT NULL,
         position INTEGER NOT NULL,
@@ -52,6 +54,35 @@ pub struct ArchivedPost {
     pub author_name: String,
     pub text: String,
     pub images: Vec<String>,
+    pub tag: ChannelTag,
+}
+
+/// Der Kanal, dem ein Post zugeordnet ist (echo-295): nur ein Tag. Der Name
+/// steht mit drin, damit der Tag einen geloeschten Kanal ueberlebt;
+/// `id` 0 heisst ohne Kanal.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ChannelTag {
+    pub id: i64,
+    pub name: String,
+}
+
+/// Archive aus der Zeit vor echo-295 haben die Spalten des Tags noch nicht.
+pub(super) fn add_tag_columns(c: &Connection) -> Result<(), StorageError> {
+    let present = c.query(
+        "SELECT 1 FROM pragma_table_info('posts') WHERE name = 'channel'",
+        &[],
+    )?;
+    if !present.is_empty() {
+        return Ok(());
+    }
+    c.execute(
+        "ALTER TABLE posts ADD COLUMN channel INTEGER NOT NULL DEFAULT 0",
+        &[],
+    )?;
+    c.execute(
+        "ALTER TABLE posts ADD COLUMN channel_name TEXT NOT NULL DEFAULT ''",
+        &[],
+    )
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -74,17 +105,25 @@ pub struct Byline<'a> {
 }
 
 impl ChannelArchive {
-    pub fn create_post(&self, by: Byline<'_>, text: &str) -> Result<ArchivedPost, StorageError> {
+    pub fn create_post(
+        &self,
+        by: Byline<'_>,
+        text: &str,
+        tag: &ChannelTag,
+    ) -> Result<ArchivedPost, StorageError> {
         let id = self.archive.write(|c| {
             let id = scalar(c, "SELECT coalesce(max(id), 0) + 1 FROM posts")?;
             c.execute(
-                "INSERT INTO posts(id, time, author, author_name, text) VALUES(?1, ?2, ?3, ?4, ?5)",
+                "INSERT INTO posts(id, time, author, author_name, text, channel, channel_name)
+                 VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7)",
                 &[
                     param::int(id),
                     param::int(by.time),
                     param::text(by.author),
                     param::text(by.author_name),
                     param::text(text),
+                    param::int(tag.id),
+                    param::text(&tag.name),
                 ],
             )?;
             Ok(id)
@@ -96,6 +135,7 @@ impl ChannelArchive {
             author_name: by.author_name.to_owned(),
             text: text.to_owned(),
             images: Vec::new(),
+            tag: tag.clone(),
         })
     }
 
@@ -114,7 +154,7 @@ impl ChannelArchive {
     pub fn post(&self, id: i64) -> Result<Option<ArchivedPost>, StorageError> {
         let row = self.archive.read(|c| {
             c.query_row(
-                "SELECT id, time, author, author_name, text FROM posts WHERE id = ?1",
+                "SELECT id, time, author, author_name, text, channel, channel_name FROM posts WHERE id = ?1",
                 &[param::int(id)],
             )
         })?;
@@ -126,7 +166,7 @@ impl ChannelArchive {
         let before = if before > 0 { before } else { i64::MAX };
         let rows = self.archive.read(|c| {
             c.query(
-                "SELECT id, time, author, author_name, text FROM posts
+                "SELECT id, time, author, author_name, text, channel, channel_name FROM posts
                  WHERE id < ?1 ORDER BY id DESC LIMIT ?2",
                 &[param::int(before), param::int(i64::from(limit))],
             )
@@ -152,6 +192,10 @@ impl ChannelArchive {
                 .iter()
                 .map(|r| r.text(0).map(str::to_owned))
                 .collect::<Result<_, _>>()?,
+            tag: ChannelTag {
+                id: row.int(5)?,
+                name: row.text(6)?.to_owned(),
+            },
         })
     }
 

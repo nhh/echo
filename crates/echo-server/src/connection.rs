@@ -717,7 +717,9 @@ fn file_request(state: &Arc<ServerState>, client: &Client, message: Message) -> 
 fn answer_timeline(state: &ServerState, client: &Client, message: Message) -> Answer {
     match message {
         Message::LoadPosts { before } => state.load_posts(before).map(Some),
-        Message::CreatePost { text } => state.create_post(client, &text).map(Some),
+        Message::CreatePost { text, channel } => {
+            state.create_post(client, &text, channel).map(Some)
+        }
         Message::CommentPost { post, text } => state.comment_post(client, post, &text).map(Some),
         Message::DeletePost { post } => done(state.delete_post(client, post)),
         Message::DeleteComment { comment } => done(state.delete_comment(client, comment)),

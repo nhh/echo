@@ -345,10 +345,12 @@ impl Session {
 
     /// Legt einen Post an und nennt seine Nummer; die Bilder folgen mit
     /// `upload_post_image`.
-    pub async fn create_post(&self, text: &str) -> Result<i64, String> {
+    /// `channel` ist der Kanal als Tag (echo-295), 0 ohne.
+    pub async fn create_post(&self, text: &str, channel: u64) -> Result<i64, String> {
         let answer = self
             .ask(Message::CreatePost {
                 text: text.to_owned(),
+                channel,
             })
             .await;
         match answer {

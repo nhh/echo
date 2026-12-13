@@ -100,6 +100,8 @@ pub enum Action {
     /// Ein Post mit Bildern; die Bilder gehen nach dem Text hoch.
     CreatePost {
         text: String,
+        /// Der Kanal als Tag (echo-295), 0 ohne.
+        channel: u64,
         images: Vec<(PathBuf, Transfer)>,
     },
     /// Ein Kommentar mit Bildern (echo-293); wie beim Post folgen sie dem Text.
@@ -309,12 +311,12 @@ impl LiveLink {
     }
 
     /// Prueft die Bilder, legt den Post an und laedt sie danach hoch.
-    fn create_post(&self, text: String, images: Vec<(PathBuf, Transfer)>) {
+    fn create_post(&self, text: String, channel: u64, images: Vec<(PathBuf, Transfer)>) {
         let session = self.session.clone();
         let failures = self.failures.clone();
         self.runtime.spawn(async move {
             let images = check_post_images(&failures, images).await;
-            match session.create_post(&text).await {
+            match session.create_post(&text, channel).await {
                 Ok(post) => upload_post_images(&session, &failures, (post, 0), images).await,
                 Err(_) => fail_all(&images, "Post nicht angelegt."),
             }
@@ -447,7 +449,11 @@ impl LiveLink {
             Action::LoadPosts { before } => {
                 self.spawn(move |s| async move { s.load_posts(before).await });
             }
-            Action::CreatePost { text, images } => self.create_post(text, images),
+            Action::CreatePost {
+                text,
+                channel,
+                images,
+            } => self.create_post(text, channel, images),
             Action::CommentPost { post, text, images } => self.comment_post(post, text, images),
             Action::DeletePost(post) => {
                 self.spawn(move |s| async move { s.delete_post(post).await });

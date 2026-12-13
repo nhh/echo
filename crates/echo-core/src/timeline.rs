@@ -20,6 +20,10 @@ pub struct Post {
     pub reactions: Vec<Reaction>,
     /// Alle Kommentare, aelteste zuerst.
     pub comments: Vec<Comment>,
+    /// Der Kanal als Tag (echo-295): Kennung (0 ohne) und Name, der auch
+    /// nach dem Loeschen des Kanals stehen bleibt.
+    pub channel: u64,
+    pub channel_name: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -51,6 +55,8 @@ impl Post {
                 .iter()
                 .map(|c| comment(c, own_fingerprint))
                 .collect(),
+            channel: dto.channel,
+            channel_name: dto.channel_name.clone(),
         }
     }
 
@@ -133,6 +139,8 @@ mod tests {
             }],
             reactions: thumbs,
             comments: (1..=5).map(comment).collect(),
+            channel: 4,
+            channel_name: "Battlefield".into(),
         }
     }
 

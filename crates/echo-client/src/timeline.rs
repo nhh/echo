@@ -9,6 +9,24 @@ use echo_core::timeline::Post;
 /// So viele Kommentare zeigt die Timeline je Post; den Rest der Thread.
 pub const SHOWN_COMMENTS: usize = 3;
 
+/// Wonach die Liste filtert (echo-295): bestehende Kanaele nach ID, damit
+/// ein Umbenennen die alten Posts nicht verliert; Tags geloeschter Kanaele
+/// nach dem Namen, der von ihnen bleibt.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ChannelFilter {
+    Id(u64),
+    Name(String),
+}
+
+impl ChannelFilter {
+    fn matches(&self, post: &Post) -> bool {
+        match self {
+            Self::Id(id) => post.channel == *id,
+            Self::Name(name) => post.channel_name == *name,
+        }
+    }
+}
+
 #[derive(Debug, Default)]
 pub struct TimelineModel {
     posts: Vec<Arc<Post>>,
@@ -24,6 +42,31 @@ impl TimelineModel {
     #[must_use]
     pub fn posts(&self) -> &[Arc<Post>] {
         &self.posts
+    }
+
+    /// Die Posts mit dem Kanal-Tag `channel`; `None` heisst alle (echo-295).
+    pub fn filtered<'a>(
+        &'a self,
+        channel: Option<&'a ChannelFilter>,
+    ) -> impl Iterator<Item = &'a Arc<Post>> {
+        self.posts
+            .iter()
+            .filter(move |p| channel.is_none_or(|c| c.matches(p)))
+    }
+
+    /// Die Namen der Tags, deren Kanal es nicht mehr gibt, sortiert; die
+    /// bestehenden Kanaele stehen mit ihrer ID schon im Filter.
+    #[must_use]
+    pub fn orphan_tags(&self, existing: &[u64]) -> Vec<String> {
+        let mut tags: Vec<String> = self
+            .posts
+            .iter()
+            .filter(|p| !p.channel_name.is_empty() && !existing.contains(&p.channel))
+            .map(|p| p.channel_name.clone())
+            .collect();
+        tags.sort_unstable();
+        tags.dedup();
+        tags
     }
 
     #[must_use]
@@ -127,7 +170,36 @@ mod tests {
             images: Vec::new(),
             reactions: Vec::new(),
             comments: Vec::new(),
+            channel: 0,
+            channel_name: String::new(),
         }
+    }
+
+    #[test]
+    fn filters_by_channel_tag_and_lists_tags() {
+        let mut model = TimelineModel::default();
+        let tagged = |id, channel, name: &str| Post {
+            channel,
+            channel_name: name.into(),
+            ..post(id, "t")
+        };
+        model.received(
+            0,
+            vec![
+                tagged(4, 1, "WoW Classic"),
+                tagged(3, 1, "WoW"),
+                post(2, "x"),
+                tagged(1, 2, "Battlefield"),
+            ],
+            false,
+        );
+        let ids = |filter: &ChannelFilter| -> Vec<i64> {
+            model.filtered(Some(filter)).map(|p| p.id).collect()
+        };
+        assert_eq!(model.filtered(None).count(), 4, "Standard: alle Posts");
+        assert_eq!(ids(&ChannelFilter::Id(1)), [4, 3], "umbenannt bleibt drin");
+        assert_eq!(ids(&ChannelFilter::Name("Battlefield".into())), [1]);
+        assert_eq!(model.orphan_tags(&[1]), ["Battlefield"], "Kanal 2 ist weg");
     }
 
     fn ids(model: &TimelineModel) -> Vec<i64> {
