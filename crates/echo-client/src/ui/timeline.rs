@@ -257,6 +257,15 @@ fn composer(view: &ClientView, cx: &mut Context<ClientView>) -> AnyElement {
         .into_any_element()
 }
 
+/// Innenabstand einer Post-Karte; seitlich groesser als oben, damit
+/// Avatar und Loeschknopf nicht am Kartenrand kleben (echo-291).
+const CARD_PAD_X: f32 = 20.0;
+const CARD_PAD_Y: f32 = 14.0;
+/// Abstand zwischen Post, Kommentaren und Kommentar-Knopf.
+const CARD_GAP: f32 = 12.0;
+/// Abstand zwischen zwei Kommentaren.
+const CARD_COMMENT_GAP: f32 = 8.0;
+
 /// Ein Post mit seinen letzten Kommentaren und dem Weg in den Thread.
 fn card(
     post: &Post,
@@ -266,7 +275,11 @@ fn card(
 ) -> AnyElement {
     let id = post.id;
     let total = post.comments.len();
-    let mut comments = v_flex().gap_2();
+    let mut comments = v_flex()
+        .gap(px(CARD_COMMENT_GAP))
+        .pt(px(CARD_GAP))
+        .border_t_1()
+        .border_color(cx.theme().border);
     for c in post.latest_comments(SHOWN_COMMENTS) {
         comments = comments.child(comment(id, c, look, actions, cx));
     }
@@ -276,8 +289,9 @@ fn card(
         "Kommentieren".to_owned()
     };
     v_flex()
-        .gap_3()
-        .p_4()
+        .gap(px(CARD_GAP))
+        .px(px(CARD_PAD_X))
+        .py(px(CARD_PAD_Y))
         .rounded_lg()
         .border_1()
         .border_color(cx.theme().border)
@@ -287,8 +301,9 @@ fn card(
         .child(
             div().child(
                 Button::new(ElementId::Name(SharedString::from(format!("thread-{id}"))))
-                    .ghost()
+                    .text()
                     .xsmall()
+                    .text_color(cx.theme().muted_foreground)
                     .icon(IconName::MessageSquare)
                     .label(link)
                     .on_click(cx.listener(move |_, _, window, cx| {

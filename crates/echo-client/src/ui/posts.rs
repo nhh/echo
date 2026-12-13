@@ -34,6 +34,17 @@ const REACTION_H: f32 = 26.0;
 const REACTION_IMAGE: f32 = 18.0;
 /// Kacheln einer Bildergruppe; die letzte zeigt "+n".
 const TILES: usize = 4;
+/// Abstand zwischen Kreis und Name/Zeit im Kopf.
+const HEAD_GAP: f32 = 10.0;
+/// Abstand zwischen Name und Zeit; beide stehen auf einer Grundlinie.
+const NAME_GAP: f32 = 6.0;
+/// Innenabstand eines Kommentars.
+const COMMENT_PAD_X: f32 = 12.0;
+const COMMENT_PAD_Y: f32 = 8.0;
+/// Abstand zwischen Kopf und Text eines Kommentars.
+const COMMENT_GAP: f32 = 4.0;
+/// Abstand zwischen Kopf, Text, Bildern und Reaktionen eines Posts.
+const POST_GAP: f32 = 10.0;
 
 /// Wer auf welche Reaktion klickt: Post und Kommentar (0 fuer den Post).
 pub(super) type Target = (i64, i64);
@@ -87,6 +98,9 @@ impl Look<'_> {
     }
 }
 
+/// Eigener Innenabstand des kleinen Ghost-Knopfs neben dem Symbol.
+const DELETE_PAD: f32 = 6.0;
+
 /// Kreis, Name, Zeit und Loeschen, wenn man darf.
 fn head(
     id: ElementId,
@@ -97,24 +111,36 @@ fn head(
     cx: &App,
 ) -> AnyElement {
     h_flex()
-        .gap_2()
+        .items_center()
+        .gap(px(HEAD_GAP))
         .child(Avatar::new().name(author.to_owned()).small())
-        .child(div().font_semibold().child(author.to_owned()))
         .child(
-            div()
-                .text_xs()
-                .text_color(cx.theme().muted_foreground)
-                .child(when),
+            h_flex()
+                .items_baseline()
+                .gap(px(NAME_GAP))
+                .min_w_0()
+                .child(div().font_semibold().truncate().child(author.to_owned()))
+                .child(
+                    div()
+                        .flex_none()
+                        .text_xs()
+                        .text_color(cx.theme().muted_foreground)
+                        .child(when),
+                ),
         )
         .child(div().flex_1())
         .when(deletable, |row| {
             row.child(
-                Button::new(id)
-                    .ghost()
-                    .xsmall()
-                    .icon(IconName::Trash)
-                    .tooltip("Löschen")
-                    .on_click(move |_, window, cx| on_delete(window, cx)),
+                // Der Ghost-Knopf hat eigenen Innenabstand; der negative Rand
+                // setzt das Symbol buendig mit dem Avatar auf der anderen Seite.
+                div().mr(px(-DELETE_PAD)).child(
+                    Button::new(id)
+                        .ghost()
+                        .xsmall()
+                        .icon(IconName::Trash)
+                        .tooltip("Löschen")
+                        .on_click(move |_, window, cx| on_delete(window, cx)),
+                ),
             )
         })
         .into_any_element()
@@ -131,7 +157,7 @@ pub(super) fn post_body(
     let id = post.id;
     let delete = Rc::clone(&actions.delete_post);
     v_flex()
-        .gap_2()
+        .gap(px(POST_GAP))
         .child(head(
             ElementId::Name(SharedString::from(format!("post-delete-{id}"))),
             &post.author,
@@ -165,9 +191,10 @@ pub(super) fn comment(
     let id = comment.id;
     let delete = Rc::clone(&actions.delete_comment);
     v_flex()
-        .gap_1()
-        .p_2()
-        .rounded_md()
+        .gap(px(COMMENT_GAP))
+        .px(px(COMMENT_PAD_X))
+        .py(px(COMMENT_PAD_Y))
+        .rounded_lg()
         .bg(cx.theme().muted.opacity(0.5))
         .child(head(
             ElementId::Name(SharedString::from(format!("comment-delete-{id}"))),

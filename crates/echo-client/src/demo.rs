@@ -213,7 +213,8 @@ pub fn history() -> Vec<ChatLine> {
 /// Kennung des Bildes im Verlauf von `--shot`.
 const DEMO_IMAGE: &str = "d3e0";
 
-/// Posts der Vorschau: einer mit vielen Kommentaren, einer mit Bildern.
+/// Posts der Vorschau: ein kurzer mit langem Namen, einer mit vielen
+/// Kommentaren, einer mit Bildern.
 #[must_use]
 pub fn posts() -> Vec<echo_core::timeline::Post> {
     use echo_core::timeline::{Comment, Post};
@@ -232,6 +233,19 @@ pub fn posts() -> Vec<echo_core::timeline::Post> {
         reactions: Vec::new(),
     };
     vec![
+        Post {
+            id: 3,
+            time: evening(0, 50),
+            author: "Großmagierin Jaina Prachtmeer von Theramore".into(),
+            own: true,
+            text: "Raid am Donnerstag um 20 Uhr.".into(),
+            images: Vec::new(),
+            reactions: Vec::new(),
+            comments: vec![
+                comment(7, "Arthas", "Passt.", 51),
+                comment(8, "Thrall", "Bin da.", 52),
+            ],
+        },
         Post {
             id: 2,
             time: evening(0, 30),
