@@ -12,6 +12,7 @@ use gpui_kit::component::form::{Field, Form};
 use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenu, PopupMenuItem};
 use gpui_kit::component::progress::Progress;
+use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt, WindowExt as _,
 };
@@ -75,7 +76,7 @@ pub(super) fn render(view: &ClientView, narrow: bool, cx: &mut Context<ClientVie
             .child(error.to_owned())
             .into_any_element()
     } else if files.entries().is_empty() && files.is_loading() {
-        note("Lade …", cx)
+        loading()
     } else if files.entries().is_empty() {
         empty(cx)
     } else {
@@ -101,6 +102,15 @@ fn note(text: &str, cx: &Context<ClientView>) -> AnyElement {
         .p_6()
         .text_color(cx.theme().muted_foreground)
         .child(text.to_owned())
+        .into_any_element()
+}
+
+/// Der Spinner, zentriert wie der leere Zustand.
+fn loading() -> AnyElement {
+    v_flex()
+        .p_6()
+        .items_center()
+        .child(Spinner::new())
         .into_any_element()
 }
 

@@ -3,6 +3,7 @@
 //! damit der Client selbst ueberschaubar bleibt; es sind dieselben Felder.
 
 use std::path::PathBuf;
+use std::time::Instant;
 
 use echo_core::text::FileKind;
 use echo_protocol::FileEntryDto;
@@ -10,6 +11,7 @@ use echo_protocol::FileEntryDto;
 use super::{Client, ERROR_NOTICE, Intent, Notice};
 use crate::files::{Direction, FilesModel, Transfers, free_name, join, plan_upload};
 use crate::link::Action;
+use crate::min_delay::Start;
 
 /// Wohin Bilder zum Ansehen kommen; der Ordner wird wiederverwendet.
 const VIEW_FOLDER: &str = "echo-dateien";
@@ -25,11 +27,12 @@ impl Client {
         &self.transfers
     }
 
-    /// Laeuft etwas, dessen Fortschritt kein Ereignis meldet? Dann fragt
+    /// Laeuft etwas, dessen Fortschritt kein Ereignis meldet, oder wartet
+    /// eine Dateiliste auf ihre Mindestladezeit (echo-290)? Dann fragt
     /// die UI im Takt nach.
     #[must_use]
     pub fn transferring(&self) -> bool {
-        !self.transfers.is_empty() || !self.image_sends.is_empty()
+        !self.transfers.is_empty() || !self.image_sends.is_empty() || self.files.is_holding()
     }
 
     /// Der Bereich ist offen: er folgt dem eigenen Kanal.
@@ -66,8 +69,16 @@ impl Client {
 
     fn follow_files_channel(&mut self) {
         let channel = self.link.snapshot().own_channel().map_or(0, |c| c.id);
-        if let Some(request) = self.files.open(channel) {
+        if let Some(request) = self.files.open(channel, self.load_start()) {
             self.load_files(request);
+        }
+    }
+
+    /// Jetzt, mit der eingestellten Mindestzeit fuer Ladezustaende.
+    fn load_start(&self) -> Start {
+        Start {
+            now: Instant::now(),
+            min: self.settings.min_loading(),
         }
     }
 
@@ -78,14 +89,14 @@ impl Client {
     pub(super) fn files_changed(&mut self, channel: u64) {
         if self.files_shown
             && channel == self.files.channel()
-            && let Some(request) = self.files.reload()
+            && let Some(request) = self.files.reload(self.load_start())
         {
             self.load_files(request);
         }
     }
 
     pub fn enter_folder(&mut self, folder: &str) {
-        if let Some(request) = self.files.enter(folder) {
+        if let Some(request) = self.files.enter(folder, self.load_start()) {
             self.load_files(request);
         }
     }

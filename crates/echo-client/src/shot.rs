@@ -55,6 +55,8 @@ pub enum View {
     Approvals,
     /// Der Dateibereich des Raid-Kanals.
     Files,
+    /// Der Dateibereich, solange die Liste noch aussteht (Spinner).
+    FilesLoading,
     /// Ein Bild der Galerie gross.
     Viewer,
     /// Der Emoji-Picker an einer Nachricht.
@@ -67,8 +69,11 @@ pub enum View {
     Thread,
 }
 
+/// Lang genug, dass die Aufnahme sicher vor dem Ende der Mindestladezeit faellt.
+const SHOT_LOADING_MS: u64 = 60_000;
+
 impl View {
-    pub const ALL: [View; 18] = [
+    pub const ALL: [View; 19] = [
         View::Chat,
         View::Disconnected,
         View::Connect,
@@ -82,6 +87,7 @@ impl View {
         View::Ban,
         View::Approvals,
         View::Files,
+        View::FilesLoading,
         View::Viewer,
         View::React,
         View::Emojis,
@@ -105,6 +111,7 @@ impl View {
             View::Ban => "bannen",
             View::Approvals => "freigaben",
             View::Files => "dateien",
+            View::FilesLoading => "dateien-laden",
             View::Viewer => "galerie",
             View::React => "reagieren",
             View::Emojis => "emojis",
@@ -130,6 +137,7 @@ impl View {
                 | View::Ban
                 | View::Approvals
                 | View::Files
+                | View::FilesLoading
                 | View::Viewer
                 | View::React
                 | View::Emojis
@@ -149,7 +157,7 @@ impl View {
             View::Channel => Scene::Channel,
             View::Ban => Scene::Ban,
             View::Approvals => Scene::Approvals,
-            View::Files => Scene::Files,
+            View::Files | View::FilesLoading => Scene::Files,
             View::Viewer => Scene::Viewer,
             View::React => Scene::React,
             View::Emojis => Scene::Emojis,
@@ -181,6 +189,11 @@ impl View {
         } else {
             Appearance::Light
         };
+        if self == View::FilesLoading {
+            // Die Mindestladezeit laeuft waehrend der Aufnahme nicht ab, also
+            // bleibt der Spinner stehen.
+            settings.min_loading_ms = SHOT_LOADING_MS;
+        }
         client.preview_settings(&settings);
         if self == View::Screen {
             client = client.with_screen(Box::new(DemoScreen::default()));

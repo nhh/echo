@@ -13,6 +13,7 @@ pub mod dock;
 pub mod emoji;
 pub mod files;
 pub mod link;
+pub mod min_delay;
 pub mod paths;
 pub mod people;
 pub mod screen;

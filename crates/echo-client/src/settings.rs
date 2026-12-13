@@ -5,7 +5,11 @@
 
 use echo_media::dsp::{DEFAULT_ACTIVATION_DB, TransmitMode};
 use echo_storage::{ClientDatabase, StorageError};
+use std::time::Duration;
+
 use serde::{Deserialize, Serialize};
+
+use crate::min_delay::MIN_LOADING;
 
 use crate::dock::Edge;
 
@@ -95,6 +99,9 @@ pub struct Settings {
     /// Geraetename des Bildschirms (`\\.\DISPLAY2`), `None` fuer den Hauptbildschirm.
     pub dock_display: Option<String>,
     pub dock_edge: Edge,
+    /// Wie lange jeder Ladezustand mindestens steht, in Millisekunden
+    /// (echo-290); nur in der Datei einstellbar.
+    pub min_loading_ms: u64,
 }
 
 /// Welche kurzen Toene spielen.
@@ -137,8 +144,23 @@ impl Default for Settings {
             docked: false,
             dock_display: None,
             dock_edge: Edge::Right,
+            min_loading_ms: duration_ms(MIN_LOADING),
         }
     }
+}
+
+impl Settings {
+    /// Die Mindestzeit fuer Ladezustaende.
+    #[must_use]
+    pub fn min_loading(&self) -> Duration {
+        Duration::from_millis(self.min_loading_ms)
+    }
+}
+
+/// Eine Dauer in ganzen Millisekunden; was nicht in `u64` passt, ist
+/// ohnehin keine sinnvolle Ladezeit.
+fn duration_ms(duration: Duration) -> u64 {
+    u64::try_from(duration.as_millis()).unwrap_or(u64::MAX)
 }
 
 /// Die Einstellungen liessen sich nicht lesen oder schreiben.
@@ -201,6 +223,7 @@ mod tests {
         let s = Settings::load(&db).unwrap();
         assert_eq!(s.nickname, "Jaina");
         assert!((s.tree_share - DEFAULT_TREE_SHARE).abs() < f64::EPSILON);
+        assert_eq!(s.min_loading(), MIN_LOADING);
         db.save_settings_json("{").unwrap();
         assert!(matches!(Settings::load(&db), Err(SettingsError::Json(_))));
     }

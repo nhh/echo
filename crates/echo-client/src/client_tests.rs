@@ -126,12 +126,15 @@ impl Harness {
         let link = Rc::new(Recorder::default());
         link.connected.set(connected);
         let voice = Rc::new(VoiceLog::default());
-        let client = Client::new(
+        let mut client = Client::new(
             Box::new(FakeLink(Rc::clone(&link))),
             Box::new(FakeVoice(Rc::clone(&voice))),
             store,
             UtcOffset::UTC,
         );
+        // Dateilisten sollen sofort zaehlen; die Mindestladezeit pruefen
+        // die Tests von `MinDelay` und `FilesModel`.
+        client.settings.min_loading_ms = 0;
         let mut h = Self {
             client,
             link,
@@ -483,7 +486,7 @@ fn settings_preview_live_and_save_only_on_apply() {
         "noch nicht gespeichert"
     );
     h.client.preview_settings(&original);
-    assert_eq!(*h.client.settings(), Settings::default());
+    assert_eq!(*h.client.settings(), original);
 
     draft.sounds.chat = false;
     h.client.apply_settings(&draft);
