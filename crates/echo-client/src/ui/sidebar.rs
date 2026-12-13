@@ -1,6 +1,6 @@
-//! Die Seitenleiste: oben der Server mit Status und Menue, in der Mitte der
-//! Baum, unten die Eigenleiste mit Pegel und den Knoepfen fuer Mikrofon,
-//! Ton, Abwesend und Einstellungen.
+//! Die Seitenleiste: oben der Server mit Status und Menue, direkt darunter
+//! die Eigenleiste mit Pegel und den Knoepfen fuer Mikrofon, Ton, Abwesend
+//! und Einstellungen (echo-286), darunter der Baum.
 
 use echo_core::{ConnectionState, ServerSnapshot};
 use gpui_kit::assets::IconName;
@@ -30,7 +30,7 @@ const METER_H: f32 = 4.0;
 const PERCENT: f32 = 100.0;
 
 /// Die Seitenleiste. Mit `narrow` (das schmale Fenster, echo-269) steht
-/// zwischen Kopf und Eigenleiste statt des Baums ein Reiter "Kanäle" oder
+/// unter der Eigenleiste statt des Baums ein Reiter "Kanäle" oder
 /// "Chat" mit `narrow` als Inhalt des zweiten.
 pub(super) fn render(
     view: &mut ClientView,
@@ -63,13 +63,13 @@ pub(super) fn render(
             manages_emojis(view, snapshot),
             cx,
         ))
+        .child(self_bar(&me, view.client.sharing(), cx))
         .children(narrow_tabs)
         .child(div().flex_1().min_h_0().child(middle))
-        .child(self_bar(&me, view.client.sharing(), cx))
         .into_any_element()
 }
 
-/// Was im schmalen Fenster zwischen Kopf und Eigenleiste steht.
+/// Was im schmalen Fenster unter der Eigenleiste steht.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(super) enum NarrowTab {
     #[default]
@@ -364,7 +364,7 @@ fn self_bar(me: &Me, sharing: bool, cx: &mut Context<ClientView>) -> impl IntoEl
         .pt_3()
         .pb_2()
         .gap_3()
-        .border_t_1()
+        .border_b_1()
         .border_color(cx.theme().sidebar_border)
         .child(
             h_flex()
