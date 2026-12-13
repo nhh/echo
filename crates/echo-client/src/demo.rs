@@ -9,7 +9,7 @@ use echo_core::{
     ChannelInfo, ChatArchive, ChatImage, ChatImageCache, ChatImageLoader, ChatLine, ClientInfo,
     ConnectionState, EventKind, FileListing, Reaction, ServerSnapshot, StreamInfo, SystemKind,
 };
-use echo_protocol::{ApprovalDto, ApprovalState, FileEntryDto, Role, StreamKind};
+use echo_protocol::{FileEntryDto, Role, StreamKind};
 use echo_storage::Favorite;
 use time::macros::time;
 use time::{OffsetDateTime, Time};
@@ -500,14 +500,10 @@ impl Link for DemoLink {
         }
     }
 
-    /// Nur Freigaben und Dateien antworten, damit `--shot` sie zeigt.
+    /// Nur Dateien antworten, damit `--shot` sie zeigt.
     fn perform(&mut self, action: Action) {
-        match action {
-            Action::LoadApprovals => self.events.push(EventKind::Approvals(approvals())),
-            Action::LoadFiles { channel, folder } => {
-                self.events.push(EventKind::Files(files(channel, &folder)));
-            }
-            _ => {}
+        if let Action::LoadFiles { channel, folder } = action {
+            self.events.push(EventKind::Files(files(channel, &folder)));
         }
     }
 }
@@ -557,22 +553,6 @@ pub fn files(channel: u64, folder: &str) -> FileListing {
         used: 1_340_000_000,
         limit: 10_000_000_000,
     }
-}
-
-/// Zwei klopfen an, einer ist schon abgewiesen.
-#[must_use]
-pub fn approvals() -> Vec<ApprovalDto> {
-    let entry = |name: &str, key: &str, state| ApprovalDto {
-        fingerprint: format!("SHA256:{key}"),
-        name: name.to_owned(),
-        requested: 0,
-        state,
-    };
-    vec![
-        entry("Garrosh", "9f2c41d07ab3", ApprovalState::Pending),
-        entry("Varian", "41be09c2d77f", ApprovalState::Pending),
-        entry("Kael'thas", "c3a1f80e12d4", ApprovalState::Denied),
-    ]
 }
 
 /// Thrall spricht mit Pegel, Jaina ebenfalls; fuer `--shot`.

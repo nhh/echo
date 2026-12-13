@@ -20,12 +20,7 @@ fn prints_its_version() {
 }
 
 #[test]
-fn rejects_unclear_switches() {
-    let output = server()
-        .args(["--approval", "vielleicht"])
-        .output()
-        .unwrap();
+fn the_approval_switch_is_gone() {
+    let output = server().args(["--approval", "on"]).output().unwrap();
     assert!(!output.status.success());
-    let text = String::from_utf8(output.stderr).unwrap();
-    assert!(text.contains("on oder off erwartet"), "{text}");
 }

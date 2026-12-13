@@ -98,12 +98,6 @@ pub enum EventKind {
         from: String,
         text: String,
     },
-    /// Moderation: so viele klopfen an (echo-39).
-    ApprovalsChanged {
-        pending: u32,
-    },
-    /// Die Liste der Anklopfenden, nach `Session::load_approvals`.
-    Approvals(Vec<echo_protocol::ApprovalDto>),
     /// Ein Ordner des Dateibereichs, nach `Session::load_files`.
     Files(crate::session::FileListing),
     FilesChanged {

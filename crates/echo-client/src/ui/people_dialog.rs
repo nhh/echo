@@ -1,19 +1,15 @@
-//! Die Dialoge hinter dem Menue einer Person und "Freigaben" (echo-277):
-//! eine Frage nach einem Text (Anstupsen, Werfen), Bannen mit Dauer und die
-//! Liste der Anklopfenden. Was erlaubt ist, entscheidet `people`; hier wird
+//! Die Dialoge hinter dem Menue einer Person: eine Frage nach einem Text
+//! (Anstupsen, Werfen) und Bannen mit Dauer. Was erlaubt ist, entscheidet `people`; hier wird
 //! nur gefragt und abgeschickt.
 
-use echo_protocol::{ApprovalDto, ApprovalState};
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::form::{Field, Form};
 use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::component::radio::RadioGroup;
-use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Sizable as _, WindowExt as _, h_flex, v_flex,
-};
+use gpui_kit::component::{WindowExt as _, h_flex};
 use gpui_kit::{
-    App, AppContext as _, Context, ElementId, Entity, IntoElement, ParentElement as _, Render,
-    SharedString, Styled as _, Subscription, Window, div,
+    App, AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render, Styled as _,
+    Window,
 };
 
 use super::ClientView;
@@ -21,7 +17,6 @@ use crate::client::Client;
 use crate::people::BAN_DURATIONS;
 
 const DIALOG_W: f32 = 420.0;
-const APPROVALS_W: f32 = 560.0;
 
 /// Eine Frage nach einem Text: Titel, Feld, Knopf und was mit dem Text an
 /// der Person geschieht.
@@ -137,107 +132,5 @@ pub(super) fn open_ban(
                     v.after_change(window, cx);
                 });
             }))
-    });
-}
-
-/// Die Liste der Anklopfenden; zeichnet neu, wenn die Ansicht sich aendert
-/// (neue Liste vom Server).
-pub(crate) struct ApprovalsList {
-    view: Entity<ClientView>,
-    _observe: Subscription,
-}
-
-impl Render for ApprovalsList {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let muted = cx.theme().muted_foreground;
-        let entries: Vec<ApprovalDto> = self
-            .view
-            .read(cx)
-            .client()
-            .approvals()
-            .map_or_else(Vec::new, <[ApprovalDto]>::to_vec);
-        if entries.is_empty() {
-            return div()
-                .text_sm()
-                .text_color(muted)
-                .child("Niemand klopft an.")
-                .into_any_element();
-        }
-        let mut list = v_flex().gap_2();
-        for entry in entries {
-            list = list.child(approval_row(&self.view, &entry, cx));
-        }
-        list.into_any_element()
-    }
-}
-
-fn approval_row(
-    view: &Entity<ClientView>,
-    entry: &ApprovalDto,
-    cx: &Context<ApprovalsList>,
-) -> impl IntoElement {
-    let state = match entry.state {
-        ApprovalState::Pending => "wartet",
-        ApprovalState::Allowed => "zugelassen",
-        ApprovalState::Denied => "abgewiesen",
-    };
-    let decide = |allow: bool, label: &'static str| {
-        let (view, fingerprint) = (view.clone(), entry.fingerprint.clone());
-        let id = ElementId::Name(SharedString::from(format!(
-            "{}-{}",
-            if allow { "allow" } else { "deny" },
-            entry.fingerprint
-        )));
-        let done = if allow {
-            entry.state == ApprovalState::Allowed
-        } else {
-            entry.state == ApprovalState::Denied
-        };
-        let button = Button::new(id).small().label(label).disabled(done);
-        let button = if allow { button.primary() } else { button };
-        button.on_click(move |_, window, cx| {
-            view.update(cx, |v, cx| {
-                v.client_mut().decide_approval(&fingerprint, allow);
-                v.after_change(window, cx);
-            });
-        })
-    };
-    h_flex()
-        .gap_2()
-        .flex_wrap()
-        .child(
-            v_flex()
-                .flex_1()
-                .min_w_0()
-                .child(div().truncate().child(entry.name.clone()))
-                .child(
-                    div()
-                        .text_xs()
-                        .text_color(cx.theme().muted_foreground)
-                        .truncate()
-                        .child(format!("{state} · {}", entry.fingerprint)),
-                ),
-        )
-        .child(decide(true, "Zulassen"))
-        .child(decide(false, "Abweisen"))
-}
-
-pub(super) fn open_approvals(view: Entity<ClientView>, window: &mut Window, cx: &mut App) {
-    let list = cx.new(|cx| {
-        let observe = cx.observe(&view, |_, _, cx| cx.notify());
-        ApprovalsList {
-            view: view.clone(),
-            _observe: observe,
-        }
-    });
-    window.open_dialog(cx, move |dialog, window, _| {
-        let closed = view.clone();
-        dialog
-            .title("Freigaben")
-            .w(super::dialog_w(APPROVALS_W, window))
-            .child(list.clone())
-            .on_close(move |_, _, cx| {
-                closed.update(cx, |v, _| v.client_mut().close_approvals());
-            })
     });
 }

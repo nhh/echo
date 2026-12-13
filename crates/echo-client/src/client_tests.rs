@@ -869,41 +869,6 @@ fn people_are_poked_fetched_promoted_kicked_and_banned() {
 }
 
 #[test]
-fn approvals_load_only_while_the_dialog_is_open() {
-    let mut h = Harness::new(true, Store::memory());
-    let entry = echo_protocol::ApprovalDto {
-        fingerprint: "SHA256:x".into(),
-        name: "Bob".into(),
-        requested: 0,
-        state: echo_protocol::ApprovalState::Pending,
-    };
-    h.event(EventKind::ApprovalsChanged { pending: 2 });
-    h.event(EventKind::Approvals(vec![entry.clone()]));
-    assert_eq!(h.client.pending_approvals(), 2);
-    assert!(h.client.approvals().is_none(), "Dialog zu");
-    assert!(h.actions().is_empty());
-
-    h.client.open_approvals();
-    h.event(EventKind::Approvals(vec![entry.clone()]));
-    assert_eq!(h.client.approvals(), Some(&[entry][..]));
-    h.event(EventKind::ApprovalsChanged { pending: 1 });
-    h.client.decide_approval("SHA256:x", true);
-    h.client.close_approvals();
-    assert!(h.client.approvals().is_none());
-    assert_eq!(
-        h.actions(),
-        [
-            Action::LoadApprovals,
-            Action::LoadApprovals,
-            Action::DecideApproval {
-                fingerprint: "SHA256:x".into(),
-                allow: true
-            },
-        ]
-    );
-}
-
-#[test]
 fn images_go_to_the_open_conversation_one_by_one() {
     let mut h = Harness::new(true, Store::memory());
     h.client.activate_conversation(1);

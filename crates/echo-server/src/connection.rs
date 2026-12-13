@@ -456,10 +456,6 @@ fn answer(state: &Arc<ServerState>, client: &Client, message: Message) -> Answer
             Ok(None)
         }
         Message::Poke { client_id, text } => done(state.poke(client, client_id, &text)),
-        Message::ListApprovals => state.list_approvals(client).map(Some),
-        Message::DecideApproval { fingerprint, allow } => {
-            done(state.decide_approval(client, &fingerprint, allow))
-        }
         request @ (Message::ListFiles { .. }
         | Message::CreateFolder { .. }
         | Message::RenameFile { .. }

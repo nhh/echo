@@ -22,9 +22,9 @@ pub use framing::{decode, encode, read_message, write_message};
 pub use identity::{Identity, PasswordProof, hello_payload, new_nonce};
 pub use image_formats::ImageFormat;
 pub use messages::{
-    ApprovalDto, ApprovalState, ArchiveRef, BoardDto, ChannelDto, ChatImageDto, ChatMessageDto,
-    ChatScope, ClientDto, CommentDto, DmSummary, EmojiDto, Envelope, FileEntryDto, LeaveReason,
-    Message, PostDto, ReactionDto, ReactorDto, Role, ShapeDto, StreamDto, StreamKind,
+    ArchiveRef, BoardDto, ChannelDto, ChatImageDto, ChatMessageDto, ChatScope, ClientDto,
+    CommentDto, DmSummary, EmojiDto, Envelope, FileEntryDto, LeaveReason, Message, PostDto,
+    ReactionDto, ReactorDto, Role, ShapeDto, StreamDto, StreamKind,
 };
 pub use rights::Rights;
 pub use video_frame::VideoFrame;

@@ -73,10 +73,11 @@ pub fn may_moderate(snapshot: &ServerSnapshot) -> bool {
     snapshot.own_role.is_some_and(Rights::may_moderate)
 }
 
-/// Ob der eigene Nutzer Anklopfende zulassen darf.
+/// Ob der eigene Nutzer eigene Emojis verwalten darf; dieselbe Grenze wie
+/// die Pruefung des Servers.
 #[must_use]
-pub fn may_approve(snapshot: &ServerSnapshot) -> bool {
-    snapshot.own_role.is_some_and(Rights::may_approve)
+pub fn may_manage_emojis(snapshot: &ServerSnapshot) -> bool {
+    snapshot.own_role.is_some_and(Rights::may_manage_emojis)
 }
 
 #[cfg(test)]
@@ -108,7 +109,7 @@ mod tests {
         assert!(rights.contact && rights.fetch && rights.moderate);
         assert!(rights.roles.contains(&Role::Admin));
         assert!(!rights.roles.contains(&other.role));
-        assert!(may_approve(&s));
+        assert!(may_manage_emojis(&s));
     }
 
     #[test]
@@ -123,7 +124,7 @@ mod tests {
             .unwrap();
         let member = person_rights(&s, &other);
         assert!(member.contact && !member.fetch && !member.moderate && member.roles.is_empty());
-        assert!(!may_approve(&s));
+        assert!(!may_manage_emojis(&s));
 
         s.own_role = Some(Role::Admin);
         let mut peer = other.clone();

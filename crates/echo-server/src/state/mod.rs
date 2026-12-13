@@ -20,9 +20,8 @@ use std::sync::Arc;
 
 use arc_swap::{ArcSwap, Guard};
 use echo_protocol::{
-    ApprovalDto, ApprovalState, ArchiveRef, ChatImageDto, ChatMessageDto, ChatScope, DmSummary,
-    EmojiDto, Envelope, LeaveReason, Message, PasswordProof, ReactionDto, ReactorDto, Rights, Role,
-    encode,
+    ArchiveRef, ChatImageDto, ChatMessageDto, ChatScope, DmSummary, EmojiDto, Envelope,
+    LeaveReason, Message, PasswordProof, ReactionDto, ReactorDto, Rights, Role, encode,
 };
 use echo_storage::{ArchivedMessage, ArchivedReaction, ChannelArchive, StorageError};
 use parking_lot::Mutex;
@@ -33,7 +32,7 @@ use crate::channels::{Channel, ChannelRegistry, NewChannel, UNLIMITED};
 use crate::client::{Client, ClientLink, Frame, NewClient};
 use crate::clients::{ClientRegistry, Members};
 use crate::files::FileStore;
-use crate::stores::{Approval, BanEntry, Member, ServerDatabase, ServerSettings};
+use crate::stores::{BanEntry, Member, ServerDatabase, ServerSettings};
 use crate::streams::StreamRegistry;
 use crate::ticks;
 use crate::transfers::TransferRegistry;
@@ -206,7 +205,7 @@ impl ServerState {
 
     // --- Verbinden und Trennen ------------------------------------------------
 
-    /// Prueft Bann, Passwort, Freigabe und Platz, vergibt ID, Name und Rolle
+    /// Prueft Bann, Passwort und Platz, vergibt ID, Name und Rolle
     /// und setzt den Client in seinen Startkanal. Liefert den Client und sein
     /// `Welcome`.
     pub(crate) fn admit(
@@ -228,10 +227,6 @@ impl ServerState {
             if !PasswordProof::matches(admission.password_proof.as_deref(), &expected) {
                 return Err("Falsches Serverpasswort.".into());
             }
-        }
-
-        if let Some(waiting) = self.knock(&mut inner, admission) {
-            return Err(waiting);
         }
 
         if inner.clients.count() >= inner.settings.max_clients as usize {
@@ -290,15 +285,11 @@ impl ServerState {
         Ok((client, welcome))
     }
 
-    /// Nach dem `Welcome`: wie viele anklopfen (fuer die Moderation) und
+    /// Nach dem `Welcome`: die eigenen Emojis und
     /// welche privaten Gespraeche es gibt, damit der Client nachholen kann.
     pub(crate) fn greet(&self, client: &Client) {
         let inner = self.inner.lock();
         client.send(emojis_message(&inner));
-        let pending = inner.db.pending_approvals();
-        if Rights::may_approve(client.role()) && pending > 0 {
-            client.send(Message::ApprovalsChanged { pending });
-        }
 
         let conversations = inner
             .archives
@@ -352,118 +343,6 @@ impl ServerState {
             ),
         );
         cleanup_temporary(&mut inner, client.channel());
-    }
-
-    // --- Freigaben (echo-39) --------------------------------------------------
-
-    /// Darf dieser Schluessel herein? Bekannte Mitglieder kommen immer durch,
-    /// damit das Einschalten der Freigabe niemanden aussperrt; ein unbekannter
-    /// klopft an und wartet.
-    fn knock(&self, inner: &mut Inner, admission: &Admission) -> Option<Refusal> {
-        if !inner.settings.require_approval {
-            return None;
-        }
-
-        // Eine Ablehnung wiegt schwerer als alles andere: sie nimmt auch
-        // jemandem den Zutritt, der frueher schon einmal hier war.
-        let known = inner.db.approval(&admission.fingerprint).map(|a| a.state);
-        match known {
-            Some(ApprovalState::Denied) => {
-                return Some("Der Server hat deine Anfrage abgelehnt.".into());
-            }
-            Some(ApprovalState::Allowed) => return None,
-            _ => {}
-        }
-
-        // Auf einem frischen Server kommt der erste Schluessel durch, sonst
-        // sperrte die Freigabe den Besitzer aus, bevor es ihn gibt.
-        if !inner.db.has_owner() || inner.db.member(&admission.fingerprint).is_some() {
-            return None;
-        }
-
-        if known.is_none() {
-            let saved = inner.db.save_approval(Approval {
-                fingerprint: admission.fingerprint.clone(),
-                name: admission.nickname.clone(),
-                state: ApprovalState::Pending,
-                requested: ticks::now(),
-                decided: 0,
-                decided_by: String::new(),
-            });
-            let line = format!(
-                "{} ({}) klopft an",
-                admission.nickname, admission.fingerprint
-            );
-            inner.db.log_event("knock", &line);
-            self.log(&line);
-            if saved.is_ok() {
-                notify_approvals(inner);
-            }
-        }
-        Some("Du klopfst an. Ein Admin dieses Servers muss dich erst freischalten.".into())
-    }
-
-    pub(crate) fn list_approvals(&self, by: &Client) -> Result<Message, Refusal> {
-        let inner = self.inner.lock();
-        if !Rights::may_approve(by.role()) {
-            return Err("Keine Berechtigung.".into());
-        }
-        let mut entries: Vec<_> = inner.db.approvals().cloned().collect();
-        entries.sort_by_key(|a| {
-            (
-                a.state != ApprovalState::Pending,
-                std::cmp::Reverse(a.requested),
-            )
-        });
-        Ok(Message::ApprovalList {
-            entries: entries
-                .into_iter()
-                .map(|a| ApprovalDto {
-                    fingerprint: a.fingerprint,
-                    name: a.name,
-                    requested: ticks::to_unix_millis(a.requested),
-                    state: a.state,
-                })
-                .collect(),
-        })
-    }
-
-    pub(crate) fn decide_approval(
-        &self,
-        by: &Client,
-        fingerprint: &str,
-        allow: bool,
-    ) -> Result<(), Refusal> {
-        let mut inner = self.inner.lock();
-        if !Rights::may_approve(by.role()) {
-            return Err("Keine Berechtigung.".into());
-        }
-        let approval = inner
-            .db
-            .approval(fingerprint)
-            .cloned()
-            .ok_or("Diesen Schlüssel kennt der Server nicht.")?;
-        let name = approval.name.clone();
-        inner
-            .db
-            .save_approval(Approval {
-                state: if allow {
-                    ApprovalState::Allowed
-                } else {
-                    ApprovalState::Denied
-                },
-                decided: ticks::now(),
-                decided_by: by.name(),
-                ..approval
-            })
-            .map_err(storage_refusal)?;
-        let verdict = if allow { "lässt herein" } else { "weist ab" };
-        inner.db.log_event(
-            "knock",
-            &format!("{} {verdict}: {name} ({fingerprint})", by.name()),
-        );
-        notify_approvals(&inner);
-        Ok(())
     }
 
     // --- Kanaele --------------------------------------------------------------
@@ -1095,18 +974,6 @@ fn find_victim(
         return Err("Gleiche oder höhere Rolle.".into());
     }
     Ok(victim)
-}
-
-/// Sagt der Moderation, dass sich die Liste geaendert hat.
-fn notify_approvals(inner: &Inner) {
-    let message = Message::ApprovalsChanged {
-        pending: inner.db.pending_approvals(),
-    };
-    for client in inner.clients.all() {
-        if Rights::may_approve(client.role()) {
-            client.send(message.clone());
-        }
-    }
 }
 
 /// Kodiert einmal und schickt allen, ausser `except`.

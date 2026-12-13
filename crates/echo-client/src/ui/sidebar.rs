@@ -23,7 +23,7 @@ use super::ClientView;
 use crate::channels::{ChannelRights, top_level_rights};
 use crate::client::{Me, Presence, ServerInfo};
 use crate::dock::Edge;
-use crate::people::may_approve;
+use crate::people::may_manage_emojis;
 
 const HEADER_H: f32 = 64.0;
 const METER_H: f32 = 4.0;
@@ -60,7 +60,7 @@ pub(super) fn render(
             &info,
             panel_state(view),
             top_level_rights(snapshot),
-            approvals_entry(view, snapshot),
+            manages_emojis(view, snapshot),
             cx,
         ))
         .children(narrow_tabs)
@@ -157,16 +157,16 @@ fn panel_buttons(panel: PanelState, cx: &mut Context<ClientView>) -> impl IntoEl
         )
 }
 
-/// "Freigaben …" mit der Zahl der Wartenden, nur fuer wer zulassen darf.
-fn approvals_entry(view: &ClientView, snapshot: &ServerSnapshot) -> Option<u32> {
-    (view.client.connected() && may_approve(snapshot)).then(|| view.client.pending_approvals())
+/// Ob das Menue "Eigene Emojis …" zeigt: nur verbunden und mit dem Recht dazu.
+fn manages_emojis(view: &ClientView, snapshot: &ServerSnapshot) -> bool {
+    view.client.connected() && may_manage_emojis(snapshot)
 }
 
 fn header(
     info: &ServerInfo,
     panel: PanelState,
     rights: ChannelRights,
-    approvals: Option<u32>,
+    emoji_admin: bool,
     cx: &mut Context<ClientView>,
 ) -> impl IntoElement {
     let connected = info.state != ConnectionState::Disconnected;
@@ -183,7 +183,7 @@ fn header(
         .tooltip("Menü")
         .dropdown_menu(move |menu, _, _| {
             let (connect, settings, disconnect) = (view.clone(), view.clone(), view.clone());
-            let (dock, channel, approve) = (view.clone(), view.clone(), view.clone());
+            let (dock, channel) = (view.clone(), view.clone());
             let emojis = view.clone();
             menu.item(
                 PopupMenuItem::new("Verbinden …").on_click(move |_, window, cx| {
@@ -209,18 +209,8 @@ fn header(
                         super::channel_dialog::open_create(channel.clone(), 0, rights, window, cx);
                     }),
             )
-            .when_some(approvals, |menu, pending| {
-                let label = if pending == 0 {
-                    "Freigaben …".to_owned()
-                } else {
-                    format!("Freigaben ({pending}) …")
-                };
-                menu.item(PopupMenuItem::new(label).on_click(move |_, window, cx| {
-                    approve.update(cx, |v, _| v.client.open_approvals());
-                    super::people_dialog::open_approvals(approve.clone(), window, cx);
-                }))
-                // Wer zulassen darf, ist Admin und pflegt auch die Emojis.
-                .item(
+            .when(emoji_admin, |menu| {
+                menu.item(
                     PopupMenuItem::new("Eigene Emojis …").on_click(move |_, window, cx| {
                         super::emoji_dialog::open(&emojis, window, cx);
                     }),

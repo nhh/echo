@@ -38,12 +38,6 @@ impl Rights {
         role >= Role::Admin
     }
 
-    /// Anklopfende zulassen oder abweisen (echo-39).
-    #[must_use]
-    pub fn may_approve(role: Role) -> bool {
-        role >= Role::Admin
-    }
-
     /// Temporaere Kanaele darf jedes Mitglied anlegen, dauerhafte nur ein
     /// Admin: sie ueberleben den letzten Nutzer.
     #[must_use]
@@ -135,7 +129,6 @@ mod tests {
             assert_eq!(Rights::may_move_others(role), may);
             assert_eq!(Rights::may_delete_foreign_files(role), may);
             assert_eq!(Rights::may_bypass_channel_password(role), may);
-            assert_eq!(Rights::may_approve(role), may);
         }
     }
 

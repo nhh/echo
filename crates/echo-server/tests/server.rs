@@ -12,7 +12,7 @@ use echo_protocol::{
     ArchiveRef, ChatScope, Envelope, FrameKind, Identity, LeaveReason, Message, Role, VoiceFrame,
     Wire, write_message,
 };
-use echo_server::{EchoServer, ServerPaths, ServerSettings};
+use echo_server::ServerSettings;
 
 const QUIET: Duration = Duration::from_millis(300);
 
@@ -688,64 +688,17 @@ async fn roles_and_state_changes_reach_everyone() {
     );
 }
 
+// Die Freigaben gibt es nicht mehr (echo-289): ein altes `require_approval`
+// laesst Unbekannte trotzdem sofort herein.
 #[tokio::test]
-async fn unknown_keys_knock_until_a_moderator_lets_them_in() {
+async fn unknown_keys_join_even_with_old_approval_settings() {
     let server = TestServer::start(ServerSettings {
         require_approval: true,
         ..settings()
     });
-    // Auf einem frischen Server kommt der erste Schluessel durch.
-    let mut owner = connect(&server, Login::named("Owner")).await.unwrap();
-
-    let eve_key = Identity::generate().unwrap();
-    let eve_pem = eve_key.to_pem().unwrap();
-    let knocked = connect(
-        &server,
-        Login {
-            identity: Some(eve_key),
-            ..Login::named("Eve")
-        },
-    )
-    .await;
-    assert!(knocked.err().unwrap().starts_with("Du klopfst an"));
-    let Message::ApprovalsChanged { pending } = owner
-        .event(|m| matches!(m, Message::ApprovalsChanged { .. }))
-        .await
-    else {
-        unreachable!()
-    };
-    assert_eq!(pending, 1);
-
-    let Message::ApprovalList { entries } = owner.request(Message::ListApprovals).await else {
-        panic!("Liste erwartet")
-    };
-    assert_eq!(entries[0].name, "Eve");
-    owner
-        .ask(Message::DecideApproval {
-            fingerprint: entries[0].fingerprint.clone(),
-            allow: true,
-        })
-        .await
-        .unwrap();
-    assert!(
-        owner
-            .ask(Message::DecideApproval {
-                fingerprint: "SHA256:x".into(),
-                allow: true
-            })
-            .await
-            .is_err()
-    );
-
-    let eve = connect(
-        &server,
-        Login {
-            identity: Some(Identity::from_pem(&eve_pem).unwrap()),
-            ..Login::named("Eve")
-        },
-    )
-    .await;
-    assert_eq!(eve.unwrap().role(), Role::Member);
+    let _owner = connect(&server, Login::named("Owner")).await.unwrap();
+    let eve = connect(&server, Login::named("Eve")).await.unwrap();
+    assert_eq!(eve.role(), Role::Member);
 }
 
 #[tokio::test]
@@ -784,24 +737,10 @@ async fn starts_on_the_data_of_the_csharp_server() {
     let address = server.local_addr().unwrap();
     let host = server.host_fingerprint().to_owned();
 
-    // Freigabe an und Passwort "geheim", wie der C#-Server es speicherte.
-    let knocked = connect_to(
-        address,
-        &host,
-        Login {
-            password: Some("geheim"),
-            ..Login::named("Neu")
-        },
-    )
-    .await;
-    assert!(knocked.err().unwrap().starts_with("Du klopfst an"));
-
-    server.stop().await;
-    let paths = ServerPaths::new(Some(dir.path().to_owned())).unwrap();
-    EchoServer::update_settings(&paths, |s| s.require_approval = false).unwrap();
-    let server = TestServer::start_in(dir.path(), None);
+    // Der C#-Server speicherte Freigabe an und Passwort "geheim"; die
+    // Freigabe gilt seit echo-289 nicht mehr.
     let mut guest = connect_to(
-        server.local_addr().unwrap(),
+        address,
         &host,
         Login {
             password: Some("geheim"),

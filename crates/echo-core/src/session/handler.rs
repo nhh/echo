@@ -109,9 +109,6 @@ impl Session {
                     text,
                 });
             }
-            Message::ApprovalsChanged { pending } => {
-                self.publish(EventKind::ApprovalsChanged { pending });
-            }
             Message::FilesChanged { channel } => self.publish(EventKind::FilesChanged { channel }),
             board @ (Message::BoardsChanged { .. }
             | Message::BoardEdited { .. }

@@ -44,15 +44,6 @@ pub enum StreamKind {
     Screen,
 }
 
-/// Wo ein Schluessel steht, wenn der Server Freigaben verlangt (echo-39).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub enum ApprovalState {
-    /// Hat angeklopft und wartet.
-    Pending,
-    Allowed,
-    Denied,
-}
-
 /// Ein Kanal, wie beide Seiten ihn sehen. `order` ist die ID des Vorgaengers
 /// unter demselben Elternkanal (0 = erster), damit die Sortierung des
 /// Clients sich nicht von der des Servers unterscheidet.
@@ -130,15 +121,6 @@ pub struct BoardDto {
 pub struct ShapeDto {
     pub id: String,
     pub json: Option<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ApprovalDto {
-    pub fingerprint: String,
-    pub name: String,
-    /// Unix-Millisekunden.
-    pub requested: i64,
-    pub state: ApprovalState,
 }
 
 /// Ein Bild im Chat (echo-166). `id` vergibt der Server; Breite und Hoehe
@@ -627,20 +609,6 @@ pub enum Message {
     /// fliessen auf demselben Stream die reinen Bytes.
     TransferHello {
         token: String,
-    },
-
-    // --- Freigaben (echo-39) ------------------------------------------------
-    ListApprovals,
-    ApprovalList {
-        entries: Vec<ApprovalDto>,
-    },
-    DecideApproval {
-        fingerprint: String,
-        allow: bool,
-    },
-    /// Die Liste hat sich geaendert, `pending` wartet noch.
-    ApprovalsChanged {
-        pending: u32,
     },
 
     // --- Ereignisse des Servers ---------------------------------------------

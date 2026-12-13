@@ -14,7 +14,7 @@ use echo_core::{
     ConnectOptions, ConnectionState, CustomEmoji, EventKind, ServerSnapshot, SystemKind,
     custom_name,
 };
-use echo_protocol::{ApprovalDto, Role, StreamKind};
+use echo_protocol::{Role, StreamKind};
 use echo_storage::{ClientDatabase, Favorite};
 use time::UtcOffset;
 
@@ -197,10 +197,6 @@ pub struct Client {
     was_connected: bool,
     notices: Vec<Notice>,
     prompts: Vec<Prompt>,
-    /// So viele klopfen an (echo-39); nur fuer Admins von Belang.
-    pending_approvals: u32,
-    /// Die zuletzt geholte Liste; `None`, solange der Dialog zu ist.
-    approvals: Option<Vec<ApprovalDto>>,
     /// Holt Chatbilder in den Cache; ohne ihn (in Tests) bleiben sie
     /// Platzhalter.
     images: Option<ChatImageLoader>,
@@ -248,8 +244,6 @@ impl Client {
             was_connected: false,
             notices: Vec::new(),
             prompts: Vec::new(),
-            pending_approvals: 0,
-            approvals: None,
             images: None,
             files: FilesModel::default(),
             image_sends: Transfers::default(),
@@ -676,12 +670,6 @@ impl Client {
             | EventKind::BoardPointer { .. }
             // Kino teilt dieser Client nicht.
             | EventKind::KeyframeRequested { .. } => {}
-            EventKind::ApprovalsChanged { pending } => self.approvals_changed(pending),
-            EventKind::Approvals(entries) => {
-                if self.approvals.is_some() {
-                    self.approvals = Some(entries);
-                }
-            }
             EventKind::Poke { from, text, .. } => {
                 let line = ChatLine {
                     from: from.clone(),
@@ -961,42 +949,6 @@ impl Client {
                 role,
             });
         }
-    }
-
-    #[must_use]
-    pub fn pending_approvals(&self) -> u32 {
-        self.pending_approvals
-    }
-
-    /// Die Liste fuer den Dialog; `None`, solange er zu ist.
-    #[must_use]
-    pub fn approvals(&self) -> Option<&[ApprovalDto]> {
-        self.approvals.as_deref()
-    }
-
-    /// Der Dialog geht auf: Liste holen und aktuell halten.
-    pub fn open_approvals(&mut self) {
-        self.approvals = Some(Vec::new());
-        self.link.perform(Action::LoadApprovals);
-    }
-
-    /// Mit offenem Dialog gleich die neue Liste holen.
-    fn approvals_changed(&mut self, pending: u32) {
-        self.pending_approvals = pending;
-        if self.approvals.is_some() {
-            self.link.perform(Action::LoadApprovals);
-        }
-    }
-
-    pub fn close_approvals(&mut self) {
-        self.approvals = None;
-    }
-
-    pub fn decide_approval(&mut self, fingerprint: &str, allow: bool) {
-        self.link.perform(Action::DecideApproval {
-            fingerprint: fingerprint.to_owned(),
-            allow,
-        });
     }
 
     /// Oeffnet das private Gespraech mit `client`.

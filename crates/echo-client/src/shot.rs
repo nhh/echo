@@ -79,8 +79,6 @@ pub enum View {
     Channel,
     /// "Bannen" fuer Arthas.
     Ban,
-    /// Die Freigaben mit zwei Wartenden.
-    Approvals,
     /// Der Dateibereich des Raid-Kanals.
     Files,
     /// Ein Bild der Galerie gross.
@@ -100,7 +98,7 @@ pub enum View {
 }
 
 impl View {
-    pub const ALL: [View; 20] = [
+    pub const ALL: [View; 19] = [
         View::Chat,
         View::Disconnected,
         View::Connect,
@@ -112,7 +110,6 @@ impl View {
         View::Dock,
         View::Channel,
         View::Ban,
-        View::Approvals,
         View::Files,
         View::Viewer,
         View::React,
@@ -137,7 +134,6 @@ impl View {
             View::Dock => "andocken",
             View::Channel => "kanal",
             View::Ban => "bannen",
-            View::Approvals => "freigaben",
             View::Files => "dateien",
             View::Viewer => "galerie",
             View::React => "reagieren",
@@ -164,7 +160,6 @@ impl View {
                 | View::EdgeBar
                 | View::Channel
                 | View::Ban
-                | View::Approvals
                 | View::Files
                 | View::Viewer
                 | View::React
@@ -189,7 +184,6 @@ impl View {
             View::Dock => Scene::Dock,
             View::Channel => Scene::Channel,
             View::Ban => Scene::Ban,
-            View::Approvals => Scene::Approvals,
             View::Files | View::DragFiles => Scene::Files,
             View::Viewer => Scene::Viewer,
             View::React => Scene::React,
@@ -323,7 +317,7 @@ async fn capture(shot: &Shot, cx: &mut AsyncApp) -> Result<(), ShotError> {
         entity.update(cx, |v, cx| {
             v.pump(window, cx);
             v.open_scene(view.scene(), window, cx);
-            // Was die Szene beim Demo-Link anfragt (Freigaben), kommt erst
+            // Was die Szene beim Demo-Link anfragt (Dateien), kommt erst
             // mit dem naechsten Pumpen an.
             v.pump(window, cx);
             if let Some(prompt) = view.prompt() {

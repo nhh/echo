@@ -457,10 +457,6 @@ async fn state_roles_and_moderation_reach_everyone() {
         .await
         .unwrap();
     until(&bob.session, |s| s.own_role == Some(Role::Admin)).await;
-    assert_eq!(
-        bob.session.approvals().await.unwrap(),
-        [] as [echo_protocol::ApprovalDto; 0]
-    );
     alice
         .session
         .set_role(&fingerprint, Role::Member)
@@ -514,35 +510,16 @@ async fn state_roles_and_moderation_reach_everyone() {
     server.server.stop().await;
 }
 
+// Die Freigaben gibt es nicht mehr (echo-289): auch ein Server, der sie
+// aus einer alten Einstellung noch verlangt, laesst Neue sofort herein.
 #[tokio::test]
-async fn approvals_are_listed_and_decided() {
+async fn newcomers_join_even_if_old_settings_ask_for_approval() {
     let server = TestServer::start(echo_server::ServerSettings {
         require_approval: true,
         ..settings()
     });
-    let alice = TestClient::connect(&server, "Alice").await;
-    let bob = TestClient::new();
-    let options = ConnectOptions::new(&server.address(), "Bob");
-    assert!(bob.session.connect(options.clone()).await.is_err());
-    let pending = event(&alice.session, |k| match k {
-        EventKind::ApprovalsChanged { pending } => Some(*pending),
-        _ => None,
-    })
-    .await;
-    assert_eq!(pending, 1);
-    alice.session.load_approvals().await.unwrap();
-    let entries = event(&alice.session, |k| match k {
-        EventKind::Approvals(entries) => Some(entries.clone()),
-        _ => None,
-    })
-    .await;
-    assert_eq!(entries[0].name, "Bob");
-    alice
-        .session
-        .decide_approval(&entries[0].fingerprint, true)
-        .await
-        .unwrap();
-    bob.session.connect(options).await.unwrap();
+    let _alice = TestClient::connect(&server, "Alice").await;
+    let _bob = TestClient::connect(&server, "Bob").await;
     server.server.stop().await;
 }
 

@@ -281,31 +281,6 @@ impl Session {
         .await
     }
 
-    pub async fn decide_approval(&self, fingerprint: &str, allow: bool) -> Result<(), String> {
-        let request = Message::DecideApproval {
-            fingerprint: fingerprint.to_owned(),
-            allow,
-        };
-        self.run(request, "Freigabe").await
-    }
-
-    pub async fn approvals(&self) -> Result<Vec<echo_protocol::ApprovalDto>, String> {
-        match self.ask(Message::ListApprovals).await? {
-            Message::ApprovalList { entries } => Ok(entries),
-            answer => Err(refusal(answer)),
-        }
-    }
-
-    /// Holt die Liste und legt sie als [`EventKind::Approvals`] in die
-    /// Queue; so braucht die Oberflaeche nicht auf die Antwort zu warten.
-    pub async fn load_approvals(&self) -> Result<(), String> {
-        let entries = self.approvals().await.inspect_err(|error| {
-            self.publish(EventKind::Error(format!("Freigaben: {error}")));
-        })?;
-        self.publish(EventKind::Approvals(entries));
-        Ok(())
-    }
-
     // --- Dateien (echo-20) ----------------------------------------------------
 
     /// Wie [`Self::list_files`], die Antwort kommt als `EventKind::Files`,
