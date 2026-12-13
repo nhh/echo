@@ -451,6 +451,7 @@ pub struct DemoLink {
     connected: bool,
     snapshot: Arc<ServerSnapshot>,
     events: Vec<EventKind>,
+    empty_folders: bool,
 }
 
 impl DemoLink {
@@ -463,7 +464,15 @@ impl DemoLink {
             connected: true,
             snapshot: Arc::new(snapshot()),
             events,
+            empty_folders: false,
         }
+    }
+
+    /// Jeder Ordner antwortet leer, damit `--shot` den leeren Ordner zeigt.
+    #[must_use]
+    pub fn with_empty_folders(mut self) -> Self {
+        self.empty_folders = true;
+        self
     }
 
     /// Ohne Verbindung: die Begruessung mit den Favoriten.
@@ -473,6 +482,7 @@ impl DemoLink {
             connected: false,
             snapshot: Arc::new(ServerSnapshot::default()),
             events: Vec::new(),
+            empty_folders: false,
         }
     }
 }
@@ -511,7 +521,11 @@ impl Link for DemoLink {
         match action {
             Action::LoadApprovals => self.events.push(EventKind::Approvals(approvals())),
             Action::LoadFiles { channel, folder } => {
-                self.events.push(EventKind::Files(files(channel, &folder)));
+                let mut listing = files(channel, &folder);
+                if self.empty_folders {
+                    listing.entries.clear();
+                }
+                self.events.push(EventKind::Files(listing));
             }
             _ => {}
         }

@@ -57,6 +57,8 @@ pub enum View {
     Files,
     /// Der Dateibereich, solange die Liste noch aussteht (Spinner).
     FilesLoading,
+    /// Der Dateibereich mit einem leeren Ordner.
+    FilesEmpty,
     /// Ein Bild der Galerie gross.
     Viewer,
     /// Der Emoji-Picker an einer Nachricht.
@@ -73,7 +75,7 @@ pub enum View {
 const SHOT_LOADING_MS: u64 = 60_000;
 
 impl View {
-    pub const ALL: [View; 19] = [
+    pub const ALL: [View; 20] = [
         View::Chat,
         View::Disconnected,
         View::Connect,
@@ -88,6 +90,7 @@ impl View {
         View::Approvals,
         View::Files,
         View::FilesLoading,
+        View::FilesEmpty,
         View::Viewer,
         View::React,
         View::Emojis,
@@ -112,6 +115,7 @@ impl View {
             View::Approvals => "freigaben",
             View::Files => "dateien",
             View::FilesLoading => "dateien-laden",
+            View::FilesEmpty => "dateien-leer",
             View::Viewer => "galerie",
             View::React => "reagieren",
             View::Emojis => "emojis",
@@ -138,6 +142,7 @@ impl View {
                 | View::Approvals
                 | View::Files
                 | View::FilesLoading
+                | View::FilesEmpty
                 | View::Viewer
                 | View::React
                 | View::Emojis
@@ -157,7 +162,7 @@ impl View {
             View::Channel => Scene::Channel,
             View::Ban => Scene::Ban,
             View::Approvals => Scene::Approvals,
-            View::Files | View::FilesLoading => Scene::Files,
+            View::Files | View::FilesLoading | View::FilesEmpty => Scene::Files,
             View::Viewer => Scene::Viewer,
             View::React => Scene::React,
             View::Emojis => Scene::Emojis,
@@ -168,7 +173,9 @@ impl View {
     }
 
     fn client(self, dark: bool) -> Client {
-        let link = if self.connected() {
+        let link = if self == View::FilesEmpty {
+            DemoLink::connected().with_empty_folders()
+        } else if self.connected() {
             DemoLink::connected()
         } else {
             DemoLink::disconnected()
