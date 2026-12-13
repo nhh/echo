@@ -63,13 +63,13 @@ pub(super) fn render(
             manages_emojis(view, snapshot),
             cx,
         ))
-        .child(self_bar(&me, view.client.sharing(), cx))
         .children(narrow_tabs)
         .child(div().flex_1().min_h_0().child(middle))
+        .child(self_bar(&me, view.client.sharing(), cx))
         .into_any_element()
 }
 
-/// Was im schmalen Fenster unter der Eigenleiste steht.
+/// Was im schmalen Fenster zwischen Kopf und Eigenleiste steht.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(super) enum NarrowTab {
     #[default]
@@ -289,8 +289,9 @@ fn identity(me: &Me, cx: &mut Context<ClientView>) -> impl IntoElement {
 }
 
 fn self_bar(me: &Me, sharing: bool, cx: &mut Context<ClientView>) -> impl IntoElement {
-    // Zwei Zeilen: wer man ist, darunter die Knoepfe mit Luft. In einer
-    // Zeile wurden Name und Sendemodus bei schmaler Seitenleiste abgeschnitten.
+    // Unten unter dem Baum, wie man es aus Sprachchats kennt: oben die
+    // Knoepfe, darunter wer man ist. In einer Zeile wurden Name und
+    // Sendemodus bei schmaler Seitenleiste abgeschnitten.
     let tools = h_flex()
         .justify_between()
         .child(
@@ -361,16 +362,16 @@ fn self_bar(me: &Me, sharing: bool, cx: &mut Context<ClientView>) -> impl IntoEl
         );
     v_flex()
         .px_3()
-        .pt_3()
-        .pb_2()
+        .pt_2()
+        .pb_3()
         .gap_3()
-        .border_b_1()
+        .border_t_1()
         .border_color(cx.theme().sidebar_border)
+        .child(tools)
         .child(
             h_flex()
                 .gap_2()
                 .child(Avatar::new().name(me.name.clone()).small())
                 .child(identity(me, cx)),
         )
-        .child(tools)
 }
