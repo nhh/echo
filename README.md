@@ -1,3 +1,10 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/brand/echo-wordmark-dark.svg">
+    <img src="assets/brand/echo-wordmark.svg" alt="echo" width="320">
+  </picture>
+</p>
+
 # echo
 
 [![CI](https://github.com/nhh/echo/actions/workflows/ci.yml/badge.svg)](https://github.com/nhh/echo/actions/workflows/ci.yml)
@@ -53,6 +60,20 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo llvm-cov --workspace --fail-under-lines 60
 cargo deny check
 ```
+
+### Windows-Installer
+
+Die MSI installiert den Client pro Benutzer nach
+`%LOCALAPPDATA%\Programs\echo`, ohne Adminrechte. Gebaut wird sie mit
+WiX v5 als lokalem .NET-Tool; noetig ist nur das .NET SDK:
+
+```
+cargo build --release -p echo-client
+pwsh installer/windows/build-msi.ps1
+```
+
+Das Ergebnis liegt in `target/msi/`. Bei einem Tag `v*` baut der Workflow
+`Release` die MSI und haengt sie an das GitHub-Release.
 
 ## Aufbau
 
