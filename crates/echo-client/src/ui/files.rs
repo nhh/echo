@@ -98,8 +98,11 @@ pub(super) fn render(view: &ClientView, narrow: bool, cx: &mut Context<ClientVie
 }
 
 fn note(text: &str, cx: &Context<ClientView>) -> AnyElement {
-    div()
+    v_flex()
+        .size_full()
         .p_6()
+        .items_center()
+        .justify_center()
         .text_color(cx.theme().muted_foreground)
         .child(text.to_owned())
         .into_any_element()
@@ -108,17 +111,21 @@ fn note(text: &str, cx: &Context<ClientView>) -> AnyElement {
 /// Der Spinner, zentriert wie der leere Zustand.
 fn loading() -> AnyElement {
     v_flex()
+        .size_full()
         .p_6()
         .items_center()
+        .justify_center()
         .child(Spinner::new())
         .into_any_element()
 }
 
 fn empty(cx: &mut Context<ClientView>) -> AnyElement {
     v_flex()
+        .size_full()
         .p_6()
         .gap_1()
         .items_center()
+        .justify_center()
         .text_color(cx.theme().muted_foreground)
         .child(div().font_semibold().child("Dieser Ordner ist leer."))
         .child(
