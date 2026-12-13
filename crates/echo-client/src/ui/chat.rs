@@ -586,9 +586,8 @@ impl ChatPane {
                         .relative()
                         .group(LINE_GROUP)
                         .pl(px(AVATAR_W + AVATAR_GAP))
-                        .child(body)
-                        .children(self.reactions(line, cx))
-                        .child(self.react_on_hover(line, cx)),
+                        .child(self.with_react_on_hover(body, line, cx))
+                        .children(self.reactions(line, cx)),
                     line.text.clone(),
                 );
                 self.with_head(line, *head, text, cx)
@@ -601,9 +600,11 @@ impl ChatPane {
                     .relative()
                     .group(LINE_GROUP)
                     .pl(px(AVATAR_W + AVATAR_GAP))
-                    .child(gallery(index, items, cx))
+                    .child(match first {
+                        Some(l) => self.with_react_on_hover(gallery(index, items, cx), l, cx),
+                        None => gallery(index, items, cx),
+                    })
                     .children(first.and_then(|l| self.reactions(l, cx)))
-                    .children(first.map(|l| self.react_on_hover(l, cx)))
                     .into_any_element();
                 match items.first() {
                     Some((first, _)) => self.with_head(first, *head, body, cx),
@@ -678,23 +679,33 @@ impl ChatPane {
         )
     }
 
-    /// Der Knopf zum Reagieren, oben rechts an der Nachricht, solange die
-    /// Maus darueber ist (oder der Picker dafuer offen).
-    fn react_on_hover(&self, line: &ChatLine, cx: &Context<Self>) -> AnyElement {
+    /// Haengt den Knopf zum Reagieren direkt rechts neben die Blase (echo-304),
+    /// sichtbar solange die Maus ueber der Nachricht ist (oder der Picker
+    /// dafuer offen). Absolut an der Zeile sass er am Rand der Ansicht.
+    fn with_react_on_hover(
+        &self,
+        body: AnyElement,
+        line: &ChatLine,
+        cx: &Context<Self>,
+    ) -> AnyElement {
         // Mit Reaktionen sitzt der Knopf schon in deren Zeile.
         if line.seq <= 0 || !line.reactions.is_empty() {
-            return div().into_any_element();
+            return body;
         }
         let open = self.is_picking(line);
-        div()
-            .absolute()
-            .top_0()
-            .right_0()
+        let button = div()
+            .flex_none()
+            .mt(px(BUBBLE_GAP))
             .when(!open, |d| {
                 d.invisible()
                     .group_hover(LINE_GROUP, gpui_kit::Styled::visible)
             })
-            .child(self.react_button(line, "react", cx))
+            .child(self.react_button(line, "react", cx));
+        h_flex()
+            .items_start()
+            .gap_1()
+            .child(div().min_w_0().child(body))
+            .child(button)
             .into_any_element()
     }
 
