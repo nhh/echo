@@ -1,6 +1,6 @@
 //! Was der Chat weiss, ohne zu zeichnen (wie die Felder von `ChatPane.cs`):
 //! die Zeilen aller Gespraeche in ihrer Reihenfolge, die Gespraeche selbst
-//! (Kanal, Server, je Gegenueber ein privates) mit ungelesenen
+//! (Kanal, je Gegenueber ein privates) mit ungelesenen
 //! Nachrichten, welches offen ist und wo die Linie "Neu" steht. Die
 //! Zeichnung liest das in [`super::chat_view`].
 
@@ -25,7 +25,6 @@ pub struct Conversation {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ConversationKind {
     Channel,
-    Server,
     /// Mit dem Fingerabdruck des Gegenuebers.
     Private(String),
 }
@@ -63,20 +62,17 @@ enum Older {
     Exhausted,
 }
 
-/// Stelle des Kanals und des Servers in [`ChatModel::conversations`]: der
-/// Kanal ist das uebliche Ziel und steht vorn.
+/// Stelle des Kanals in [`ChatModel::conversations`]: der Kanal ist das
+/// uebliche Ziel und steht vorn. Einen Serverchat gibt es nicht mehr, ihn
+/// ersetzt die Timeline (echo-287).
 const CHANNEL: usize = 0;
-const SERVER: usize = 1;
 
 impl Default for ChatModel {
     fn default() -> Self {
         Self {
             lines: Vec::new(),
             known: HashSet::new(),
-            conversations: vec![
-                Conversation::new(ConversationKind::Channel, "Kanal"),
-                Conversation::new(ConversationKind::Server, "Server"),
-            ],
+            conversations: vec![Conversation::new(ConversationKind::Channel, "Kanal")],
             active: CHANNEL,
             current_channel: 0,
             new_since: None,
@@ -155,7 +151,6 @@ impl ChatModel {
             ConversationKind::Channel => {
                 (self.current_channel != 0).then(|| ChatArchive::channel(self.current_channel))
             }
-            ConversationKind::Server => Some(ChatArchive::server()),
             ConversationKind::Private(peer) => Some(ChatArchive::private(peer)),
         }
     }
@@ -197,7 +192,7 @@ impl ChatModel {
         self.load(lines);
     }
 
-    /// Schliesst ein privates Gespraech; Kanal und Server bleiben.
+    /// Schliesst ein privates Gespraech; der Kanal bleibt.
     pub fn close(&mut self, index: usize) {
         let private = self
             .conversations
@@ -236,7 +231,8 @@ impl ChatModel {
         }
     }
 
-    /// Eine neue Zeile; liefert false, wenn sie schon da war.
+    /// Eine neue Zeile; liefert false, wenn sie schon da war
+    /// oder ein alter Server sie in den Serverchat schickt (echo-287).
     pub fn add(&mut self, line: ChatLine) -> bool {
         self.insert(line, false)
     }
@@ -275,6 +271,11 @@ impl ChatModel {
     }
 
     fn insert(&mut self, line: ChatLine, silent: bool) -> bool {
+        // Serverzeilen eines alten Servers verwerfen (echo-287), bevor sie
+        // als ungelesen zaehlen, einen Ton ausloesen oder `MAX_LINES` belegen.
+        if line.archive.scope == ChatScope::Server {
+            return false;
+        }
         let key = if line.seq > 0 {
             if !self.known.insert((line.archive.clone(), line.seq)) {
                 return false;
@@ -288,8 +289,7 @@ impl ChatModel {
             let target = match line.archive.scope {
                 ChatScope::Private => Some(self.private_index(&line.archive.peer, &line.peer_name)),
                 ChatScope::Channel => Some(CHANNEL),
-                ChatScope::Server => Some(SERVER),
-                ChatScope::System => None,
+                ChatScope::Server | ChatScope::System => None,
             };
             if let Some(target) = target.filter(|t| *t != self.active) {
                 let c = &mut self.conversations[target];
@@ -361,7 +361,7 @@ impl ChatModel {
     /// Systemzeilen gehoeren ueberall hin.
     fn belongs(&self, line: &ChatLine, kind: &ConversationKind) -> bool {
         match (&line.archive.scope, kind) {
-            (ChatScope::System, _) | (ChatScope::Server, ConversationKind::Server) => true,
+            (ChatScope::System, _) => true,
             (ChatScope::Private, ConversationKind::Private(peer)) => &line.archive.peer == peer,
             (ChatScope::Channel, ConversationKind::Channel) => {
                 line.archive.channel == 0 || line.archive.channel == self.current_channel
@@ -384,7 +384,6 @@ pub fn placeholder(conversation: &Conversation, connected: bool, sending: usize)
     }
     match &conversation.kind {
         ConversationKind::Channel => "Nachricht an den Kanal".to_owned(),
-        ConversationKind::Server => "Nachricht an den Server".to_owned(),
         ConversationKind::Private(_) => format!("Nachricht an {}", conversation.name),
     }
 }
@@ -428,7 +427,7 @@ mod tests {
         assert!(chat.set_reactions(&ChatArchive::channel(3), 1, thumbs.clone()));
         assert!(chat.revision() > before);
         assert_eq!(chat.visible().next().unwrap().1.reactions, thumbs);
-        assert!(!chat.set_reactions(&ChatArchive::server(), 1, Vec::new()));
+        assert!(!chat.set_reactions(&ChatArchive::channel(4), 1, Vec::new()));
     }
 
     fn texts(chat: &ChatModel) -> Vec<String> {
@@ -441,12 +440,11 @@ mod tests {
         chat.set_current_channel(5);
         chat.add(line(ChatArchive::channel(5), "Jaina", "hier", 1));
         chat.add(line(ChatArchive::channel(6), "Arthas", "woanders", 1));
-        chat.add(line(ChatArchive::server(), "Anduin", "server", 1));
+        assert!(!chat.add(line(ChatArchive::server(), "Anduin", "server", 1)));
         chat.system(SystemKind::Info, "Verbunden");
         assert_eq!(texts(&chat), ["hier", "Verbunden"]);
-        chat.activate(SERVER);
-        assert_eq!(texts(&chat), ["server", "Verbunden"]);
-        assert_eq!(*chat.active_kind(), ConversationKind::Server);
+        assert_eq!(*chat.active_kind(), ConversationKind::Channel);
+        assert_eq!(unread(&chat), 0, "alte Serverzeilen zaehlen nicht");
     }
 
     #[test]
@@ -471,8 +469,11 @@ mod tests {
         let mut chat = ChatModel::default();
         assert_eq!(chat.active_archive(), None);
         assert_eq!(chat.want_older(), None);
-        chat.activate(SERVER);
-        assert_eq!(chat.want_older(), Some((ChatArchive::server(), i64::MAX)));
+        chat.open_private("abc", "Jaina");
+        assert_eq!(
+            chat.want_older(),
+            Some((ChatArchive::private("abc"), i64::MAX))
+        );
     }
 
     #[test]
@@ -480,16 +481,15 @@ mod tests {
         let mut chat = ChatModel::default();
         chat.open_private("abc", "Jaina");
         chat.open_private("def", "Thrall");
-        assert_eq!(chat.active(), 3);
-        chat.close(SERVER);
+        assert_eq!(chat.active(), 2);
         chat.close(CHANNEL);
-        assert_eq!(chat.conversations().len(), 4);
-        chat.close(2);
-        assert_eq!(chat.active(), 2, "das offene Gespraech rueckt nach");
-        assert_eq!(chat.conversations()[2].name, "Thrall");
-        chat.close(2);
+        assert_eq!(chat.conversations().len(), 3);
+        chat.close(1);
+        assert_eq!(chat.active(), 1, "das offene Gespraech rueckt nach");
+        assert_eq!(chat.conversations()[1].name, "Thrall");
+        chat.close(1);
         assert_eq!(chat.active(), CHANNEL);
-        assert_eq!(chat.conversations().len(), 2);
+        assert_eq!(chat.conversations().len(), 1);
     }
 
     #[test]
@@ -498,9 +498,8 @@ mod tests {
         chat.open_private("abc", "Jaina");
         let c = chat.conversations();
         assert_eq!(placeholder(&c[0], true, 0), "Nachricht an den Kanal");
-        assert_eq!(placeholder(&c[1], true, 0), "Nachricht an den Server");
-        assert_eq!(placeholder(&c[2], true, 0), "Nachricht an Jaina");
-        assert_eq!(placeholder(&c[2], false, 0), "Nicht verbunden");
+        assert_eq!(placeholder(&c[1], true, 0), "Nachricht an Jaina");
+        assert_eq!(placeholder(&c[1], false, 0), "Nicht verbunden");
         assert_eq!(placeholder(&c[0], true, 1), "Bild wird gesendet …");
         assert_eq!(placeholder(&c[0], true, 3), "3 Bilder werden gesendet …");
     }
@@ -508,29 +507,26 @@ mod tests {
     #[test]
     fn duplicates_are_dropped_and_late_lines_sorted_in() {
         let mut chat = ChatModel::default();
-        let server = ChatArchive::server();
-        chat.activate(SERVER);
-        assert!(chat.add(line(server.clone(), "A", "zwei", 2)));
-        assert!(!chat.add(line(server.clone(), "A", "zwei", 2)));
-        chat.add(line(server.clone(), "A", "eins", 1));
-        chat.add(line(server, "A", "drei", 3));
+        let room = ChatArchive::channel(2);
+        chat.set_current_channel(2);
+        assert!(chat.add(line(room.clone(), "A", "zwei", 2)));
+        assert!(!chat.add(line(room.clone(), "A", "zwei", 2)));
+        chat.add(line(room.clone(), "A", "eins", 1));
+        chat.add(line(room, "A", "drei", 3));
         assert_eq!(texts(&chat), ["eins", "zwei", "drei"]);
     }
 
     #[test]
     fn unread_counts_until_opened_and_marks_new() {
         let mut chat = ChatModel::default();
-        let first = line(ChatArchive::server(), "Anduin", "a", 1);
-        chat.add(first);
-        chat.add(line(ChatArchive::server(), "Anduin", "b", 2));
-        assert_eq!(chat.conversations()[SERVER].unread, 2);
+        let pm = ChatArchive::private("SHA256:x");
+        chat.add(line(pm.clone(), "Anduin", "a", 1));
+        chat.add(line(pm.clone(), "Anduin", "b", 2));
+        assert_eq!(chat.conversations()[1].unread, 2);
         assert_eq!(unread(&chat), 2);
-        chat.activate(SERVER);
-        assert_eq!(chat.conversations()[SERVER].unread, 0);
-        assert_eq!(
-            chat.new_since(),
-            Some(&LineKey::Archived(ChatArchive::server(), 1))
-        );
+        chat.activate(1);
+        assert_eq!(chat.conversations()[1].unread, 0);
+        assert_eq!(chat.new_since(), Some(&LineKey::Archived(pm, 1)));
         let mut own = line(ChatArchive::channel(0), "Thrall", "selbst", 3);
         own.own = true;
         chat.add(own);
@@ -543,20 +539,20 @@ mod tests {
         let mut pm = line(ChatArchive::private("SHA256:x"), "Sylvanas", "hallo", 1);
         pm.peer_name = "Sylvanas".into();
         chat.load(vec![pm]);
-        assert_eq!(chat.conversations().len(), 3);
-        assert_eq!(chat.conversations()[2].name, "Sylvanas");
-        assert_eq!(chat.conversations()[2].unread, 0, "Verlauf ist gelesen");
+        assert_eq!(chat.conversations().len(), 2);
+        assert_eq!(chat.conversations()[1].name, "Sylvanas");
+        assert_eq!(chat.conversations()[1].unread, 0, "Verlauf ist gelesen");
         let mut again = line(ChatArchive::private("SHA256:x"), "Sylvanas", "noch da?", 2);
         again.peer_name = "Sylvia".into();
         chat.add(again);
-        assert_eq!(chat.conversations()[2].unread, 1);
-        assert_eq!(chat.conversations()[2].name, "Sylvia");
+        assert_eq!(chat.conversations()[1].unread, 1);
+        assert_eq!(chat.conversations()[1].name, "Sylvia");
         chat.open_private("SHA256:x", "");
         assert_eq!(texts(&chat), ["hallo", "noch da?"]);
         chat.open_private("SHA256:neu", "");
-        assert_eq!(chat.conversations()[3].name, "SHA256:neu");
+        assert_eq!(chat.conversations()[2].name, "SHA256:neu");
         chat.activate(99);
-        assert_eq!(chat.active(), 3);
+        assert_eq!(chat.active(), 2);
     }
 
     #[test]
@@ -571,7 +567,7 @@ mod tests {
         chat.clear();
         assert!(chat.revision() > before);
         assert_eq!(chat.visible().count(), 0);
-        assert_eq!(chat.conversations().len(), 2);
+        assert_eq!(chat.conversations().len(), 1);
         assert!(chat.add(line(ChatArchive::channel(0), "A", "wieder", 5)));
     }
 }

@@ -188,8 +188,6 @@ fn a_favorite_card_connects_and_remembers_the_address() {
 fn sending_goes_to_the_open_conversation() {
     let mut h = Harness::new(true, Store::memory());
     h.client.send("Pull in 10".into());
-    h.client.activate_conversation(1);
-    h.client.send("Server".into());
     h.client.open_private(5);
     h.client.send("Psst".into());
     assert_eq!(
@@ -200,10 +198,6 @@ fn sending_goes_to_the_open_conversation() {
                 text: "Pull in 10".into()
             },
             Action::SendChat {
-                target: ChatTarget::Server,
-                text: "Server".into()
-            },
-            Action::SendChat {
                 target: ChatTarget::Client(5),
                 text: "Psst".into()
             },
@@ -211,7 +205,7 @@ fn sending_goes_to_the_open_conversation() {
     );
     h.link.connected.set(false);
     h.client.send("Weg".into());
-    assert_eq!(h.actions().len(), 3, "niemand mehr da");
+    assert_eq!(h.actions().len(), 2, "niemand mehr da");
     let texts = texts(&h);
     assert!(texts.contains(&"Der Gesprächspartner ist nicht mehr online.".to_owned()));
 }
@@ -906,7 +900,7 @@ fn approvals_load_only_while_the_dialog_is_open() {
 #[test]
 fn images_go_to_the_open_conversation_one_by_one() {
     let mut h = Harness::new(true, Store::memory());
-    h.client.activate_conversation(1);
+    h.client.open_private(5);
     h.client.send_images(vec!["a.png".into(), "b.gif".into()]);
     let sent: Vec<_> = h
         .actions()
@@ -922,20 +916,21 @@ fn images_go_to_the_open_conversation_one_by_one() {
         .collect();
     let paths: Vec<_> = sent.iter().map(|(_, p, _)| p.clone()).collect();
     assert_eq!(paths, [PathBuf::from("a.png"), PathBuf::from("b.gif")]);
-    assert!(sent.iter().all(|(t, _, _)| *t == ChatTarget::Server));
+    assert!(sent.iter().all(|(t, _, _)| *t == ChatTarget::Client(5)));
     assert_eq!(h.client.chat_placeholder(), "2 Bilder werden gesendet …");
     sent[0].2.set_state(crate::files::TransferState::Done);
     sent[1]
         .2
         .set_state(crate::files::TransferState::Failed("x".into()));
     h.client.pump();
-    assert_eq!(h.client.chat_placeholder(), "Nachricht an den Server");
+    let peer = h.client.snapshot().client(5).unwrap().name.clone();
+    assert_eq!(h.client.chat_placeholder(), format!("Nachricht an {peer}"));
 }
 
 #[test]
 fn older_pages_are_asked_once_and_sorted_in() {
     let mut h = Harness::new(true, Store::memory());
-    h.client.activate_conversation(1);
+    h.client.open_private(5);
     h.client.load_older();
     h.client.load_older();
     let asked = h.actions();
@@ -958,7 +953,8 @@ fn private_conversations_close_and_name_the_input() {
     let mut h = Harness::new(true, Store::memory());
     assert_eq!(h.client.chat_placeholder(), "Nachricht an den Kanal");
     h.client.open_private(5);
-    assert!(h.client.chat_placeholder().starts_with("Nachricht an "));
+    let peer = h.client.snapshot().client(5).unwrap().name.clone();
+    assert_eq!(h.client.chat_placeholder(), format!("Nachricht an {peer}"));
     let open = h.client.chat().active();
     h.client.close_conversation(open);
     assert_eq!(h.client.chat_placeholder(), "Nachricht an den Kanal");

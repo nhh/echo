@@ -1,4 +1,4 @@
-//! Der Chat rechts: oben die Gespraeche (Kanal, Server, private) mit
+//! Der Chat rechts: oben die Gespraeche (Kanal und private) mit
 //! ungelesenen Nachrichten, darunter der Verlauf mit Tagen, der Linie
 //! "Neu", gruppierten Nachrichten, Links und Bildern, unten die Eingabe mit
 //! dem Knopf fuer Bilder. Die Eintraege entstehen ohne Zeichnen

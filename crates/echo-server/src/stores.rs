@@ -1,5 +1,5 @@
 //! Die Konfiguration des Servers als Tabellen im Server-Archiv
-//! (`archives/server.sqlar`, echo-190), neben dem Serverchat. Tabellen,
+//! (`archives/server.sqlar`, echo-190), neben den Archivdaten. Tabellen,
 //! Spalten und Zeitformate sind die des C#-Vorgaengers.
 
 use std::collections::HashMap;

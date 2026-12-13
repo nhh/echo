@@ -171,15 +171,6 @@ async fn chat_reaches_everyone_with_numbers_and_names() {
     assert_eq!(mine.archive.scope, ChatScope::Channel);
     assert_eq!(mine.seq, theirs.seq);
 
-    bob.session
-        .send_server_message("Hallo Server")
-        .await
-        .unwrap();
-    assert_eq!(
-        chat(&alice.session, "Hallo Server").await.archive,
-        ChatArchive::server()
-    );
-
     let bob_id = bob.session.snapshot().own_client_id;
     alice
         .session
@@ -229,6 +220,20 @@ async fn the_mirror_keeps_history_across_restarts() {
     let bob = TestClient::connect(&server, "Bob").await;
     bob.session.send_channel_message("verpasst").await.unwrap();
     chat(&bob.session, "verpasst").await;
+
+    // Ein Spiegel aus der Zeit vor echo-287 hat noch Serverzeilen; die
+    // tauchen im Verlauf nicht mehr auf.
+    let old = echo_storage::ChannelArchive::open(&alice.mirror().join("server.sqlar")).unwrap();
+    old.store(&[echo_storage::ArchivedMessage {
+        seq: 1,
+        time: 0,
+        author: String::new(),
+        author_name: "Anduin".into(),
+        text: "alter Serverchat".into(),
+        image: None,
+    }])
+    .unwrap();
+    drop(old);
 
     let again = alice.restart();
     again
@@ -706,7 +711,7 @@ async fn commands_without_a_connection_fail_quietly() {
     );
     assert!(alice.session.list_files(1, "").await.is_err());
     alice.session.board_pointer("b", 0.0, 0.0, false);
-    alice.session.load_older(ChatArchive::server(), 10).await;
+    alice.session.load_older(ChatArchive::channel(1), 10).await;
     assert_eq!(alice.session.history(), [] as [echo_core::ChatLine; 0]);
     assert!(format!("{:?}", alice.session).contains("Disconnected"));
 }
@@ -731,7 +736,7 @@ async fn reactions_reach_everyone_and_survive_a_restart() {
     let server = TestServer::start(settings());
     let alice = TestClient::connect(&server, "Alice").await;
     let bob = TestClient::connect(&server, "Bob").await;
-    bob.session.send_server_message("gg").await.unwrap();
+    bob.session.send_channel_message("gg").await.unwrap();
     let line = chat(&alice.session, "gg").await;
     chat(&bob.session, "gg").await;
 
@@ -742,10 +747,10 @@ async fn reactions_reach_everyone_and_survive_a_restart() {
         })
         .await
     };
-    let server_chat = ChatArchive::server();
+    let room_chat = line.archive.clone();
     alice
         .session
-        .react(&server_chat, line.seq, "👍", true)
+        .react(&room_chat, line.seq, "👍", true)
         .await
         .unwrap();
     let (seq, seen) = reactions(&bob.session).await;
@@ -760,14 +765,14 @@ async fn reactions_reach_everyone_and_survive_a_restart() {
     assert!(
         alice
             .session
-            .react(&server_chat, 99, "👍", true)
+            .react(&room_chat, 99, "👍", true)
             .await
             .is_err()
     );
     assert!(
         alice
             .session
-            .react(&server_chat, line.seq, " ", true)
+            .react(&room_chat, line.seq, " ", true)
             .await
             .is_err()
     );
@@ -783,7 +788,7 @@ async fn reactions_reach_everyone_and_survive_a_restart() {
     assert_eq!(mirrored.last().unwrap().reactions[0].by, ["Alice"]);
     alice
         .session
-        .react(&server_chat, line.seq, "👍", false)
+        .react(&room_chat, line.seq, "👍", false)
         .await
         .unwrap();
     let (_, gone) = reactions(&alice.session).await;

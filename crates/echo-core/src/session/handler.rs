@@ -355,17 +355,21 @@ impl Session {
     }
 
     /// Der Verlauf aus dem Spiegel, wie er beim Verbinden da ist:
-    /// Serverchat, der eigene Kanal und die privaten Gespraeche, nach Zeit.
+    /// der eigene Kanal und die privaten Gespraeche, nach Zeit.
     /// Was seither neu ist, kommt danach als `Chat`-Ereignis.
     #[must_use]
     pub fn history(&self) -> Vec<ChatLine> {
         let Some(mirror) = self.mirror() else {
             return Vec::new();
         };
-        let mut archives = vec![ChatArchive::server()];
-        if let Some(own) = self.snapshot().own_channel() {
-            archives.push(ChatArchive::channel(own.id));
-        }
+        // Den Serverchat ersetzt die Timeline (echo-287); sein Archiv wird
+        // nicht mehr gezeigt.
+        let mut archives: Vec<_> = self
+            .snapshot()
+            .own_channel()
+            .map(|own| ChatArchive::channel(own.id))
+            .into_iter()
+            .collect();
         archives.extend(mirror.conversations());
         let mut lines: Vec<_> = archives
             .iter()

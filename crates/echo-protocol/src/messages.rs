@@ -152,7 +152,9 @@ pub struct ChatImageDto {
     pub size: u64,
 }
 
-/// Welches Archiv (echo-182): Serverchat, Kanal oder privates Gespraech.
+/// Timeline, alte Serverchat-Nachrichten, nur lesbar, echo-287), Kanal
+/// oder privates Gespraech.
+/// Timeline, alte Serverchat-Nachrichten, nur lesbar, echo-287), Kanal oder privates Gespraech.
 /// `peer` ist bei privaten Gespraechen der Fingerabdruck des Gegenuebers aus
 /// Sicht des Empfaengers, sonst leer.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -211,7 +213,7 @@ pub struct CommentDto {
 }
 
 /// Ein eigenes Emoji des Servers (echo-284): `:name:` zeigt das Bild, das
-/// wie ein Chatbild im Serverchat liegt.
+/// wie ein Chatbild im Server-Archiv liegt.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct EmojiDto {
     pub name: String,
@@ -299,6 +301,8 @@ pub enum Message {
         channel_id: u64,
         password: Option<String>,
     },
+    /// Eine Chatzeile schicken. `ChatScope::Server` nimmt der Server nicht
+    /// mehr an, den Serverchat ersetzt die Timeline (echo-287).
     SendChat {
         scope: ChatScope,
         target: u16,
@@ -419,6 +423,7 @@ pub enum Message {
     },
     /// Ein Bild in den Chat schicken (echo-166); die Antwort ist ein
     /// `TransferTicket`, dessen `name` die Kennung des Bildes ist.
+    /// `ChatScope::Server` lehnt der Server ab (echo-287).
     RequestChatImage {
         scope: ChatScope,
         target: u16,

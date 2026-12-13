@@ -653,6 +653,17 @@ impl ServerState {
         if clean.is_empty() || clean.chars().count() > MAX_CHAT_LENGTH {
             return;
         }
+        // Den Serverchat ersetzt die Timeline (echo-287). Abgewiesen wird vor
+        // `route()`, sonst bekaeme der Absender ein irrefuehrendes
+        // "nicht mehr online". Das Protokoll laesst den Wert noch zu, darum
+        // steht der Verwurf im Log: ein alter Client faellt so auf.
+        if scope == ChatScope::Server {
+            self.log(&format!(
+                "Serverchat von {} verworfen: den gibt es nicht mehr (echo-287)",
+                from.name()
+            ));
+            return;
+        }
         let inner = self.inner.lock();
         let Some(route) = route(&inner, from, scope, from.channel(), target) else {
             from.send(Message::ClientLeft {
@@ -1138,22 +1149,10 @@ fn route(
     target: u16,
 ) -> Option<Route> {
     match scope {
-        ChatScope::Server => {
-            let everyone = ArchiveRef {
-                scope,
-                channel: 0,
-                peer: String::new(),
-            };
-            Some(Route {
-                archive: Arc::clone(inner.archives.server()),
-                recipients: inner
-                    .clients
-                    .all()
-                    .into_iter()
-                    .map(|c| (c, everyone.clone()))
-                    .collect(),
-            })
-        }
+        // Den Serverchat ersetzt die Timeline (echo-287); `chat()` und
+        // `begin_chat_image()` weisen ihn schon vorher ab. Der Arm bleibt,
+        // weil `ChatScope` auch das Archiv adressiert.
+        ChatScope::Server => None,
         ChatScope::Channel => {
             let room = ArchiveRef {
                 scope,
@@ -1309,8 +1308,9 @@ fn reaction_dtos(all: Vec<ArchivedReaction>) -> Vec<ReactionDto> {
     out
 }
 
-/// Wer ein Archiv gerade sieht, jeweils mit dem Verweis aus seiner Sicht:
-/// den Serverchat alle, einen Kanal wer darin ist, ein privates Gespraech
+/// das Server-Archiv (alte Serverchat-Nachrichten, echo-287) alle, einen
+/// Kanal wer darin ist, ein privates Gespraech
+/// das Server-Archiv (alte Serverchat-Nachrichten, echo-287) alle, einen Kanal wer darin ist, ein privates Gespraech
 /// beide Seiten mit allen ihren Verbindungen.
 fn audience(inner: &Inner, by: &Client, archive: &ArchiveRef) -> Vec<(Arc<Client>, ArchiveRef)> {
     let same = |c: Arc<Client>| (c, archive.clone());
@@ -1342,7 +1342,8 @@ fn audience(inner: &Inner, by: &Client, archive: &ArchiveRef) -> Vec<(Arc<Client
     }
 }
 
-/// Wer welches Archiv lesen darf: den Serverchat jeder, einen Kanal nur, wer
+/// Wer welches Archiv lesen darf: das Server-Archiv (alte
+/// Serverchat-Nachrichten, nur lesbar, echo-287) jeder, einen Kanal nur, wer
 /// gerade darin ist, ein privates Gespraech nur die beiden. `None`, wenn es
 /// das Gespraech noch nicht gibt.
 fn readable(

@@ -113,10 +113,6 @@ impl Session {
         self.send_chat(ChatScope::Channel, 0, text).await
     }
 
-    pub async fn send_server_message(&self, text: &str) -> Result<(), String> {
-        self.send_chat(ChatScope::Server, 0, text).await
-    }
-
     /// Die eigene Zeile kommt als `Chat` vom Server zurueck, mit ihrer Nummer.
     pub async fn send_private_message(&self, client_id: u16, text: &str) -> Result<(), String> {
         self.send_chat(ChatScope::Private, client_id, text).await

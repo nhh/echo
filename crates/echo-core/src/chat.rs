@@ -26,7 +26,8 @@ pub enum SystemKind {
     Error,
 }
 
-/// Welches Archiv auf dem Server: Serverchat, ein Kanal oder ein privates
+/// Welches Archiv auf dem Server: das Server-Archiv (alte Serverchat-
+/// Nachrichten, nur lesbar, echo-287), ein Kanal oder ein privates
 /// Gespraech. `peer` ist bei privaten der Fingerabdruck des Gegenuebers.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct ChatArchive {
@@ -116,7 +117,7 @@ pub struct ChatLine {
 }
 
 /// Ein eigenes Emoji des Servers (echo-284): `:name:` zeigt `image`, das wie
-/// ein Chatbild im Serverchat liegt.
+/// ein Chatbild im Server-Archiv liegt.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CustomEmoji {
     pub name: String,

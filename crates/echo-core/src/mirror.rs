@@ -145,7 +145,6 @@ impl ChatMirror {
 
     fn path_of(&self, archive: &ChatArchive) -> Option<PathBuf> {
         match archive.scope {
-            ChatScope::Server => Some(self.dir.join(format!("server.{EXTENSION}"))),
             ChatScope::Channel => Some(
                 self.dir
                     .join("channels")
@@ -153,7 +152,9 @@ impl ChatMirror {
             ),
             ChatScope::Private => file_key(&archive.peer)
                 .map(|key| self.dir.join("dm").join(format!("{key}.{EXTENSION}"))),
-            ChatScope::System => None,
+            // Den Serverchat gibt es nicht mehr (echo-287); ein alter
+            // `server.sqlar` im Spiegel bleibt liegen, wird aber nie gelesen.
+            ChatScope::Server | ChatScope::System => None,
         }
     }
 }
@@ -214,7 +215,7 @@ mod tests {
         mirror
             .store(&ChatArchive::server(), &[entry(1, false)])
             .unwrap();
-        assert_eq!(mirror.last_seq(&ChatArchive::server()), 1);
+        assert_eq!(mirror.last_seq(&ChatArchive::server()), 0, "echo-287");
         assert_eq!(mirror.last_seq(&ChatArchive::private("kein")), 0);
     }
 }

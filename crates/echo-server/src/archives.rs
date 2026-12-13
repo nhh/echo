@@ -1,5 +1,6 @@
-//! Die Archive des Servers (echo-182): eines fuer den Serverchat (es haelt
-//! auch die Konfiguration, siehe [`crate::stores::ServerDatabase`]), eines je
+//! Die Archive des Servers (echo-182): das Server-Archiv (eigene Emojis,
+//! Bilder der Timeline, alte Serverchat-Nachrichten, nur lesbar, echo-287;
+//! es haelt auch die Konfiguration, siehe [`crate::stores::ServerDatabase`]), eines je
 //! Kanal und eines je privatem Gespraech. Geoeffnet wird bei Bedarf, dann
 //! bleiben sie offen. Namen und Ordner wie beim C#-Vorgaenger.
 
@@ -34,7 +35,8 @@ impl ArchiveSet {
         })
     }
 
-    /// Der Serverchat.
+    /// Das Server-Archiv: eigene Emojis, Bilder der Timeline, alte
+    /// Serverchat-Nachrichten (nur lesbar, echo-287).
     #[must_use]
     pub(crate) fn server(&self) -> &Arc<ChannelArchive> {
         &self.server

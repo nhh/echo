@@ -1201,7 +1201,6 @@ impl Client {
     fn chat_target(&mut self) -> Option<ChatTarget> {
         match self.chat.active_kind() {
             ConversationKind::Channel => Some(ChatTarget::Channel),
-            ConversationKind::Server => Some(ChatTarget::Server),
             ConversationKind::Private(peer) => {
                 let snapshot = self.link.snapshot();
                 let found = snapshot.clients.iter().find(|c| &c.fingerprint == peer);
