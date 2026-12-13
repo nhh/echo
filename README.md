@@ -11,56 +11,62 @@
 [![Lizenz: MIT](https://img.shields.io/badge/Lizenz-MIT-blue.svg)](LICENSE)
 [![Rust](https://img.shields.io/badge/Rust-Windows%20%C2%B7%20Linux%20%C2%B7%20macOS-orange.svg)](docs/techstack.md)
 
-Sprachchat mit eigenem Server und Client, ganz in Rust: Serverbaum,
-Kanaele, Chat mit Bildern, Dateien, Tafeln, Sprache, Bildschirm teilen und
-gemeinsam Filme schauen. Der Client laeuft unter **Windows, Linux und
-macOS**, gebaut mit Zeds GPUI und gpui-kit; der Server ist ein
-Konsolenprogramm fuer Windows und Linux.
+**Sprachchat für deine Gruppe, auf deinem eigenen Server.**
 
-echo ist ein unabhaengiges Projekt ohne Verbindung zu TeamSpeak Systems.
+echo bringt alles an einen Ort, was eine Gilde, ein Team oder ein
+Freundeskreis braucht: Sprachkanäle, Chat mit Bildern, eine Timeline,
+Dateiablage, Bildschirm teilen und gemeinsam Filme schauen. Der Server läuft
+bei dir, die Daten bleiben bei dir.
 
-> **Stand:** in Arbeit. echo gibt es bereits als .NET-Anwendung; dieses
-> Repository portiert sie nach Rust. Fertig sind bisher QUIC mit eigenem
-> TLS-Provider (`echo-quic`), das Protokoll (`echo-protocol`) und der Speicher
-> (`echo-storage`). Was als Naechstes kommt, steht in
-> [docs/techstack.md](docs/techstack.md).
-
-## Was echo ausmacht
-
-- **Eigenes Protokoll ueber QUIC:** ein Steuerstream fuer Nachrichten, ein
-  QUIC-Datagramm je 20-ms-Sprachframe. Der Server leitet nur weiter (SFU),
-  gemischt wird im Client.
-- **Video kodiert und dekodiert echo selbst**, damit jeder jeden Stream
-  sieht, egal was das System mitbringt. Welcher Codec, ist noch offen:
-  AV1 in reinem Rust war im Test zu langsam (docs/techstack.md).
-- **Identitaet wie bei SSH:** ein ECDSA-Schluessel je Nutzer, der
-  Fingerabdruck ist die Nutzer-ID; der Server wird beim ersten Verbinden
-  gemerkt und danach geprueft.
-- **Daten in SQLite-Archiven** im Standardformat
-  [sqlar](https://sqlite.org/sqlar.html): je Kanal eine Datei mit Chat,
-  Bildern und Dateien, lesbar mit `sqlite3 -A`.
-- **Codecs in Rust:** kein ffmpeg, kein libopus. Opus, AC-3, DTS und bald
-  Video sind Rust; Fenster und GPU kommen von GPUI, Ton ueber cpal.
-
-## So sieht es aus
+Der Client ist eine einzelne Datei für **Windows, Linux und macOS**, gebaut
+in Rust mit Zeds GPUI. Er startet schnell, braucht wenig Speicher und läuft
+bequem neben einem Spiel. Der Server ist ein schlankes Konsolenprogramm für
+Windows und Linux.
 
 ![Sprachkanal mit Chat, Reaktionen und Bildern im dunklen Theme](docs/screenshots/chat-dark.png)
+
+> **Stand:** echo gibt es bereits als .NET-Anwendung; dieses Repository
+> bringt sie nach Rust. Fertig sind QUIC mit eigenem TLS-Provider
+> (`echo-quic`), das Protokoll (`echo-protocol`) und der Speicher
+> (`echo-storage`); der Client wächst Ansicht für Ansicht. Was als Nächstes
+> kommt, steht in [docs/techstack.md](docs/techstack.md).
+
+## Ein Rundgang
 
 | | |
 |---|---|
 | ![Bildschirmfreigabe über dem Kanal-Chat](docs/screenshots/bildschirm-dark.png) | ![Timeline mit Posts, Bildern und Kommentaren](docs/screenshots/timeline.png) |
-| **Bildschirm teilen:** der Stream steht über dem Chat, wer zusieht, bleibt im Gespräch. | **Timeline:** Posts mit Bildern, Kanal-Tags, Kommentaren und Reaktionen. |
+| **Bildschirm teilen.** Der Stream erscheint direkt über dem Chat, so bleibst du beim Zuschauen im Gespräch. | **Timeline.** Ankündigungen, Fotos vom Raid-Abend und die Kommentare dazu, nach Kanal gefiltert. |
 | ![Emoji-Auswahl mit eigenen Server-Emojis](docs/screenshots/reagieren.png) | ![Dateiablage des Kanals](docs/screenshots/dateien.png) |
-| **Reagieren:** Standard-Emojis und eigene des Servers, mit Suche. | **Dateien:** Ablage je Kanal mit Ordnern, Hochladen und Speicherplatz. |
+| **Reagieren.** Ein Klick genügt; neben den Standard-Emojis gibt es die eigenen deines Servers. | **Dateien.** Jeder Kanal hat seine Ablage mit Ordnern, gut für Taktiken, Logs und Videos. |
 | ![Einstellungen für Ton und Darstellung](docs/screenshots/einstellungen-dark.png) | ![Leiste am Bildschirmrand einrichten](docs/screenshots/andocken-dark.png) |
-| **Einstellungen:** Sprachaktivierung oder Push-to-Talk, Pegel, Rauschunterdrückung, hell oder dunkel. | **Andocken:** eine schmale Leiste am Bildschirmrand, immer oben, Klicks gehen durch. |
+| **Guter Ton.** Sprachaktivierung oder Push-to-Talk, Rauschunterdrückung und Pegel, hell oder dunkel. | **Am Rand andocken.** Eine schmale Leiste bleibt über dem Spiel sichtbar, Klicks gehen einfach hindurch. |
 
 <img src="docs/screenshots/schmal-dark.png" alt="echo als schmales Fenster" width="240" align="right">
 
-Auch als schmales Fenster neben dem Spiel: ab 400 px Breite rücken Kanäle und
-Chat in Reiter.
+**Passt neben alles.** Schon ab 400 px Breite bleibt echo voll bedienbar:
+Kanäle und Chat rücken dann in Reiter, nichts wird abgeschnitten.
 
 <br clear="right">
+
+## Unter der Haube
+
+- **Schnell im Netz:** ein eigenes Protokoll über QUIC. Nachrichten laufen
+  über einen Steuerstream, Sprache in 20-ms-Frames als Datagramme. Der
+  Server leitet nur weiter, gemischt wird bei dir im Client; das hält die
+  Latenz klein und den Server leicht.
+- **Anmelden ohne Passwort:** wie bei SSH hat jeder Nutzer einen eigenen
+  Schlüssel (ECDSA), sein Fingerabdruck ist die Nutzer-ID. Den Server merkt
+  sich echo beim ersten Verbinden und prüft ihn danach jedes Mal.
+- **Deine Daten in offenen Formaten:** jeder Kanal ist eine SQLite-Datei im
+  Standardformat [sqlar](https://sqlite.org/sqlar.html) mit Chat, Bildern
+  und Dateien. Sicherung heißt Datei kopieren, lesen geht mit `sqlite3 -A`.
+- **Alles in Rust:** Opus, AC-3 und DTS dekodiert echo selbst, ohne ffmpeg
+  oder libopus. Fenster und GPU kommen von GPUI, Ton über cpal. Auch Video
+  wird echo selbst kodieren, damit jeder jeden Stream sieht, egal was das
+  System mitbringt; welcher Codec, ist noch offen.
+
+echo ist ein unabhängiges Projekt ohne Verbindung zu TeamSpeak Systems.
 
 ## Bauen
 
