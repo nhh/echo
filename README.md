@@ -54,6 +54,20 @@ cargo llvm-cov --workspace --fail-under-lines 60
 cargo deny check
 ```
 
+### Windows-Installer
+
+Die MSI installiert den Client pro Benutzer nach
+`%LOCALAPPDATA%\Programs\echo`, ohne Adminrechte. Gebaut wird sie mit
+WiX v5 als lokalem .NET-Tool; noetig ist nur das .NET SDK:
+
+```
+cargo build --release -p echo-client
+pwsh installer/windows/build-msi.ps1
+```
+
+Das Ergebnis liegt in `target/msi/`. Bei einem Tag `v*` baut der Workflow
+`Release` die MSI und haengt sie an das GitHub-Release.
+
 ## Aufbau
 
 | Crate | Inhalt | Stand |

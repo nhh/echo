@@ -1,0 +1,87 @@
+<!--
+  Die MSI des Windows-Clients (echo-314). Sie liefert nur die eine Datei
+  echo-client.exe aus (CLAUDE.md 5): keine DLL, keine Laufzeit.
+
+  Installiert wird pro Benutzer ohne Adminrechte nach
+  %LOCALAPPDATA%\Programs\echo, wie bei anderen Programmen pro Benutzer.
+  Dateien im Profil brauchen je einen Schluessel in HKCU als KeyPath und
+  ein RemoveFolder (ICE38, ICE64). Gebaut mit
+  WiX v5 ueber installer/windows/build-msi.ps1, das Version und Pfad der
+  exe als Variablen uebergibt.
+-->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
+     xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
+  <Package Name="echo"
+           Manufacturer="echo"
+           Version="$(Version)"
+           UpgradeCode="61fac0dd-cc16-4336-802b-6fd29bfe753f"
+           Scope="perUser"
+           Language="1031"
+           Codepage="1252">
+    <SummaryInformation Description="echo – Sprachchat mit eigenem Server" />
+
+    <!-- Eine neue Version ersetzt die alte; aeltere ueber neuere geht nicht. -->
+    <MajorUpgrade DowngradeErrorMessage="Eine neuere Version von echo ist bereits installiert." />
+    <MediaTemplate EmbedCab="yes" />
+
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Id="UserPrograms" Name="Programs">
+        <Directory Id="INSTALLFOLDER" Name="echo" />
+      </Directory>
+    </StandardDirectory>
+    <StandardDirectory Id="ProgramMenuFolder" />
+
+    <ComponentGroup Id="Client" Directory="INSTALLFOLDER">
+      <!-- Feste Guid: Datei und Registry-KeyPath in einer Komponente. -->
+      <Component Id="ClientExe" Guid="42ca0809-2798-4860-b84b-ca90a98540b5">
+        <File Id="EchoExe" Source="$(ClientExe)" Name="echo-client.exe" />
+        <RemoveFolder Id="RemoveInstallFolder" Directory="INSTALLFOLDER" On="uninstall" />
+        <RemoveFolder Id="RemoveUserPrograms" Directory="UserPrograms" On="uninstall" />
+        <RegistryValue Root="HKCU"
+                       Key="Software\echo"
+                       Name="Installed"
+                       Type="integer"
+                       Value="1"
+                       KeyPath="yes" />
+      </Component>
+      <Component Id="StartMenuShortcut" Directory="ProgramMenuFolder">
+        <Shortcut Id="EchoShortcut"
+                  Name="echo"
+                  Description="Sprachchat mit eigenem Server"
+                  Target="[#EchoExe]"
+                  WorkingDirectory="INSTALLFOLDER" />
+        <RegistryValue Root="HKCU"
+                       Key="Software\echo"
+                       Name="StartMenuShortcut"
+                       Type="integer"
+                       Value="1"
+                       KeyPath="yes" />
+      </Component>
+    </ComponentGroup>
+
+    <Feature Id="Main" Title="echo">
+      <ComponentGroupRef Id="Client" />
+    </Feature>
+
+    <!-- Dialog: Willkommen, Lizenz, Zielordner, Installieren, Fertig. -->
+    <Property Id="WIXUI_INSTALLDIR" Value="INSTALLFOLDER" />
+    <WixVariable Id="WixUILicenseRtf" Value="License.rtf" />
+    <ui:WixUI Id="WixUI_InstallDir" />
+
+    <!-- Am Ende "echo starten", vorausgewaehlt. -->
+    <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOXTEXT" Value="echo starten" />
+    <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOX" Value="1" />
+    <CustomAction Id="LaunchEcho"
+                  FileRef="EchoExe"
+                  ExeCommand=""
+                  Return="asyncNoWait"
+                  Impersonate="yes" />
+    <UI>
+      <Publish Dialog="ExitDialog"
+               Control="Finish"
+               Event="DoAction"
+               Value="LaunchEcho"
+               Condition="WIXUI_EXITDIALOGOPTIONALCHECKBOX = 1 AND NOT Installed" />
+    </UI>
+  </Package>
+</Wix>
