@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="400" height="128" viewBox="0 0 400 128" role="img" aria-label="echo">
+<g transform="translate(8 8) scale(0.21875)">
+  <defs>
+    <linearGradient id="tile" x2="85%" y2="100%">
+      <stop stop-color="#1f3f78"/>
+      <stop offset=".5" stop-color="#0d1b3a"/>
+      <stop offset="1" stop-color="#132a55"/>
+    </linearGradient>
+    <linearGradient id="rim" x2="100%" y2="55%">
+      <stop stop-color="#7fb2ff"/>
+      <stop offset="1" stop-color="#2f6fe0"/>
+    </linearGradient>
+    <linearGradient id="near" gradientUnits="userSpaceOnUse" x1="200" y1="182" x2="248" y2="330">
+      <stop stop-color="#bfe6ff"/>
+      <stop offset="1" stop-color="#5cc8ff"/>
+    </linearGradient>
+    <linearGradient id="far" gradientUnits="userSpaceOnUse" x1="291" y1="130" x2="291" y2="382">
+      <stop stop-color="#3d9bff"/>
+      <stop offset="1" stop-color="#2fd6e0"/>
+    </linearGradient>
+    <radialGradient id="source" cx="40%" cy="35%" r="70%">
+      <stop stop-color="#ffffff"/>
+      <stop offset=".45" stop-color="#bfe6ff"/>
+      <stop offset="1" stop-color="#5cc8ff"/>
+    </radialGradient>
+    <filter id="soft" x="-.2" y="-.2" width="1.4" height="1.4">
+      <feGaussianBlur stdDeviation="10"/>
+    </filter>
+    <clipPath id="edge"><rect x="34" y="34" width="444" height="444" rx="124"/></clipPath>
+  </defs>
+  <rect x="34" y="34" width="444" height="444" rx="124" fill="url(#tile)"/>
+  <g clip-path="url(#edge)" fill="none" stroke="url(#rim)">
+    <rect x="34" y="34" width="444" height="444" rx="124" stroke-width="15" opacity=".5" filter="url(#soft)"/>
+    <rect x="34" y="34" width="444" height="444" rx="124" stroke-width="3" opacity=".8"/>
+  </g>
+  <circle cx="186" cy="256" r="42" fill="url(#source)"/>
+  <path d="M247.7 182.5A96 96 0 0 1 247.7 329.5" fill="none" stroke="url(#near)" stroke-width="42" stroke-linecap="round"/>
+  <path d="M291.4 130.4A164 164 0 0 1 291.4 381.6" fill="none" stroke="url(#far)" stroke-width="36" stroke-linecap="round" opacity=".85"/>
+  <g fill="none" stroke="#ffffff" stroke-linecap="round" stroke-width="3" opacity=".55">
+    <path d="M252 202A76 76 0 0 1 263 236"/>
+    <path d="M298 152A144 144 0 0 1 318 208"/>
+  </g>
+</g>
+<text x="138" y="94" font-family="Inter, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="92" font-weight="800" letter-spacing="-3.5" fill="#0e2244"><tspan fill-opacity="1">e</tspan><tspan fill-opacity="0.78">c</tspan><tspan fill-opacity="0.56">h</tspan><tspan fill-opacity="0.4">o</tspan></text>
+</svg>

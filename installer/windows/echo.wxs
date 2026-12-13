@@ -22,6 +22,9 @@
 
     <!-- Eine neue Version ersetzt die alte; aeltere ueber neuere geht nicht. -->
     <MajorUpgrade DowngradeErrorMessage="Eine neuere Version von echo ist bereits installiert." />
+
+    <Icon Id="EchoIcon" SourceFile="echo.ico" />
+    <Property Id="ARPPRODUCTICON" Value="EchoIcon" />
     <MediaTemplate EmbedCab="yes" />
 
     <StandardDirectory Id="LocalAppDataFolder">
@@ -49,6 +52,7 @@
                   Name="echo"
                   Description="Sprachchat mit eigenem Server"
                   Target="[#EchoExe]"
+                  Icon="EchoIcon"
                   WorkingDirectory="INSTALLFOLDER" />
         <RegistryValue Root="HKCU"
                        Key="Software\echo"

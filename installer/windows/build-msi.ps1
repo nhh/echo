@@ -38,6 +38,7 @@ dotnet wix build installer/windows/echo.wxs `
     -d "Version=$version" `
     -d "ClientExe=$((Resolve-Path $Exe).Path)" `
     -bindpath installer/windows `
+    -bindpath assets/brand `
     -o $Out
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
