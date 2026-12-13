@@ -3,7 +3,9 @@
 
 mod cache;
 mod loader;
+mod thumbnail;
 
 pub(crate) use cache::PARTIAL_EXTENSION;
 pub use cache::{CacheError, ChatImageCache};
 pub use loader::{ChatImageLoader, ChatImageState, RETRY_AFTER};
+pub use thumbnail::{THUMB_SIDE, full_path, is_gif, make_thumbnail, thumbnail_path};

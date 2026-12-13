@@ -17,6 +17,7 @@ echo-protocol.workspace = true
 echo-quic.workspace = true
 echo-storage.workspace = true
 getrandom.workspace = true
+image = { workspace = true, features = ["png", "jpeg", "gif", "webp", "bmp"] }
 parking_lot.workspace = true
 quinn.workspace = true
 rtrb.workspace = true

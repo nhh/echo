@@ -14,6 +14,7 @@ mod edge;
 mod emoji_dialog;
 mod emoji_picker;
 mod files;
+mod image_cache;
 pub(crate) mod palette;
 mod people_dialog;
 mod person_menu;
@@ -146,6 +147,8 @@ pub struct ClientView {
     /// Bilder gross, ueber allem.
     viewer: Option<Entity<viewer::ImageViewer>>,
     timeline_ui: timeline::TimelineUi,
+    /// Gibt Bilder frei, die lange niemand zeichnet (echo-306).
+    image_cache: gpui_kit::Entity<image_cache::FrameImageCache>,
     docking: docking::Docking,
     subscriptions: Vec<Subscription>,
 }
@@ -196,6 +199,7 @@ impl ClientView {
             sound: SoundFrame::default(),
             viewer: None,
             timeline_ui: timeline::TimelineUi::new(window, cx),
+            image_cache: image_cache::FrameImageCache::new(cx),
             docking,
             subscriptions: vec![sent, appearance, activation],
         };
@@ -476,8 +480,11 @@ fn notification(notice: &Notice) -> Notification {
 
 impl Render for ClientView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.image_cache
+            .update(cx, |cache, cx| cache.sweep(window, cx));
         let layout = self.layout(window, cx);
         div()
+            .image_cache(self.image_cache.clone())
             .size_full()
             .relative()
             .child(layout)

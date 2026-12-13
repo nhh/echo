@@ -69,6 +69,11 @@ impl ImageViewer {
     ) -> Self {
         let focus = cx.focus_handle();
         focus.focus(window, cx);
+        // Kacheln zeigen verkleinerte Kopien; gross gehoert das Original her.
+        let images: Vec<PathBuf> = images
+            .into_iter()
+            .map(|p| echo_core::full_path(&p))
+            .collect();
         let mut viewer = Self {
             index: index.min(images.len().saturating_sub(1)),
             images,

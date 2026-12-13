@@ -2081,6 +2081,7 @@ dependencies = [
  "echo-server",
  "echo-storage",
  "getrandom 0.2.17",
+ "image",
  "insta",
  "parking_lot",
  "proptest",

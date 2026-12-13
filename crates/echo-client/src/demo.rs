@@ -390,17 +390,23 @@ pub fn write_photos() {
         let Ok(path) = cache.path_of(&photo_id(n)) else {
             continue;
         };
-        if path.is_file() {
-            continue;
+        if !path.is_file() {
+            write_photo(&path, n);
         }
-        let tint = u8::try_from(n * 4 % 256).unwrap_or(0);
-        let photo = image::RgbImage::from_fn(PHOTO_W, PHOTO_H, |x, y| {
-            let fade = |v: u32, max: u32| u8::try_from(v * 255 / max).unwrap_or(0);
-            image::Rgb([fade(x, PHOTO_W), tint, fade(y, PHOTO_H)])
-        });
-        let _ = std::fs::create_dir_all(path.parent().unwrap_or(&path));
-        let _ = photo.save_with_format(&path, image::ImageFormat::Png);
+        if !echo_core::thumbnail_path(&path).is_file() {
+            let _ = echo_core::make_thumbnail(&path);
+        }
     }
+}
+
+fn write_photo(path: &std::path::Path, n: u32) {
+    let tint = u8::try_from(n * 4 % 256).unwrap_or(0);
+    let photo = image::RgbImage::from_fn(PHOTO_W, PHOTO_H, |x, y| {
+        let fade = |v: u32, max: u32| u8::try_from(v * 255 / max).unwrap_or(0);
+        image::Rgb([fade(x, PHOTO_W), tint, fade(y, PHOTO_H)])
+    });
+    let _ = std::fs::create_dir_all(path.parent().unwrap_or(path));
+    let _ = photo.save_with_format(path, image::ImageFormat::Png);
 }
 
 /// Ein Lader, der das Bild des Verlaufs schon im Cache hat: ein Verlauf
@@ -416,6 +422,7 @@ pub fn images() -> Option<ChatImageLoader> {
     let path = cache.path_of(DEMO_IMAGE).ok()?;
     std::fs::create_dir_all(path.parent()?).ok()?;
     write_sunset(&path).ok()?;
+    echo_core::make_thumbnail(&path).ok()?;
     write_pulse(&cache.path_of(DEMO_GIF).ok()?).ok()?;
     Some(ChatImageLoader::new(
         cache,

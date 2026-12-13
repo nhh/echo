@@ -6,10 +6,14 @@
 //! (etwa ohne Verbindung), wird erst nach [`RETRY_AFTER`] wieder versucht.
 //! [`ChatImageLoader::request`] ist fuer den UI-Thread und blockiert nie;
 //! der Rueckruf `on_change` kommt aus einem Task.
+//!
+//! Fertig ist ein Bild erst mit seiner verkleinerten Kopie (echo-306);
+//! `Ready` nennt den Pfad, den Kacheln zeigen. Was fertig ist, merkt sich
+//! der Lader, damit nicht jeder Frame die Platte fragt.
 
 use std::collections::{HashMap, HashSet};
 use std::future::Future;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -18,6 +22,7 @@ use parking_lot::Mutex;
 use tokio::sync::Semaphore;
 
 use super::cache::ChatImageCache;
+use super::thumbnail::{is_gif, make_thumbnail, thumbnail_path};
 use crate::chat::{ChatArchive, ChatImage};
 use crate::session::Session;
 
@@ -32,6 +37,8 @@ const MAX_PARALLEL: usize = 3;
 pub enum ChatImageState {
     /// Wird gerade geholt oder wartet darauf.
     Loading,
+    /// Was eine Kachel zeigt: die verkleinerte Kopie, bei GIFs das
+    /// Original. Das Original liefert [`super::full_path`].
     Ready(PathBuf),
     Failed(String),
 }
@@ -48,6 +55,8 @@ struct Inner {
     runtime: tokio::runtime::Handle,
     slots: Arc<Semaphore>,
     loading: Mutex<HashSet<String>>,
+    /// Kennung → gezeigter Pfad der fertigen Bilder.
+    ready: Mutex<HashMap<String, PathBuf>>,
     failed: Mutex<HashMap<String, (String, Instant)>>,
     now: Clock,
     on_change: Mutex<Option<Callback>>,
@@ -99,6 +108,7 @@ impl ChatImageLoader {
                 runtime,
                 slots: Arc::new(Semaphore::new(MAX_PARALLEL)),
                 loading: Mutex::new(HashSet::new()),
+                ready: Mutex::new(HashMap::new()),
                 failed: Mutex::new(HashMap::new()),
                 now: Arc::new(now),
                 on_change: Mutex::new(None),
@@ -135,11 +145,14 @@ impl ChatImageLoader {
     #[must_use]
     pub fn request(&self, archive: &ChatArchive, image: &ChatImage) -> ChatImageState {
         let inner = &self.inner;
+        if let Some(shown) = inner.ready.lock().get(&image.id) {
+            return ChatImageState::Ready(shown.clone());
+        }
         let Ok(path) = inner.cache.path_of(&image.id) else {
             return ChatImageState::Failed("Ungültige Bildkennung.".into());
         };
-        if path.is_file() {
-            return ChatImageState::Ready(path);
+        if let Some(shown) = self.already_shown(&image.id, &path) {
+            return ChatImageState::Ready(shown);
         }
         if let Some(failed) = self.recent_failure(&image.id) {
             return ChatImageState::Failed(failed);
@@ -152,6 +165,24 @@ impl ChatImageLoader {
                 .spawn(async move { loader.load(archive, image, path).await });
         }
         ChatImageState::Loading
+    }
+
+    /// Liegen Original und Kopie (oder ein GIF) schon auf der Platte, ist das
+    /// Bild ohne Task fertig. Liest hoechstens die Signatur, einmal je Bild.
+    fn already_shown(&self, id: &str, full: &Path) -> Option<PathBuf> {
+        if !full.is_file() {
+            return None;
+        }
+        let thumb = thumbnail_path(full);
+        let shown = if thumb.is_file() {
+            thumb
+        } else if is_gif(full) {
+            full.to_owned()
+        } else {
+            return None;
+        };
+        self.inner.ready.lock().insert(id.to_owned(), shown.clone());
+        Some(shown)
     }
 
     /// Der Fehler, solange er juenger ist als [`RETRY_AFTER`]; danach ist er
@@ -168,18 +199,16 @@ impl ChatImageLoader {
 
     async fn load(&self, archive: ChatArchive, image: ChatImage, target: PathBuf) {
         let inner = &self.inner;
-        // Die Semaphore wird nie geschlossen; ohne Platz gibt es nur kein Laden.
-        let Ok(_slot) = inner.slots.acquire().await else {
-            return;
-        };
         let id = image.id.clone();
-        let result = match target.parent() {
-            Some(dir) => match tokio::fs::create_dir_all(dir).await {
-                Ok(()) => (inner.download)(archive, image, target).await,
-                Err(error) => Err(error.to_string()),
-            },
-            None => Err("Ungültige Bildkennung.".into()),
-        };
+        let mut result = Ok(());
+        if !target.is_file() {
+            result = self.download(archive, image, &target).await;
+        }
+        if result.is_ok() {
+            result = prepare(target).await.map(|shown| {
+                inner.ready.lock().insert(id.clone(), shown);
+            });
+        }
         if let Err(error) = result {
             inner
                 .failed
@@ -192,6 +221,40 @@ impl ChatImageLoader {
             callback();
         }
     }
+
+    async fn download(
+        &self,
+        archive: ChatArchive,
+        image: ChatImage,
+        target: &Path,
+    ) -> Result<(), String> {
+        let inner = &self.inner;
+        // Die Semaphore wird nie geschlossen; ohne Platz gibt es nur kein Laden.
+        let Ok(_slot) = inner.slots.acquire().await else {
+            return Err("Laden abgebrochen.".into());
+        };
+        let Some(dir) = target.parent() else {
+            return Err("Ungültige Bildkennung.".into());
+        };
+        tokio::fs::create_dir_all(dir)
+            .await
+            .map_err(|e| e.to_string())?;
+        (inner.download)(archive, image, target.to_owned()).await
+    }
+}
+
+/// Legt die Kopie an, ausser bei GIFs, und nennt den Pfad, den Kacheln
+/// zeigen. Dekodieren dauert; es laeuft neben der Laufzeit.
+async fn prepare(full: PathBuf) -> Result<PathBuf, String> {
+    tokio::task::spawn_blocking(move || {
+        if is_gif(&full) {
+            return Ok(full);
+        }
+        make_thumbnail(&full)?;
+        Ok(thumbnail_path(&full))
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[cfg(test)]
@@ -321,5 +384,36 @@ mod tests {
             changed.recv().await.unwrap();
         }
         assert_eq!(most.load(Ordering::SeqCst), MAX_PARALLEL);
+    }
+
+    #[tokio::test]
+    async fn a_photo_is_ready_with_its_small_copy_and_remembered() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let cache = ChatImageCache::new(dir.path().join("bilder"));
+        let loader = ChatImageLoader::new(
+            cache.clone(),
+            tokio::runtime::Handle::current(),
+            |_, _, target| async move {
+                image::RgbaImage::from_pixel(2000, 1000, image::Rgba([1, 2, 3, 255]))
+                    .save_with_format(target, image::ImageFormat::Png)
+                    .map_err(|e| e.to_string())
+            },
+        );
+        let mut changed = changes(&loader);
+        let (archive, picture) = (ChatArchive::server(), image("f00d"));
+        assert_eq!(loader.request(&archive, &picture), ChatImageState::Loading);
+        changed.recv().await.unwrap();
+
+        let thumb = thumbnail_path(&cache.path_of("f00d").unwrap());
+        assert_eq!(
+            loader.request(&archive, &picture),
+            ChatImageState::Ready(thumb.clone())
+        );
+        // Gemerkt: auch ohne Datei bleibt es fertig, ohne die Platte zu fragen.
+        std::fs::remove_file(&thumb).unwrap();
+        assert_eq!(
+            loader.request(&archive, &picture),
+            ChatImageState::Ready(thumb)
+        );
     }
 }
