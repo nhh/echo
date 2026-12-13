@@ -140,7 +140,7 @@ impl ServerState {
         let members = self.members();
         for member in members.get(&stream.channel()).into_iter().flatten() {
             if !member.output_muted() && stream.wants_sound(&viewers, member.id()) {
-                member.send_voice(frame.clone());
+                member.send_voice(frame);
             }
         }
     }

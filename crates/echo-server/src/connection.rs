@@ -9,7 +9,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use bytes::Bytes;
+use bytes::{Bytes, BytesMut};
 use echo_protocol::{
     Envelope, FrameKind, Identity, LeaveReason, Message, VoiceFrame, Wire, hello_payload,
     new_nonce, read_message, write_message,
@@ -740,19 +740,19 @@ fn done(result: Result<(), String>) -> Answer {
 async fn datagram_loop(connection: &quinn::Connection, state: &ServerState, client: &Client) {
     let mut sound = SoundStreams::new();
     while let Ok(datagram) = connection.read_datagram().await {
-        on_datagram(state, client, &mut sound, &datagram);
+        on_datagram(state, client, &mut sound, datagram);
     }
 }
 
 /// Sprache des Clients, oder Ton eines seiner Streams mit dessen Kennung als
 /// Absender (echo-146).
-fn on_datagram(state: &ServerState, client: &Client, sound: &mut SoundStreams, packet: &Bytes) {
+fn on_datagram(state: &ServerState, client: &Client, sound: &mut SoundStreams, packet: Bytes) {
     if packet.len() > MAX_VOICE_PACKET {
         return;
     }
-    match VoiceFrame::parse(packet) {
+    match VoiceFrame::parse(&packet) {
         Ok(frame) if frame.kind == FrameKind::Music => {
-            media::forward_sound_datagram(state, client, sound, frame.sender, packet);
+            media::forward_sound_datagram(state, client, sound, frame.sender, &packet);
         }
         Ok(frame) => forward_voice(state, client, frame.kind, packet),
         Err(_) => {}
@@ -774,7 +774,7 @@ async fn voice_stream_loop(
                 && let Ok(frame) = VoiceFrame::parse(&bytes)
             {
                 let kind = frame.kind;
-                forward_voice(&state, &client, kind, &Bytes::from(bytes));
+                forward_voice(&state, &client, kind, Bytes::from(bytes));
             }
         });
     }
@@ -785,34 +785,91 @@ async fn voice_stream_loop(
 /// Sprache und nur mit offenem Mikrofon; Musik kommt ueber ihre eigenen
 /// Wege, nie als Sprachstream (echo-16, echo-146). `packet` ist schon
 /// gelesen und hoechstens [`MAX_VOICE_PACKET`] gross; `kind` steht darin.
-fn forward_voice(state: &ServerState, client: &Client, kind: FrameKind, packet: &Bytes) {
+fn forward_voice(state: &ServerState, client: &Client, kind: FrameKind, packet: Bytes) {
     if kind != FrameKind::Voice || client.input_muted() {
         return;
     }
 
-    let mut stamped = packet.to_vec();
-    if VoiceFrame::stamp_sender(&mut stamped, client.id()).is_err() {
-        return;
-    }
-    let stamped = Bytes::from(stamped);
     let members = state.members();
-    if let Some(listeners) = members.get(&client.channel()) {
-        for listener in listeners {
-            if listener.id() != client.id() && !listener.output_muted() {
-                listener.send_voice(stamped.clone());
-            }
-        }
+    let Some(listeners) = members.get(&client.channel()) else {
+        return;
+    };
+    let mut eligible = listeners
+        .iter()
+        .filter(|listener| receives_voice(listener, client.id()));
+    let Some(first) = eligible.next() else {
+        return;
+    };
+
+    let Some(stamped) = stamp_voice_sender(packet, client.id()) else {
+        return;
+    };
+    first.send_voice(&stamped);
+    for listener in eligible {
+        listener.send_voice(&stamped);
     }
+}
+
+fn receives_voice(listener: &Client, sender_id: u16) -> bool {
+    listener.id() != sender_id && !listener.output_muted()
+}
+
+/// Traegt den Absender moeglichst direkt im vorhandenen Puffer ein; nur wenn
+/// `Bytes` geteilt ist, entsteht eine Kopie.
+fn stamp_voice_sender(packet: Bytes, sender_id: u16) -> Option<Bytes> {
+    let mut owned = match packet.try_into_mut() {
+        Ok(owned) => owned,
+        Err(shared) => BytesMut::from(shared.as_ref()),
+    };
+    VoiceFrame::stamp_sender(&mut owned, sender_id).ok()?;
+    Some(owned.freeze())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    fn voice_packet(sender: u16) -> Bytes {
+        Bytes::from(
+            VoiceFrame {
+                kind: FrameKind::Voice,
+                sender,
+                sequence: 1,
+                timestamp_ms: 2,
+                opus: b"opus",
+            }
+            .to_bytes(),
+        )
+    }
+
     #[test]
     fn version_mismatch_says_which_side_is_older() {
         assert!(version_mismatch(None).contains("nicht als echo-Client"));
         assert!(version_mismatch(Some(1)).contains("Client ist älter"));
         assert!(version_mismatch(Some(Wire::VERSION + 1)).contains("Server ist älter"));
+    }
+
+    #[test]
+    fn stamping_unique_packet_reuses_its_buffer() {
+        let packet = voice_packet(0);
+        let ptr = packet.as_ptr();
+        let stamped = stamp_voice_sender(packet, 42).unwrap();
+        assert_eq!(stamped.as_ptr(), ptr);
+        let parsed = VoiceFrame::parse(&stamped).unwrap();
+        assert_eq!((parsed.sender, parsed.opus), (42, &b"opus"[..]));
+    }
+
+    #[test]
+    fn stamping_shared_packet_copies_without_mutating_sibling() {
+        let packet = voice_packet(0);
+        let sibling = packet.clone();
+        let stamped = stamp_voice_sender(packet, 42).unwrap();
+        assert_eq!(VoiceFrame::parse(&stamped).unwrap().sender, 42);
+        assert_eq!(VoiceFrame::parse(&sibling).unwrap().sender, 0);
+    }
+
+    #[test]
+    fn stamping_short_packet_returns_none() {
+        assert!(stamp_voice_sender(Bytes::from_static(&[1, 0]), 42).is_none());
     }
 }

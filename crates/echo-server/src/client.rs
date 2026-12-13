@@ -217,10 +217,10 @@ impl Client {
 
     /// Als Datagramm, wenn die Verbindung das kann und der Frame passt; sonst
     /// ein Frame = ein unidirektionaler Stream.
-    pub(crate) fn send_voice(&self, frame: Bytes) {
+    pub(crate) fn send_voice(&self, frame: &Bytes) {
         match self.link.connection.send_datagram(frame.clone()) {
             Ok(()) | Err(quinn::SendDatagramError::ConnectionLost(_)) => {}
-            Err(_) => self.send_voice_as_stream(frame),
+            Err(_) => self.send_voice_as_stream(frame.clone()),
         }
     }
 
