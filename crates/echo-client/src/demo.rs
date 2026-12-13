@@ -243,7 +243,14 @@ pub fn posts() -> Vec<echo_core::timeline::Post> {
             reactions: Vec::new(),
             comments: vec![
                 comment(7, "Arthas", "Passt.", 51),
-                comment(8, "Thrall", "Bin da.", 52),
+                Comment {
+                    reactions: vec![Reaction {
+                        emoji: "👍".into(),
+                        by: vec!["Jaina".into()],
+                        mine: false,
+                    }],
+                    ..comment(8, "Thrall", "Bin da.", 52)
+                },
             ],
         },
         Post {

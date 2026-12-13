@@ -41,8 +41,10 @@ const NAME_GAP: f32 = 6.0;
 /// Innenabstand eines Kommentars.
 const COMMENT_PAD_X: f32 = 12.0;
 const COMMENT_PAD_Y: f32 = 8.0;
-/// Abstand zwischen Kopf und Text eines Kommentars.
-const COMMENT_GAP: f32 = 4.0;
+/// Abstand zwischen Name und Text eines Kommentars und zwischen Blase und Zeile darunter.
+const COMMENT_GAP: f32 = 2.0;
+/// Abstand zwischen Kreis und Blase eines Kommentars.
+const COMMENT_AVATAR_GAP: f32 = 8.0;
 /// Abstand zwischen Kopf, Text, Bildern und Reaktionen eines Posts.
 const POST_GAP: f32 = 10.0;
 
@@ -180,7 +182,9 @@ pub(super) fn post_body(
         .into_any_element()
 }
 
-/// Ein Kommentar, eingerueckt unter seinem Post.
+/// Ein Kommentar wie in sozialen Netzen (echo-296): Kreis links, Name und
+/// Text in einer Blase, die nur so breit ist wie ihr Inhalt; Zeit,
+/// Loeschen und Reaktionen klein darunter.
 pub(super) fn comment(
     post: i64,
     comment: &Comment,
@@ -190,28 +194,69 @@ pub(super) fn comment(
 ) -> AnyElement {
     let id = comment.id;
     let delete = Rc::clone(&actions.delete_comment);
-    v_flex()
+    let bubble = v_flex()
+        .max_w_full()
+        .min_w_0()
         .gap(px(COMMENT_GAP))
         .px(px(COMMENT_PAD_X))
         .py(px(COMMENT_PAD_Y))
-        .rounded_lg()
-        .bg(cx.theme().muted.opacity(0.5))
-        .child(head(
-            ElementId::Name(SharedString::from(format!("comment-delete-{id}"))),
-            &comment.author,
-            look.when(comment.time),
-            comment.own || look.may_moderate,
-            Rc::new(move |window, cx| delete(id, window, cx)),
-            cx,
-        ))
+        .rounded_2xl()
+        .bg(cx.theme().muted)
+        .child(
+            div()
+                .text_sm()
+                .font_semibold()
+                .truncate()
+                .child(comment.author.clone()),
+        )
         .child(linked_text(
             ElementId::Name(SharedString::from(format!("comment-text-{id}"))),
             &comment.text,
             cx,
-        ))
-        .when(
-            !comment.reactions.is_empty() || look.picking == Some((post, id)),
-            |col| col.child(reactions((post, id), &comment.reactions, look, actions, cx)),
+        ));
+    let meta = h_flex()
+        .items_center()
+        .gap(px(NAME_GAP))
+        .pl(px(COMMENT_PAD_X))
+        .text_xs()
+        .text_color(cx.theme().muted_foreground)
+        .child(look.when(comment.time))
+        .when(comment.own || look.may_moderate, |row| {
+            row.child(
+                Button::new(ElementId::Name(SharedString::from(format!(
+                    "comment-delete-{id}"
+                ))))
+                .ghost()
+                .xsmall()
+                .label("Löschen")
+                .on_click(move |_, window, cx| delete(id, window, cx)),
+            )
+        });
+    h_flex()
+        .items_start()
+        .gap(px(COMMENT_AVATAR_GAP))
+        .child(Avatar::new().name(comment.author.clone()).small())
+        .child(
+            v_flex()
+                .flex_1()
+                .min_w_0()
+                .items_start()
+                .gap(px(COMMENT_GAP))
+                .child(bubble)
+                .child(meta)
+                .when(
+                    !comment.reactions.is_empty() || look.picking == Some((post, id)),
+                    |col| {
+                        // Buendig mit Zeit und "Loeschen", nicht mit der Blasenkante.
+                        col.child(div().pl(px(COMMENT_PAD_X)).child(reactions(
+                            (post, id),
+                            &comment.reactions,
+                            look,
+                            actions,
+                            cx,
+                        )))
+                    },
+                ),
         )
         .into_any_element()
 }
