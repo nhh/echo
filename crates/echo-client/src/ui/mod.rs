@@ -13,6 +13,7 @@ mod edge;
 mod emoji_dialog;
 mod emoji_picker;
 mod files;
+pub(crate) mod palette;
 mod people_dialog;
 mod person_menu;
 mod posts;
@@ -189,6 +190,7 @@ impl ClientView {
             docking,
             subscriptions: vec![sent, appearance, activation],
         };
+        palette::install(cx);
         view.apply_theme(window, cx);
         view
     }
@@ -329,9 +331,9 @@ impl ClientView {
         } else {
             ThemeMode::Light
         };
-        if cx.theme().mode != mode {
-            Theme::change(mode, Some(window), cx);
-        }
+        // Auch bei gleichem Modus: erst `change` laedt das dunkelgraue
+        // Theme, das `palette::install` hinterlegt hat.
+        Theme::change(mode, Some(window), cx);
     }
 
     fn on_chat(&mut self, event: &chat::ChatEvent) {

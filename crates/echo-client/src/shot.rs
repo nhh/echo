@@ -303,6 +303,7 @@ async fn capture_bar(shot: &Shot, client: &Client, cx: &mut AsyncApp) -> Result<
         } else {
             ThemeMode::Light
         };
+        crate::ui::palette::install(cx);
         Theme::change(mode, None, cx);
         let bounds = Bounds::centered(None, size(px(crate::dock::BAR_W), px(height)), cx);
         let options = WindowOptions {
