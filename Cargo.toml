@@ -13,6 +13,8 @@ authors = ["Niklas Hanft"]
 publish = false
 
 [workspace.dependencies]
+# Bettet das App-Icon als Windows-Ressource in die exe (nur Build-Zeit).
+winresource = "0.1"
 echo-storage = { path = "crates/echo-storage" }
 echo-quic = { path = "crates/echo-quic" }
 echo-protocol = { path = "crates/echo-protocol" }
