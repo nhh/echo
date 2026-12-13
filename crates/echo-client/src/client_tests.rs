@@ -798,14 +798,13 @@ fn channels_are_created_edited_moved_and_deleted() {
         ]
     );
 
-    // Erster Kanal oben: nach oben geht nicht, nach unten schon.
+    // Auf sich selbst: nichts; hinter den zweiten gezogen: verschoben.
     let first = echo_core::children_of(&snapshot.channels, 0)[0].id;
     let second = echo_core::children_of(&snapshot.channels, 0)[1].id;
-    h.client.step_channel(first, true);
-    h.client.step_channel(first, false);
     h.client
         .drop_channel(first, first, crate::channels::Zone::Into);
-    h.client.lift_channel(first);
+    h.client
+        .drop_channel(first, second, crate::channels::Zone::After);
     assert_eq!(
         h.actions()[3..],
         [Action::MoveChannel {
@@ -815,7 +814,8 @@ fn channels_are_created_edited_moved_and_deleted() {
         }]
     );
     let child = snapshot.channels.iter().find(|c| c.parent != 0).unwrap();
-    h.client.lift_channel(child.id);
+    h.client
+        .drop_channel(child.id, first, crate::channels::Zone::After);
     assert!(matches!(
         h.actions().last(),
         Some(Action::MoveChannel { channel, parent: 0, .. }) if *channel == child.id

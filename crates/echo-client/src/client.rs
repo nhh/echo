@@ -12,13 +12,13 @@ use std::time::Duration;
 use echo_core::{
     ChannelDraft, ChatArchive, ChatImage, ChatImageLoader, ChatImageState, ChatLine, ChatScope,
     ConnectOptions, ConnectionState, CustomEmoji, EventKind, ServerSnapshot, SystemKind,
-    children_of, custom_name,
+    custom_name,
 };
 use echo_protocol::{ApprovalDto, Role, StreamKind};
 use echo_storage::{ClientDatabase, Favorite};
 use time::UtcOffset;
 
-use crate::channels::{Zone, placement, step};
+use crate::channels::{Zone, placement};
 use crate::chat::{ChatModel, ConversationKind};
 use crate::dock::{BarInfo, Edge, MuteLevel, Person};
 use crate::files::{FilesModel, Transfers};
@@ -908,27 +908,6 @@ impl Client {
     pub fn drop_channel(&mut self, dragged: u64, target: u64, zone: Zone) {
         let place = placement(&self.link.snapshot(), dragged, target, zone);
         self.move_channel(dragged, place);
-    }
-
-    /// "Nach oben" (`up`) oder "Nach unten".
-    pub fn step_channel(&mut self, channel: u64, up: bool) {
-        let place = step(&self.link.snapshot(), channel, up);
-        self.move_channel(channel, place);
-    }
-
-    /// Auf die oberste Ebene, ans Ende.
-    pub fn lift_channel(&mut self, channel: u64) {
-        let snapshot = self.link.snapshot();
-        let last = children_of(&snapshot.channels, 0)
-            .into_iter()
-            .map(|c| c.id)
-            .rfind(|id| *id != channel)
-            .unwrap_or(0);
-        let place = snapshot
-            .channel(channel)
-            .is_some_and(|c| c.parent != 0)
-            .then_some((0, last));
-        self.move_channel(channel, place);
     }
 
     fn move_channel(&mut self, channel: u64, place: Option<(u64, u64)>) {

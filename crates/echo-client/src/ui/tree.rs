@@ -176,21 +176,6 @@ fn channel_menu(
                 }),
         );
     }
-    if rights.edit {
-        menu = menu
-            .separator()
-            .item(act("Nach oben", IconName::ArrowUp, |v, id| {
-                v.client.step_channel(id, true);
-            }))
-            .item(act("Nach unten", IconName::ArrowDown, |v, id| {
-                v.client.step_channel(id, false);
-            }));
-        if channel.parent != 0 {
-            menu = menu.item(act("Auf oberste Ebene", IconName::ChevronsUp, |v, id| {
-                v.client.lift_channel(id);
-            }));
-        }
-    }
     if rights.delete {
         let (delete, name) = (owner.clone(), channel.display_name().to_owned());
         menu = menu.separator().item(
