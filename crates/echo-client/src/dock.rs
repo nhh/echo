@@ -678,4 +678,26 @@ mod tests {
         assert_eq!(Edge::Left.label(), "Links");
         assert_eq!(BarInfo::offline(MuteLevel::Mic).people.len(), 0);
     }
+
+    #[test]
+    fn undocking_a_folded_dock_shows_the_normal_window() {
+        let mut s = DockState::new(true);
+        assert_eq!(s.main(), Main::Hidden);
+        assert!(s.shows_bar());
+        s.undock();
+        assert_eq!(s.main(), Main::Normal);
+        assert!(!s.shows_bar());
+        assert!(!s.shows_tray_icon());
+    }
+
+    #[test]
+    fn undocking_an_open_dock_shows_the_normal_window() {
+        let mut s = DockState::new(true);
+        s.toggle(Instant::now());
+        assert_eq!(s.main(), Main::Panel);
+        s.undock();
+        assert_eq!(s.main(), Main::Normal);
+        assert!(!s.open());
+        assert!(!s.shows_bar());
+    }
 }

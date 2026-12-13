@@ -43,11 +43,11 @@ pub enum TrayEvent {
 
 #[cfg(not(windows))]
 pub use unsupported::{
-    Tray, bring_to_front, cursor_position, make_overlay, make_panel, place_overlay, restore_frame,
-    set_click_through, show, window_bounds,
+    Tray, bring_to_front, cursor_position, make_overlay, make_panel, maximize, place_overlay,
+    repaint, restore_frame, set_click_through, show, window_bounds,
 };
 #[cfg(windows)]
 pub use win::{
-    Tray, bring_to_front, cursor_position, make_overlay, make_panel, place_overlay, restore_frame,
-    set_click_through, show, window_bounds,
+    Tray, bring_to_front, cursor_position, make_overlay, make_panel, maximize, place_overlay,
+    repaint, restore_frame, set_click_through, show, window_bounds,
 };

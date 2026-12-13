@@ -38,6 +38,12 @@ pub fn show(_window: NativeWindow, _visible: bool) {}
 
 pub fn bring_to_front(_window: NativeWindow) {}
 
+pub fn repaint(_window: NativeWindow) -> Result<(), DeviceError> {
+    Ok(())
+}
+
+pub fn maximize(_window: NativeWindow) {}
+
 /// Kein Tray ausser unter Windows.
 #[derive(Debug)]
 pub struct Tray;
