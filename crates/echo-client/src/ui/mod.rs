@@ -9,6 +9,7 @@ mod chat;
 mod dialogs;
 mod dock_dialog;
 mod docking;
+mod drag;
 mod edge;
 mod emoji_dialog;
 mod emoji_picker;

@@ -243,17 +243,7 @@ struct DraggedChannel {
 
 impl Render for DraggedChannel {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        h_flex()
-            .px_2()
-            .py_1()
-            .gap_1()
-            .rounded_md()
-            .bg(cx.theme().popover)
-            .border_1()
-            .border_color(cx.theme().border)
-            .text_sm()
-            .child(Icon::new(IconName::Hash).xsmall())
-            .child(self.name.clone())
+        super::drag::drag_chip(IconName::Hash, self.name.clone(), cx)
     }
 }
 

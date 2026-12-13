@@ -8,8 +8,9 @@ use std::time::Duration;
 use echo_core::ConnectOptions;
 use gpui_kit::component::{Theme, ThemeMode};
 use gpui_kit::{
-    App, AppContext as _, AsyncApp, Bounds, WindowBackgroundAppearance, WindowBounds,
-    WindowOptions, px, size,
+    App, AppContext as _, AsyncApp, Bounds, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent,
+    PlatformInput, Window, WindowBackgroundAppearance, WindowBounds, WindowOptions, point, px,
+    size,
 };
 
 use crate::client::{Client, HostKeyPrompt, Prompt};
@@ -25,6 +26,33 @@ pub const SIZE: (f32, f32) = (1280.0, 800.0);
 const SETTLE: Duration = Duration::from_millis(600);
 /// So gross ist das Panel am Bildschirmrand; `schmal` nimmt immer das.
 const NARROW_SIZE: (f32, f32) = (crate::dock::PANEL_W, 800.0);
+
+/// Ein Ziehen mit der Maus im Aufnahmefenster: synthetische Ereignisse an
+/// das eigene, unsichtbare Fenster, keine Eingabe auf dem Desktop.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct DragPath {
+    from: (f32, f32),
+    to: (f32, f32),
+}
+
+/// Von der Zeile "Naxxramas 10" ins Leere unter dem Baum.
+const CHANNEL_DRAG_WIDE: DragPath = DragPath {
+    from: (100.0, 362.0),
+    to: (180.0, 630.0),
+};
+const CHANNEL_DRAG_NARROW: DragPath = DragPath {
+    from: (100.0, 398.0),
+    to: (180.0, 650.0),
+};
+/// Von "Lichkönig Phase 2.pdf" ins Leere unter der Liste.
+const FILE_DRAG_WIDE: DragPath = DragPath {
+    from: (500.0, 250.0),
+    to: (600.0, 560.0),
+};
+const FILE_DRAG_NARROW: DragPath = DragPath {
+    from: (140.0, 368.0),
+    to: (200.0, 600.0),
+};
 
 /// Welcher Zustand aufgenommen wird; die Namen wie `--tab` im C#-Client.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -65,10 +93,14 @@ pub enum View {
     Timeline,
     /// Ein Post mit allen Kommentaren im Drawer.
     Thread,
+    /// Naxxramas haengt beim Ziehen am Zeiger (echo-297).
+    DragChannel,
+    /// Eine Datei des Dateibereichs haengt beim Ziehen am Zeiger (echo-297).
+    DragFiles,
 }
 
 impl View {
-    pub const ALL: [View; 18] = [
+    pub const ALL: [View; 20] = [
         View::Chat,
         View::Disconnected,
         View::Connect,
@@ -87,6 +119,8 @@ impl View {
         View::Emojis,
         View::Timeline,
         View::Thread,
+        View::DragChannel,
+        View::DragFiles,
     ];
 
     #[must_use]
@@ -110,6 +144,8 @@ impl View {
             View::Emojis => "emojis",
             View::Timeline => "timeline",
             View::Thread => "thread",
+            View::DragChannel => "ziehen-kanal",
+            View::DragFiles => "ziehen-dateien",
         }
     }
 
@@ -135,21 +171,26 @@ impl View {
                 | View::Emojis
                 | View::Timeline
                 | View::Thread
+                | View::DragChannel
+                | View::DragFiles
         )
     }
 
     fn scene(self) -> Scene {
         match self {
-            View::Chat | View::Disconnected | View::HostKey | View::Screen | View::EdgeBar => {
-                Scene::Live
-            }
+            View::Chat
+            | View::Disconnected
+            | View::HostKey
+            | View::Screen
+            | View::EdgeBar
+            | View::DragChannel => Scene::Live,
             View::Connect => Scene::Connect,
             View::Settings => Scene::Settings,
             View::Dock => Scene::Dock,
             View::Channel => Scene::Channel,
             View::Ban => Scene::Ban,
             View::Approvals => Scene::Approvals,
-            View::Files => Scene::Files,
+            View::Files | View::DragFiles => Scene::Files,
             View::Viewer => Scene::Viewer,
             View::React => Scene::React,
             View::Emojis => Scene::Emojis,
@@ -187,6 +228,18 @@ impl View {
             client.watch_screen(Some(DEMO_SCREEN));
         }
         client
+    }
+
+    /// Wo ein Ziehen beginnt und wohin der Zeiger geht; die Zeilen liegen im
+    /// schmalen Fenster tiefer, weil darueber die Reiter stehen.
+    fn drag(self, narrow: bool) -> Option<DragPath> {
+        match (self, narrow) {
+            (View::DragChannel, false) => Some(CHANNEL_DRAG_WIDE),
+            (View::DragChannel, true) => Some(CHANNEL_DRAG_NARROW),
+            (View::DragFiles, false) => Some(FILE_DRAG_WIDE),
+            (View::DragFiles, true) => Some(FILE_DRAG_NARROW),
+            _ => None,
+        }
     }
 
     fn prompt(self) -> Option<Prompt> {
@@ -280,6 +333,10 @@ async fn capture(shot: &Shot, cx: &mut AsyncApp) -> Result<(), ShotError> {
     })
     .map_err(window_error)?;
     cx.background_executor().timer(SETTLE).await;
+    if let Some(path) = view.drag(crate::dock::is_narrow(width)) {
+        cx.update_window(handle, |_, window, cx| drag(window, path, cx))
+            .map_err(window_error)?;
+    }
     let image = cx
         .update_window(handle, |_, window, cx| {
             window.refresh();
@@ -289,6 +346,34 @@ async fn capture(shot: &Shot, cx: &mut AsyncApp) -> Result<(), ShotError> {
         .map_err(window_error)?
         .map_err(window_error)?;
     write_png(&shot.path, image.width(), image.height(), image.as_raw())
+}
+
+/// Zeichnet einmal, damit die Zeilen ihre Trefferflaechen haben, und zieht
+/// dann ueber die Schwelle von GPUI hinaus. Das unsichtbare Fenster kennt
+/// keinen echten Zeiger; die Vorschau steht daher ueber der Startzeile, was
+/// fuer die Pruefung von Schrift und Farbe genuegt.
+fn drag(window: &mut Window, path: DragPath, cx: &mut App) {
+    window.refresh();
+    window.draw(cx).clear(cx);
+    let at = |(x, y): (f32, f32)| point(px(x), px(y));
+    window.dispatch_event(
+        PlatformInput::MouseDown(MouseDownEvent {
+            button: MouseButton::Left,
+            position: at(path.from),
+            modifiers: Modifiers::default(),
+            click_count: 1,
+            first_mouse: false,
+        }),
+        cx,
+    );
+    window.dispatch_event(
+        PlatformInput::MouseMove(MouseMoveEvent {
+            position: at(path.to),
+            pressed_button: Some(MouseButton::Left),
+            modifiers: Modifiers::default(),
+        }),
+        cx,
+    );
 }
 
 /// Die Leiste in ihrer echten Groesse; der Platz der Namen bleibt
@@ -356,6 +441,10 @@ mod tests {
         assert_eq!(View::Connect.scene(), Scene::Connect);
         assert!(View::HostKey.prompt().is_some());
         assert!(View::Chat.prompt().is_none());
+        assert_eq!(View::DragFiles.scene(), Scene::Files);
+        assert_eq!(View::DragChannel.drag(true), Some(CHANNEL_DRAG_NARROW));
+        assert_eq!(View::DragFiles.drag(false), Some(FILE_DRAG_WIDE));
+        assert!(View::Chat.drag(false).is_none());
     }
 
     #[test]
