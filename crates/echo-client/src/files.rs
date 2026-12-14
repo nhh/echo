@@ -80,7 +80,11 @@ impl FilesModel {
     /// Der eigene Kanal; ein anderer als bisher beginnt an der Wurzel.
     /// Liefert die Anfrage, wenn neu geladen werden muss.
     pub fn open(&mut self, channel: u64, start: Start) -> Option<(u64, String)> {
-        if channel == self.channel && self.listing.is_some() {
+        // Der Aufrufer folgt dem Kanal in jedem Tick. Eine laufende Anfrage
+        // neu zu starten verwuerfe ihre geparkte Antwort und finge die
+        // Mindestzeit von vorn an: der Spinner stuende, bis zufaellig ein
+        // Tick ausbleibt.
+        if channel == self.channel && (self.listing.is_some() || self.pending.is_loading()) {
             return None;
         }
         if channel != self.channel {
@@ -498,6 +502,24 @@ mod tests {
             used: 5,
             limit: 100,
         }
+    }
+
+    #[test]
+    fn following_the_same_channel_keeps_a_running_load() {
+        let now = Instant::now();
+        let start = Start {
+            now,
+            min: Duration::from_millis(500),
+        };
+        let mut files = FilesModel::default();
+        assert!(files.open(1, start).is_some());
+        // Die Antwort kommt vor der Mindestzeit und wird geparkt.
+        files.received(listing(1, "", &["a"]), now + Duration::from_millis(5));
+        // Jeder Tick folgt dem eigenen Kanal; das darf weder neu anfragen
+        // noch die geparkte Antwort verwerfen.
+        assert_eq!(files.open(1, start), None);
+        assert!(files.release(now + Duration::from_millis(500)));
+        assert_eq!(files.entries().len(), 1);
     }
 
     #[test]
