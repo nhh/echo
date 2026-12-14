@@ -189,6 +189,7 @@ fn a_favorite_card_connects_and_remembers_the_address() {
 
 #[test]
 fn sending_goes_to_the_open_conversation() {
+    crate::locale::german_for_tests();
     let mut h = Harness::new(true, Store::memory());
     h.client.send("Pull in 10".into());
     h.client.open_private(5);
@@ -316,6 +317,7 @@ fn disconnect_and_away() {
 
 #[test]
 fn server_events_become_chat_lines_and_toasts() {
+    crate::locale::german_for_tests();
     let mut h = Harness::new(true, Store::memory());
     h.event(EventKind::Connected {
         server_name: "Azeroth Voice".into(),
@@ -371,6 +373,7 @@ fn a_private_message_elsewhere_shows_a_toast() {
 
 #[test]
 fn being_moved_is_written_into_the_chat() {
+    crate::locale::german_for_tests();
     let mut h = Harness::new(true, Store::memory());
     h.event(EventKind::ClientMoved {
         client_id: 1,
@@ -386,6 +389,7 @@ fn being_moved_is_written_into_the_chat() {
 
 #[test]
 fn poke_text_quotes_the_message() {
+    crate::locale::german_for_tests();
     assert_eq!(poke_text(""), "stupst dich an");
     assert_eq!(poke_text("hey"), "stupst dich an: „hey“");
 }
@@ -438,6 +442,7 @@ fn cues_for_joining_and_chat_from_others_only() {
 
 #[test]
 fn connection_changes_reset_the_voice_and_errors_become_toasts() {
+    crate::locale::german_for_tests();
     let mut h = Harness::new(true, Store::memory());
     h.event(EventKind::Connected {
         server_name: "Azeroth Voice".into(),
@@ -503,6 +508,7 @@ fn the_tree_share_is_clamped_and_saved() {
 
 #[test]
 fn favorites_are_saved_and_removed() {
+    crate::locale::german_for_tests();
     let (_dir, db) = database();
     let mut h = Harness::new(false, Store::new(Arc::clone(&db)));
     let f = demo::favorites()[0].clone();
@@ -516,6 +522,7 @@ fn favorites_are_saved_and_removed() {
 
 #[test]
 fn status_line_and_connect_defaults() {
+    crate::locale::german_for_tests();
     let mut info = ServerInfo {
         state: ConnectionState::Connected,
         name: "Azeroth".into(),
@@ -741,6 +748,7 @@ fn draft(name: &str, permanent: bool) -> ChannelDraft {
 
 #[test]
 fn channels_are_created_edited_moved_and_deleted() {
+    crate::locale::german_for_tests();
     let mut h = Harness::new(true, Store::memory());
     h.client.create_channel(draft("  Raidplanung ", false));
     h.client.create_channel(draft("   ", true));
@@ -867,6 +875,7 @@ fn people_are_poked_fetched_promoted_kicked_and_banned() {
 
 #[test]
 fn images_go_to_the_open_conversation_one_by_one() {
+    crate::locale::german_for_tests();
     let mut h = Harness::new(true, Store::memory());
     h.client.open_private(5);
     h.client.send_images(vec!["a.png".into(), "b.gif".into()]);
@@ -918,6 +927,7 @@ fn older_pages_are_asked_once_and_sorted_in() {
 
 #[test]
 fn private_conversations_close_and_name_the_input() {
+    crate::locale::german_for_tests();
     let mut h = Harness::new(true, Store::memory());
     assert_eq!(h.client.chat_placeholder(), "Nachricht an den Kanal");
     h.client.open_private(5);
@@ -1046,6 +1056,7 @@ fn folders_open_and_entries_move_rename_and_go() {
 
 #[test]
 fn transfers_queue_and_failures_become_notices() {
+    crate::locale::german_for_tests();
     let mut h = Harness::new(true, Store::memory());
     let channel = demo::snapshot().own_channel().unwrap().id;
     h.client.show_files();

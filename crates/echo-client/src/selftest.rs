@@ -31,6 +31,7 @@ mod tests {
 
     #[test]
     fn one_line_per_part() {
+        crate::locale::german_for_tests();
         let report = SelftestReport {
             input: Probe::Passed("Headset".into()),
             output: Probe::Skipped("kein Geraet".into()),

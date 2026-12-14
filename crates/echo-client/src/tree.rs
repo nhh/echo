@@ -274,6 +274,7 @@ mod tests {
 
     #[test]
     fn marks_pills_and_occupancy() {
+        crate::locale::german_for_tests();
         let snap = demo::snapshot();
         let thrall = snap.client(1).unwrap();
         assert_eq!(marks(thrall, &snap), [Mark::Owner]);

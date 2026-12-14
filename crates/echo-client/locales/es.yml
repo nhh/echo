@@ -1,0 +1,333 @@
+# Texte der Oberflaeche (echo-320). Espanol. Referenz ist de.yml.
+# Platzhalter: %{name}. Abschnitte nach Datei bzw. Ansicht.
+chat_images:
+  folder: Las carpetas no se pueden enviar al chat.
+  missing: El archivo ya no existe.
+  too_large: Las imágenes pueden tener como máximo 16 MB.
+  not_an_image: No es una imagen (se permiten PNG, JPEG, GIF, WebP y BMP).
+  refusal_line: "«%{name}»: %{refusal}"
+welcome:
+  intro_empty: Conéctate a un servidor para hablar y escribir.
+  intro_favorites: Elige un favorito o conéctate a un servidor nuevo.
+  title: Te damos la bienvenida a echo
+  connect: Conectar a un servidor …
+chat:
+  channel: Canal
+  not_connected: Sin conexión
+  sending_one: Enviando imagen …
+  sending_many: "Enviando %{n} imágenes …"
+  to_channel: Mensaje al canal
+  to_person: Mensaje a %{name}
+ui_chat:
+  unseen_one: 1 mensaje nuevo
+  unseen_many: "%{count} mensajes nuevos"
+  write: Escribe un mensaje …
+  send_image: Enviar imagen
+  new: Nuevo
+  react: Reaccionar
+  close_conversation: Cerrar conversación
+  copy_text: Copiar texto
+  send: Enviar
+ui_emoji_dialog:
+  add_as_emoji: Añadir como emoji
+  empty: Aún no hay emojis propios.
+  add: Añadir …
+  hint: PNG, JPEG, GIF, WebP – hasta %{mb} MB y %{side} × %{side} px. El nombre sale del nombre del archivo; también puedes arrastrar archivos aquí.
+  delete: Eliminar
+  title: Emojis propios
+ui_emoji_picker:
+  search: Buscar emoji …
+  server: Servidor
+  standard: Estándar
+  none_found: No se encontró ningún emoji.
+ui_posts:
+  delete: Eliminar
+  react: Reaccionar
+ui_timeline:
+  whats_new: ¿Qué hay de nuevo?
+  attach_images: Adjuntar imágenes
+  thread: Hilo
+  loading: Cargando …
+  older_posts: Posts anteriores
+  no_posts_in_channel: No hay posts en este canal.
+  no_posts: Aún no hay posts. ¡Escribe el primero!
+  no_channel: Sin canal
+  assign_channel: Asignar canal
+  all_posts: Todos los posts
+  filter_by_channel: Filtrar por canal
+  remove: Quitar
+  post: Publicar
+  show_all_comments: Ver los %{total} comentarios
+  comment: Comentar
+  comment_placeholder: Comentar …
+  post_deleted: El post se eliminó.
+  comments_none: Aún no hay comentarios.
+  comments_one: 1 comentario
+  comments_many: "%{n} comentarios"
+ui_viewer:
+  open_external: Abrir en el visor de imágenes
+  close: Cerrar (Esc)
+  previous: Anterior (←)
+  next: Siguiente (→)
+client_file_area:
+  title: Archivos
+  no_space: No hay espacio para la vista.
+  unreadable: "No se puede leer la carpeta: %{error}"
+files:
+  root: Archivos
+  unnamed_folder: Carpeta sin nombre.
+  upload_failed: "Error al subir %{name}: %{error}"
+  download_failed: "Error al descargar %{name}: %{error}"
+people:
+  ban_hour: 1 hora
+  ban_day: 1 día
+  ban_week: 1 semana
+  ban_forever: Para siempre
+  make_owner: Hacer propietario
+  make_admin: Hacer admin
+  make_member: Hacer miembro
+  make_guest: Hacer invitado
+ui_channel_dialog:
+  name_placeholder: Nombre del canal
+  optional: Opcional
+  password_keep_empty: Dejarlo vacío quita la contraseña
+  seats_unlimited: Plazas · ilimitadas
+  seats: "Plazas · %{seats}"
+  change_password: Cambiar contraseña
+  set_password: Poner contraseña
+  has_password: Este canal tiene contraseña.
+  name: Nombre
+  topic: Tema
+  password: Contraseña
+  talk_power: "Permiso para hablar necesario · %{power}"
+  permanent: "Permanente: se mantiene cuando todos se han ido"
+  new_channel: Nuevo canal
+  new_subchannel: Nuevo subcanal
+  create: Crear
+  edit_title: Editar canal
+  save: Guardar
+  cancel: Cancelar
+  delete_title: "¿Eliminar «%{name}»?"
+  delete_body: El canal desaparece con todos sus subcanales. Quien esté dentro pasa al canal predeterminado.
+  delete: Eliminar
+ui_dialogs:
+  name_placeholder: Mi servidor
+  nickname: Tu nombre
+  optional: Opcional
+  favorites: Favoritos
+  no_favorites: Aún no hay favoritos.
+  remove: Quitar
+  name: Nombre
+  address: Dirección
+  server_password: Contraseña del servidor
+  connect_title: Conectar a un servidor
+  save_favorite: Guardar como favorito
+  connect: Conectar
+  key_changed_title: La clave del servidor ha cambiado
+  key_changed_body: "%{host} muestra una clave distinta a la de la última vez. Puede ser un servidor nuevo, o alguien se hace pasar por este servidor."
+  key_known: Conocida
+  key_now: Ahora
+  key_changed_hint: Confía solo si sabes por qué ha cambiado la clave.
+  cancel: Cancelar
+  trust: Confiar y conectar
+  password: Contraseña
+  join_title: "Entrar en «%{name}»"
+  join: Entrar
+ui_files:
+  no_channel: Sin canal.
+  empty: Esta carpeta está vacía.
+  empty_drop: Arrastra archivos aquí o
+  empty_upload: súbelos
+  upload: Subir …
+  new_folder: Nueva carpeta
+  upload_prompt: Subir archivos
+  col_name: Nombre
+  col_size: Tamaño
+  col_by: De
+  col_when: Cuándo
+  move_one: Mover 1 elemento
+  move_many: "Mover %{n} elementos"
+  show: Mostrar
+  download: Descargar
+  rename_menu: Renombrar …
+  delete: Eliminar
+  download_one: Descargar 1 archivo
+  download_many: "Descargar %{n} archivos"
+  delete_one: Eliminar 1 elemento
+  delete_many: "Eliminar %{n} elementos"
+  create: Crear
+  rename: Renombrar
+  new_name: Nuevo nombre
+  cancel: Cancelar
+  waiting: En espera
+  waiting_behind: "+%{n} en espera"
+  quota: "%{used} de %{limit} ocupados"
+ui_people_dialog:
+  optional: Opcional
+  cancel: Cancelar
+  reason: Motivo
+  duration: Duración
+  ban_title: "Banear a %{name}"
+  ban: Banear
+ui_person_menu:
+  fetch: Traer a mi canal
+  message: Escribir mensaje
+  poke_menu: Dar un toque …
+  poke_title: "Dar un toque a %{name}"
+  poke_label: Mensaje
+  poke: Dar un toque
+  kick_server_title: "Expulsar a %{name} del servidor"
+  kick_channel_title: "Expulsar a %{name} del canal"
+  reason: Motivo
+  kick: Expulsar
+  kick_channel_menu: Expulsar del canal …
+  kick_server_menu: Expulsar del servidor …
+  ban_menu: Banear …
+client:
+  connecting: Conectando …
+  status_ping: Conectado · %{online} en línea · %{ms} ms
+  status_online: Conectado · %{online} en línea
+  disconnected: Sin conexión
+  image_unavailable: Imagen no disponible.
+  title_sound: Sonido
+  title_screen: Pantalla
+  title_left: Desconectado
+  title_connected: Conectado
+  connected_to: Conectado a %{server}.
+  moved: "%{invoker} te ha movido a «%{to}»."
+  poked_by: "%{from} te da un toque"
+  message_from: Mensaje de %{from}
+  title_error: Error
+  title_settings: Ajustes
+  title_favorites: Favoritos
+  favorite_saved: Favorito guardado
+  title_create_channel: Crear canal
+  title_edit_channel: Editar canal
+  missing_name: El canal necesita un nombre.
+  title_emojis: Emojis
+  bad_emoji_name: "«%{stem}» no sirve como nombre de emoji."
+  partner_offline: La otra persona ya no está en línea.
+  poke: te da un toque
+  poke_text: "te da un toque: «%{text}»"
+link:
+  post_failed: No se creó el post.
+  comment_failed: No se creó el comentario.
+  remember_key_failed: "Guardar la clave del servidor: %{error}"
+dock:
+  right: Derecha
+  left: Izquierda
+  disconnected: Sin conexión
+settings:
+  voice_activation: Activación por voz
+  push_to_talk: Push-to-Talk
+  continuous: Transmisión continua
+  error: "Ajustes: %{error}"
+tree:
+  admin: Admin
+  guest: Invitado
+ui_settings:
+  default_device: Predeterminado del sistema
+  appearance_system: Como el sistema
+  appearance_light: Claro
+  appearance_dark: Oscuro
+  nickname: Tu nombre
+  transmit: Enviar
+  ptt_key: Tecla de Push-to-Talk
+  microphone: Micrófono
+  speaker: Altavoz
+  gain: Amplificar micrófono · %{percent} %
+  volume: Volumen · %{percent} %
+  threshold: Umbral de activación por voz · %{db} dB
+  noise: Suprimir ruido
+  appearance: Apariencia
+  join_sounds: Sonidos al entrar y salir
+  chat_sounds: Sonido con mensajes nuevos
+  hint: "Los cambios se aplican al instante; se guardan con «Aplicar»."
+  sound: Sonido
+  general: General
+  title: Ajustes
+  cancel: Cancelar
+  apply: Aplicar
+ui_sidebar:
+  channels: Canales
+  chat: Chat
+  unpin: Dejar de fijar
+  pin: "Fijar: se queda abierto"
+  fold: Plegar
+  undock: Soltar barra
+  menu: Menú
+  connect: Conectar …
+  settings_dots: Ajustes …
+  dock: Barra en el borde de la pantalla …
+  create_channel: Crear canal …
+  emojis: Emojis propios …
+  disconnect: Desconectar
+  offline: Sin conexión
+  away: Ausente
+  mic_on: Micrófono activado
+  mic_off: Micrófono desactivado
+  sound_on: Sonido activado
+  sound_off: Sonido desactivado
+  settings: Ajustes
+ui_tree:
+  no_server: Elige un servidor a la derecha para ver sus canales.
+  join: Unirse al canal
+  edit: Editar canal …
+  create_sub: Crear subcanal …
+  delete: Eliminar canal
+ui_mod:
+  timeline: Timeline
+  chat: Chat
+  files: Archivos
+ui_dock_dialog:
+  docked: "Mostrar barra: siempre encima, los clics la atraviesan"
+  monitor: Pantalla
+  edge: Borde
+  title: Barra en el borde de la pantalla
+  done: Listo
+ui_docking:
+  tray: Bandeja
+  panel: Panel
+  bar: Barra
+ui_screen:
+  stop: Dejar de compartir
+  share: Compartir pantalla
+  unavailable: No disponible en este sistema
+  watch: Ver la pantalla de %{owner}
+  screen_of: Pantalla de %{owner}
+  stop_watching: Dejar de ver
+  waiting: Esperando la primera imagen …
+cli:
+  expected_one_of: "se esperaba uno de %{names}"
+  expected_size: "se esperaba AnxAl, no «%{value}»"
+  not_writable: "%{path} no se puede escribir"
+  no_profile: No se encontró la carpeta de perfil
+selftest:
+  microphone: Micrófono
+  speaker: Altavoz
+  screen: Pantalla
+  line: "%{name}: %{result}"
+  passed: "ok (%{detail})"
+  skipped: "omitido (%{detail})"
+  failed: "ERROR (%{detail})"
+start:
+  folder: "Carpeta de datos: %{error}"
+  identity: "Identidad: %{error}"
+  database: "Ajustes: %{error}"
+shot:
+  window: "Ventana: %{error}"
+  png: "PNG: %{error}"
+  file: "Archivo: %{error}"
+  not_drawn: GPUI no ha dibujado
+screen_sender:
+  title: Pantalla
+  no_encoder: No hay codificador.
+  window_closed: Se cerró la ventana compartida.
+  connection_lost: Se cortó la conexión de la pantalla.
+voice_live:
+  error: "%{context}: %{error}"
+  device_change: Cambio de dispositivo
+  capture: Grabación
+  playback: Reproducción
+  push_to_talk: Push-to-Talk
+  receive: Recepción

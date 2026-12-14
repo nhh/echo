@@ -183,6 +183,8 @@ fn trusting_a_key_connects() {
 
 #[test]
 fn the_client_pumps_a_live_session() {
+    // Die Erwartungen sind die deutschen Texte.
+    echo_client::locale::set("de");
     let setup = Setup::new();
     let (mut started, _dir) = setup.client();
     started.client.pump();
@@ -384,6 +386,8 @@ fn files_go_up_list_and_come_back_down() {
 
 #[test]
 fn a_refused_chat_image_reports_its_file() {
+    // Die Erwartungen sind die deutschen Texte.
+    echo_client::locale::set("de");
     let setup = Setup::new();
     let (started, dir) = setup.client();
     let mut link = setup.link(&started);

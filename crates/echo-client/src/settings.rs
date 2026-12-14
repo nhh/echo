@@ -232,6 +232,7 @@ mod tests {
 
     #[test]
     fn transmit_modes_map_to_the_pipeline() {
+        crate::locale::german_for_tests();
         assert_eq!(
             TransmitMode::from(Transmit::PushToTalk),
             TransmitMode::PushToTalk

@@ -620,6 +620,7 @@ mod tests {
 
     #[test]
     fn transfers_show_the_first_and_sweep_the_finished() {
+        crate::locale::german_for_tests();
         let mut transfers = Transfers::default();
         let up = transfers.add(Direction::Up, "a.zip");
         let down = transfers.add(Direction::Down, "b.mp4");

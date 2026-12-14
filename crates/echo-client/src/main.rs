@@ -13,13 +13,13 @@ use std::sync::Arc;
 
 use anyhow::{Context as _, anyhow};
 use clap::Parser;
-use echo_client::cli::{self, parse_size, parse_view};
+use echo_client::cli::{self, parse_lang, parse_size, parse_view};
 use echo_client::paths::ClientPaths;
 use echo_client::screen::LiveScreen;
 use echo_client::shot::{self, Shot, View};
 use echo_client::ui::ClientView;
 use echo_client::voice::{LiveVoice, WakeCell};
-use echo_client::{selftest, start};
+use echo_client::{locale, selftest, start};
 use echo_core::{ChatImageCache, ChatImageLoader};
 use gpui_kit::{
     App, AppContext as _, Bounds, TaskExt as _, TitlebarOptions, WindowBounds, WindowOptions, px,
@@ -50,6 +50,10 @@ struct Args {
     #[arg(long)]
     dark: bool,
 
+    /// Sprache statt der des Systems: de, en, es oder fr.
+    #[arg(long, value_parser = parse_lang)]
+    lang: Option<&'static str>,
+
     /// Logische Groesse fuer --shot, etwa 1280x800.
     #[arg(long, default_value = "1280x800", value_parser = parse_size)]
     size: (f32, f32),
@@ -60,7 +64,13 @@ struct Args {
 }
 
 fn main() -> ExitCode {
+    // Vor dem Lesen der Kommandozeile, damit auch ihre Fehler in der
+    // Sprache des Systems erscheinen.
+    locale::set(locale::from_system());
     let args = Args::parse();
+    if let Some(lang) = args.lang {
+        locale::set(lang);
+    }
     match run(&args) {
         Ok(code) => code,
         Err(e) => {
@@ -125,7 +135,6 @@ fn run(args: &Args) -> anyhow::Result<ExitCode> {
         .with_assets(gpui_kit::assets::AllAssets)
         .run(move |cx: &mut App| {
             gpui_kit::init(cx);
-            echo_client::init_locale();
             let bounds = Bounds::centered(None, size(px(shot::SIZE.0), px(shot::SIZE.1)), cx);
             let options = WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),

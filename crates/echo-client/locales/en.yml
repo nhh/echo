@@ -1,0 +1,333 @@
+# UI texts (echo-320). English. Reference is de.yml.
+# Placeholders: %{name}. Sections by file or view.
+chat_images:
+  folder: Folders can't be sent to the chat.
+  missing: The file no longer exists.
+  too_large: Images can be at most 16 MB.
+  not_an_image: This is not an image (allowed are PNG, JPEG, GIF, WebP and BMP).
+  refusal_line: "“%{name}”: %{refusal}"
+welcome:
+  intro_empty: Connect to a server to talk and chat.
+  intro_favorites: Pick a favorite or connect to a new server.
+  title: Welcome to echo
+  connect: Connect to server …
+chat:
+  channel: Channel
+  not_connected: Not connected
+  sending_one: Sending image …
+  sending_many: "Sending %{n} images …"
+  to_channel: Message the channel
+  to_person: Message %{name}
+ui_chat:
+  unseen_one: 1 new message
+  unseen_many: "%{count} new messages"
+  write: Write a message …
+  send_image: Send image
+  new: New
+  react: React
+  close_conversation: Close conversation
+  copy_text: Copy text
+  send: Send
+ui_emoji_dialog:
+  add_as_emoji: Add as emoji
+  empty: No custom emojis yet.
+  add: Add …
+  hint: PNG, JPEG, GIF, WebP – up to %{mb} MB and %{side} × %{side} px. The name comes from the file name; you can also drag files here.
+  delete: Delete
+  title: Custom emojis
+ui_emoji_picker:
+  search: Search emoji …
+  server: Server
+  standard: Standard
+  none_found: No emoji found.
+ui_posts:
+  delete: Delete
+  react: React
+ui_timeline:
+  whats_new: What's new?
+  attach_images: Attach images
+  thread: Thread
+  loading: Loading …
+  older_posts: Older posts
+  no_posts_in_channel: No posts in this channel.
+  no_posts: No posts yet. Write the first one!
+  no_channel: No channel
+  assign_channel: Assign channel
+  all_posts: All posts
+  filter_by_channel: Filter by channel
+  remove: Remove
+  post: Post
+  show_all_comments: Show all %{total} comments
+  comment: Comment
+  comment_placeholder: Comment …
+  post_deleted: The post was deleted.
+  comments_none: No comments yet.
+  comments_one: 1 comment
+  comments_many: "%{n} comments"
+ui_viewer:
+  open_external: Open in image viewer
+  close: Close (Esc)
+  previous: Previous (←)
+  next: Next (→)
+client_file_area:
+  title: Files
+  no_space: No room for the view.
+  unreadable: "Folder not readable: %{error}"
+files:
+  root: Files
+  unnamed_folder: Folder without a name.
+  upload_failed: "Upload of %{name} failed: %{error}"
+  download_failed: "Download of %{name} failed: %{error}"
+people:
+  ban_hour: 1 hour
+  ban_day: 1 day
+  ban_week: 1 week
+  ban_forever: Forever
+  make_owner: Make owner
+  make_admin: Make admin
+  make_member: Make member
+  make_guest: Make guest
+ui_channel_dialog:
+  name_placeholder: Channel name
+  optional: Optional
+  password_keep_empty: Leave empty to remove the password
+  seats_unlimited: Seats · unlimited
+  seats: "Seats · %{seats}"
+  change_password: Change password
+  set_password: Set password
+  has_password: This channel has a password.
+  name: Name
+  topic: Topic
+  password: Password
+  talk_power: "Required talk power · %{power}"
+  permanent: "Permanent: stays when everyone has left"
+  new_channel: New channel
+  new_subchannel: New subchannel
+  create: Create
+  edit_title: Edit channel
+  save: Save
+  cancel: Cancel
+  delete_title: "Delete “%{name}”?"
+  delete_body: The channel disappears with all its subchannels. Anyone in it ends up in the default channel.
+  delete: Delete
+ui_dialogs:
+  name_placeholder: My server
+  nickname: Your name
+  optional: Optional
+  favorites: Favorites
+  no_favorites: No favorites yet.
+  remove: Remove
+  name: Name
+  address: Address
+  server_password: Server password
+  connect_title: Connect to server
+  save_favorite: Save as favorite
+  connect: Connect
+  key_changed_title: Server key changed
+  key_changed_body: "%{host} shows a different key than last time. This may be a new server – or someone is impersonating this server."
+  key_known: Known
+  key_now: Now
+  key_changed_hint: Only trust it if you know why the key changed.
+  cancel: Cancel
+  trust: Trust and connect
+  password: Password
+  join_title: "Join “%{name}”"
+  join: Join
+ui_files:
+  no_channel: No channel.
+  empty: This folder is empty.
+  empty_drop: Drag files here or
+  empty_upload: upload
+  upload: Upload …
+  new_folder: New folder
+  upload_prompt: Upload files
+  col_name: Name
+  col_size: Size
+  col_by: By
+  col_when: When
+  move_one: Move 1 item
+  move_many: "Move %{n} items"
+  show: Show
+  download: Download
+  rename_menu: Rename …
+  delete: Delete
+  download_one: Download 1 file
+  download_many: "Download %{n} files"
+  delete_one: Delete 1 item
+  delete_many: "Delete %{n} items"
+  create: Create
+  rename: Rename
+  new_name: New name
+  cancel: Cancel
+  waiting: Waiting
+  waiting_behind: "+%{n} waiting"
+  quota: "%{used} of %{limit} used"
+ui_people_dialog:
+  optional: Optional
+  cancel: Cancel
+  reason: Reason
+  duration: Duration
+  ban_title: "Ban %{name}"
+  ban: Ban
+ui_person_menu:
+  fetch: Move to my channel
+  message: Send message
+  poke_menu: Poke …
+  poke_title: "Poke %{name}"
+  poke_label: Message
+  poke: Poke
+  kick_server_title: "Kick %{name} from the server"
+  kick_channel_title: "Kick %{name} from the channel"
+  reason: Reason
+  kick: Kick
+  kick_channel_menu: Kick from channel …
+  kick_server_menu: Kick from server …
+  ban_menu: Ban …
+client:
+  connecting: Connecting …
+  status_ping: Connected · %{online} online · %{ms} ms
+  status_online: Connected · %{online} online
+  disconnected: Not connected
+  image_unavailable: Image not available.
+  title_sound: Sound
+  title_screen: Screen
+  title_left: Disconnected
+  title_connected: Connected
+  connected_to: Connected to %{server}.
+  moved: "%{invoker} moved you to “%{to}”."
+  poked_by: "%{from} pokes you"
+  message_from: Message from %{from}
+  title_error: Error
+  title_settings: Settings
+  title_favorites: Favorites
+  favorite_saved: Favorite saved
+  title_create_channel: Create channel
+  title_edit_channel: Edit channel
+  missing_name: The channel needs a name.
+  title_emojis: Emojis
+  bad_emoji_name: "“%{stem}” doesn't make a valid emoji name."
+  partner_offline: Your conversation partner is no longer online.
+  poke: pokes you
+  poke_text: "pokes you: “%{text}”"
+link:
+  post_failed: Post not created.
+  comment_failed: Comment not created.
+  remember_key_failed: "Remember server key: %{error}"
+dock:
+  right: Right
+  left: Left
+  disconnected: Not connected
+settings:
+  voice_activation: Voice activation
+  push_to_talk: Push-to-talk
+  continuous: Continuous transmission
+  error: "Settings: %{error}"
+tree:
+  admin: Admin
+  guest: Guest
+ui_settings:
+  default_device: System default
+  appearance_system: Like the system
+  appearance_light: Light
+  appearance_dark: Dark
+  nickname: Your name
+  transmit: Transmit
+  ptt_key: Push-to-talk key
+  microphone: Microphone
+  speaker: Speakers
+  gain: Microphone boost · %{percent} %
+  volume: Volume · %{percent} %
+  threshold: Voice activation threshold · %{db} dB
+  noise: Suppress noise
+  appearance: Appearance
+  join_sounds: Sounds on join and leave
+  chat_sounds: Sound on new messages
+  hint: "Changes apply immediately; they are saved with “Apply”."
+  sound: Sound
+  general: General
+  title: Settings
+  cancel: Cancel
+  apply: Apply
+ui_sidebar:
+  channels: Channels
+  chat: Chat
+  unpin: Unpin
+  pin: "Pin: stays open"
+  fold: Collapse
+  undock: Detach bar
+  menu: Menu
+  connect: Connect …
+  settings_dots: Settings …
+  dock: Bar at screen edge …
+  create_channel: Create channel …
+  emojis: Custom emojis …
+  disconnect: Disconnect
+  offline: Not connected
+  away: Away
+  mic_on: Microphone on
+  mic_off: Microphone off
+  sound_on: Sound on
+  sound_off: Sound off
+  settings: Settings
+ui_tree:
+  no_server: Pick a server on the right to see its channels.
+  join: Join channel
+  edit: Edit channel …
+  create_sub: Create subchannel …
+  delete: Delete channel
+ui_mod:
+  timeline: Timeline
+  chat: Chat
+  files: Files
+ui_dock_dialog:
+  docked: "Show bar: always on top, clicks pass through"
+  monitor: Screen
+  edge: Edge
+  title: Bar at screen edge
+  done: Done
+ui_docking:
+  tray: Tray
+  panel: Panel
+  bar: Bar
+ui_screen:
+  stop: Stop sharing
+  share: Share screen
+  unavailable: Not available on this system
+  watch: Watch %{owner}'s screen
+  screen_of: "%{owner}'s screen"
+  stop_watching: Stop watching
+  waiting: Waiting for the first frame …
+cli:
+  expected_one_of: "expected one of %{names}"
+  expected_size: "expected WxH, not “%{value}”"
+  not_writable: "%{path} not writable"
+  no_profile: Profile folder not found
+selftest:
+  microphone: Microphone
+  speaker: Speakers
+  screen: Screen
+  line: "%{name}: %{result}"
+  passed: "ok (%{detail})"
+  skipped: "skipped (%{detail})"
+  failed: "FAILED (%{detail})"
+start:
+  folder: "Data folder: %{error}"
+  identity: "Identity: %{error}"
+  database: "Settings: %{error}"
+shot:
+  window: "Window: %{error}"
+  png: "PNG: %{error}"
+  file: "File: %{error}"
+  not_drawn: GPUI did not draw
+screen_sender:
+  title: Screen
+  no_encoder: No encoder.
+  window_closed: The shared window was closed.
+  connection_lost: The screen connection dropped.
+voice_live:
+  error: "%{context}: %{error}"
+  device_change: Device change
+  capture: Recording
+  playback: Playback
+  push_to_talk: Push-to-talk
+  receive: Receiving

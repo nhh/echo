@@ -30,6 +30,17 @@ pub fn parse_size(value: &str) -> Result<(f32, f32), String> {
         .ok_or_else(|| t!("cli.expected_size", value = value).into_owned())
 }
 
+/// Wert von `--lang`.
+pub fn parse_lang(value: &str) -> Result<&'static str, String> {
+    crate::locale::supported(value).ok_or_else(|| {
+        t!(
+            "cli.expected_one_of",
+            names = crate::locale::SUPPORTED.join(", ")
+        )
+        .into_owned()
+    })
+}
+
 /// `--shot` konnte nicht geschrieben werden.
 #[must_use]
 pub fn not_writable(path: &Path) -> String {
@@ -54,6 +65,7 @@ mod tests {
 
     #[test]
     fn size_rejects_out_of_range() {
+        crate::locale::german_for_tests();
         assert_eq!(
             parse_size("100x800"),
             Err("BxH erwartet, nicht „100x800“".to_owned())
@@ -62,6 +74,7 @@ mod tests {
 
     #[test]
     fn view_lists_names_on_error() {
+        crate::locale::german_for_tests();
         let error = parse_view("nichts").unwrap_err();
         assert!(error.starts_with("eins von chat, "), "{error}");
     }

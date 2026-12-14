@@ -306,7 +306,6 @@ pub fn run(shot: Shot) -> Result<(), ShotError> {
         .with_assets(gpui_kit::assets::AllAssets)
         .run(move |cx: &mut App| {
             gpui_kit::init(cx);
-            crate::init_locale();
             cx.spawn(async move |cx| {
                 let done = capture(&shot, cx).await;
                 *out.borrow_mut() = Some(done);

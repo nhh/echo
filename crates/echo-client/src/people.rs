@@ -146,6 +146,7 @@ mod tests {
 
     #[test]
     fn every_role_has_an_action() {
+        crate::locale::german_for_tests();
         assert_eq!(role_action(Role::Owner), "Zum Besitzer machen");
         assert_eq!(role_action(Role::Admin), "Zum Admin machen");
         assert_eq!(role_action(Role::Member), "Zum Mitglied machen");

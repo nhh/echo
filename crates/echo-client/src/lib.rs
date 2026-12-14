@@ -4,7 +4,7 @@
 
 #![forbid(unsafe_code)]
 
-// Alle Texte der Oberflaeche stehen in `locales/de.yml` (echo-320). Deutsch
+// Alle Texte der Oberflaeche stehen in `locales/*.yml` (echo-320). Deutsch
 // ist die Referenz und der Rueckfall, wenn eine Sprache einen Schluessel nicht hat.
 rust_i18n::i18n!("locales", fallback = "de");
 
@@ -18,6 +18,7 @@ pub mod dock;
 pub mod emoji;
 pub mod files;
 pub mod link;
+pub mod locale;
 pub mod min_delay;
 pub mod paths;
 pub mod people;
@@ -30,15 +31,6 @@ pub mod timeline;
 pub mod tree;
 pub mod ui;
 pub mod voice;
-
-/// Die Sprache der Oberflaeche. Bisher gibt es nur Deutsch; gpui-kit hat
-/// kein `de` und faellt fuer seine eigenen Texte auf Englisch zurueck.
-pub const LOCALE: &str = "de";
-
-/// Setzt die Sprache fuer echo und gpui-kit, vor dem ersten Fenster.
-pub fn init_locale() {
-    rust_i18n::set_locale(LOCALE);
-}
 
 #[cfg(test)]
 mod locale_tests {
@@ -87,8 +79,8 @@ mod locale_tests {
     /// Die Blaetter von `de.yml` als Punkt-Pfade. Die Datei ist bewusst
     /// schlicht: verschachtelte Abschnitte mit zwei Leerzeichen, Werte in
     /// einer Zeile.
-    fn defined_keys() -> BTreeSet<String> {
-        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("locales/de.yml");
+    fn defined_keys(locale: &str) -> BTreeSet<String> {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("locales/{locale}.yml"));
         let text = std::fs::read_to_string(path).unwrap();
         let mut stack: Vec<String> = Vec::new();
         let mut keys = BTreeSet::new();
@@ -118,7 +110,7 @@ mod locale_tests {
     fn every_used_key_is_translated() {
         let missing: Vec<_> = used_keys()
             .into_iter()
-            .filter(|k| crate::_rust_i18n_try_translate(crate::LOCALE, k).is_none())
+            .filter(|k| crate::_rust_i18n_try_translate("de", k).is_none())
             .collect();
         assert!(missing.is_empty(), "fehlt in de.yml: {missing:?}");
     }
@@ -126,7 +118,21 @@ mod locale_tests {
     #[test]
     fn every_translation_is_used() {
         let used = used_keys();
-        let unused: Vec<_> = defined_keys().difference(&used).cloned().collect();
+        let unused: Vec<_> = defined_keys("de").difference(&used).cloned().collect();
         assert!(unused.is_empty(), "unbenutzt in de.yml: {unused:?}");
+    }
+
+    #[test]
+    fn every_language_has_exactly_the_keys_of_de() {
+        let reference = defined_keys("de");
+        for locale in crate::locale::SUPPORTED {
+            let keys = defined_keys(locale);
+            let missing: Vec<_> = reference.difference(&keys).collect();
+            let extra: Vec<_> = keys.difference(&reference).collect();
+            assert!(
+                missing.is_empty() && extra.is_empty(),
+                "{locale}: fehlt {missing:?}, zu viel {extra:?}"
+            );
+        }
     }
 }

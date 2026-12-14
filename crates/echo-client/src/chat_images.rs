@@ -175,6 +175,7 @@ mod tests {
 
     #[test]
     fn the_line_names_the_file() {
+        crate::locale::german_for_tests();
         let line = refusal_line(Path::new("x/bild.png"), &ImageRefusal::Folder);
         assert_eq!(
             line,

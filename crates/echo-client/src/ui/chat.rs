@@ -1264,6 +1264,7 @@ mod tests {
 
     #[test]
     fn the_jump_pill_counts() {
+        crate::locale::german_for_tests();
         assert_eq!(unseen_label(1), "1 neue Nachricht");
         assert_eq!(unseen_label(4), "4 neue Nachrichten");
     }

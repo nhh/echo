@@ -651,6 +651,7 @@ mod tests {
 
     #[test]
     fn tray_and_close_depend_on_docking() {
+        crate::locale::german_for_tests();
         let now = Instant::now();
         let mut s = DockState::new(false);
         assert_eq!(s.main(), Main::Normal);

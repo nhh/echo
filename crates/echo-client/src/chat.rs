@@ -498,6 +498,7 @@ mod tests {
 
     #[test]
     fn placeholders_name_the_conversation() {
+        crate::locale::german_for_tests();
         let mut chat = ChatModel::default();
         chat.open_private("abc", "Jaina");
         let c = chat.conversations();

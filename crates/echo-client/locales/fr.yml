@@ -1,0 +1,333 @@
+# Texte der Oberflaeche (echo-320), Franzoesisch. Referenz ist de.yml.
+# Platzhalter: %{name}. Abschnitte nach Datei bzw. Ansicht.
+chat_images:
+  folder: Impossible d’envoyer un dossier dans le chat.
+  missing: Ce fichier n’existe plus.
+  too_large: Les images ne doivent pas dépasser 16 Mo.
+  not_an_image: Ce n’est pas une image (PNG, JPEG, GIF, WebP et BMP sont acceptés).
+  refusal_line: "« %{name} » : %{refusal}"
+welcome:
+  intro_empty: Connecte-toi à un serveur pour parler et écrire.
+  intro_favorites: Choisis un favori ou connecte-toi à un nouveau serveur.
+  title: Bienvenue sur echo
+  connect: Se connecter à un serveur …
+chat:
+  channel: Salon
+  not_connected: Non connecté
+  sending_one: Envoi de l’image …
+  sending_many: "Envoi de %{n} images …"
+  to_channel: Message au salon
+  to_person: Message à %{name}
+ui_chat:
+  unseen_one: 1 nouveau message
+  unseen_many: "%{count} nouveaux messages"
+  write: Écrire un message …
+  send_image: Envoyer une image
+  new: Nouveau
+  react: Réagir
+  close_conversation: Fermer la conversation
+  copy_text: Copier le texte
+  send: Envoyer
+ui_emoji_dialog:
+  add_as_emoji: Ajouter comme emoji
+  empty: Aucun emoji personnalisé pour l’instant.
+  add: Ajouter …
+  hint: PNG, JPEG, GIF, WebP – jusqu’à %{mb} Mo et %{side} × %{side} px. Le nom vient du nom de fichier ; tu peux aussi glisser des fichiers ici.
+  delete: Supprimer
+  title: Emojis personnalisés
+ui_emoji_picker:
+  search: Rechercher un emoji …
+  server: Serveur
+  standard: Standard
+  none_found: Aucun emoji trouvé.
+ui_posts:
+  delete: Supprimer
+  react: Réagir
+ui_timeline:
+  whats_new: Quoi de neuf ?
+  attach_images: Joindre des images
+  thread: Fil
+  loading: Chargement …
+  older_posts: Posts plus anciens
+  no_posts_in_channel: Aucun post dans ce salon.
+  no_posts: Aucun post pour l’instant. Écris le premier !
+  no_channel: Aucun salon
+  assign_channel: Attribuer un salon
+  all_posts: Tous les posts
+  filter_by_channel: Filtrer par salon
+  remove: Retirer
+  post: Publier
+  show_all_comments: Afficher les %{total} commentaires
+  comment: Commenter
+  comment_placeholder: Commenter …
+  post_deleted: Le post a été supprimé.
+  comments_none: Aucun commentaire pour l’instant.
+  comments_one: 1 commentaire
+  comments_many: "%{n} commentaires"
+ui_viewer:
+  open_external: Ouvrir dans la visionneuse d’images
+  close: Fermer (Échap)
+  previous: Précédente (←)
+  next: Suivante (→)
+client_file_area:
+  title: Fichiers
+  no_space: Pas assez de place pour la vue.
+  unreadable: "Dossier illisible : %{error}"
+files:
+  root: Fichiers
+  unnamed_folder: Dossier sans nom.
+  upload_failed: "Échec de l’envoi de %{name} : %{error}"
+  download_failed: "Échec du téléchargement de %{name} : %{error}"
+people:
+  ban_hour: 1 heure
+  ban_day: 1 jour
+  ban_week: 1 semaine
+  ban_forever: Pour toujours
+  make_owner: Nommer propriétaire
+  make_admin: Nommer admin
+  make_member: Nommer membre
+  make_guest: Nommer invité
+ui_channel_dialog:
+  name_placeholder: Nom du salon
+  optional: Facultatif
+  password_keep_empty: Laisser vide supprime le mot de passe
+  seats_unlimited: Places · illimitées
+  seats: "Places · %{seats}"
+  change_password: Changer le mot de passe
+  set_password: Définir un mot de passe
+  has_password: Ce salon a un mot de passe.
+  name: Nom
+  topic: Sujet
+  password: Mot de passe
+  talk_power: "Droit de parole requis · %{power}"
+  permanent: "Permanent : reste quand tout le monde est parti"
+  new_channel: Nouveau salon
+  new_subchannel: Nouveau sous-salon
+  create: Créer
+  edit_title: Modifier le salon
+  save: Enregistrer
+  cancel: Annuler
+  delete_title: "Supprimer « %{name} » ?"
+  delete_body: Le salon disparaît avec tous ses sous-salons. Les personnes présentes atterrissent dans le salon par défaut.
+  delete: Supprimer
+ui_dialogs:
+  name_placeholder: Mon serveur
+  nickname: Ton nom
+  optional: Facultatif
+  favorites: Favoris
+  no_favorites: Aucun favori pour l’instant.
+  remove: Retirer
+  name: Nom
+  address: Adresse
+  server_password: Mot de passe du serveur
+  connect_title: Se connecter à un serveur
+  save_favorite: Enregistrer comme favori
+  connect: Se connecter
+  key_changed_title: Clé du serveur modifiée
+  key_changed_body: "%{host} présente une autre clé que la dernière fois. C’est peut-être un nouveau serveur – ou quelqu’un se fait passer pour ce serveur."
+  key_known: Connue
+  key_now: Maintenant
+  key_changed_hint: Ne fais confiance que si tu sais pourquoi la clé a changé.
+  cancel: Annuler
+  trust: Faire confiance et se connecter
+  password: Mot de passe
+  join_title: "Rejoindre « %{name} »"
+  join: Rejoindre
+ui_files:
+  no_channel: Aucun salon.
+  empty: Ce dossier est vide.
+  empty_drop: Glisse des fichiers ici ou
+  empty_upload: envoie-les
+  upload: Envoyer …
+  new_folder: Nouveau dossier
+  upload_prompt: Envoyer des fichiers
+  col_name: Nom
+  col_size: Taille
+  col_by: Par
+  col_when: Quand
+  move_one: Déplacer 1 élément
+  move_many: "Déplacer %{n} éléments"
+  show: Afficher
+  download: Télécharger
+  rename_menu: Renommer …
+  delete: Supprimer
+  download_one: Télécharger 1 fichier
+  download_many: "Télécharger %{n} fichiers"
+  delete_one: Supprimer 1 élément
+  delete_many: "Supprimer %{n} éléments"
+  create: Créer
+  rename: Renommer
+  new_name: Nouveau nom
+  cancel: Annuler
+  waiting: En attente
+  waiting_behind: "+%{n} en attente"
+  quota: "%{used} utilisés sur %{limit}"
+ui_people_dialog:
+  optional: Facultatif
+  cancel: Annuler
+  reason: Raison
+  duration: Durée
+  ban_title: "Bannir %{name}"
+  ban: Bannir
+ui_person_menu:
+  fetch: Amener dans mon salon
+  message: Écrire un message
+  poke_menu: Poker …
+  poke_title: "Poker %{name}"
+  poke_label: Message
+  poke: Poker
+  kick_server_title: "Expulser %{name} du serveur"
+  kick_channel_title: "Expulser %{name} du salon"
+  reason: Raison
+  kick: Expulser
+  kick_channel_menu: Expulser du salon …
+  kick_server_menu: Expulser du serveur …
+  ban_menu: Bannir …
+client:
+  connecting: Connexion …
+  status_ping: Connecté · %{online} en ligne · %{ms} ms
+  status_online: Connecté · %{online} en ligne
+  disconnected: Non connecté
+  image_unavailable: Image indisponible.
+  title_sound: Son
+  title_screen: Écran
+  title_left: Déconnecté
+  title_connected: Connecté
+  connected_to: Connecté à %{server}.
+  moved: "%{invoker} t’a déplacé vers « %{to} »."
+  poked_by: "%{from} te poke"
+  message_from: Message de %{from}
+  title_error: Erreur
+  title_settings: Paramètres
+  title_favorites: Favoris
+  favorite_saved: Favori enregistré
+  title_create_channel: Créer un salon
+  title_edit_channel: Modifier le salon
+  missing_name: Le salon a besoin d’un nom.
+  title_emojis: Emojis
+  bad_emoji_name: "« %{stem} » ne donne pas de nom d’emoji valide."
+  partner_offline: Ton interlocuteur n’est plus en ligne.
+  poke: te poke
+  poke_text: "te poke : « %{text} »"
+link:
+  post_failed: Post non créé.
+  comment_failed: Commentaire non créé.
+  remember_key_failed: "Mémoriser la clé du serveur : %{error}"
+dock:
+  right: Droite
+  left: Gauche
+  disconnected: Non connecté
+settings:
+  voice_activation: Activation vocale
+  push_to_talk: Push-to-Talk
+  continuous: Émission continue
+  error: "Paramètres : %{error}"
+tree:
+  admin: Admin
+  guest: Invité
+ui_settings:
+  default_device: Par défaut du système
+  appearance_system: Comme le système
+  appearance_light: Clair
+  appearance_dark: Sombre
+  nickname: Ton nom
+  transmit: Émission
+  ptt_key: Touche Push-to-Talk
+  microphone: Microphone
+  speaker: Haut-parleurs
+  gain: Gain du micro · %{percent} %
+  volume: Volume · %{percent} %
+  threshold: Seuil d’activation vocale · %{db} dB
+  noise: Supprimer le bruit
+  appearance: Apparence
+  join_sounds: Sons à l’arrivée et au départ
+  chat_sounds: Son pour les nouveaux messages
+  hint: "Les modifications s’appliquent tout de suite ; elles sont enregistrées avec « Appliquer »."
+  sound: Son
+  general: Général
+  title: Paramètres
+  cancel: Annuler
+  apply: Appliquer
+ui_sidebar:
+  channels: Salons
+  chat: Chat
+  unpin: Ne plus épingler
+  pin: "Épingler : reste ouvert"
+  fold: Replier
+  undock: Détacher la barre
+  menu: Menu
+  connect: Se connecter …
+  settings_dots: Paramètres …
+  dock: Barre au bord de l’écran …
+  create_channel: Créer un salon …
+  emojis: Emojis personnalisés …
+  disconnect: Se déconnecter
+  offline: Non connecté
+  away: Absent
+  mic_on: Micro activé
+  mic_off: Micro coupé
+  sound_on: Son activé
+  sound_off: Son coupé
+  settings: Paramètres
+ui_tree:
+  no_server: Choisis un serveur à droite pour voir ses salons.
+  join: Rejoindre le salon
+  edit: Modifier le salon …
+  create_sub: Créer un sous-salon …
+  delete: Supprimer le salon
+ui_mod:
+  timeline: Timeline
+  chat: Chat
+  files: Fichiers
+ui_dock_dialog:
+  docked: "Afficher la barre : toujours au premier plan, les clics passent au travers"
+  monitor: Écran
+  edge: Bord
+  title: Barre au bord de l’écran
+  done: Terminé
+ui_docking:
+  tray: Zone de notification
+  panel: Panneau
+  bar: Barre
+ui_screen:
+  stop: Arrêter le partage
+  share: Partager l’écran
+  unavailable: Non disponible sur ce système
+  watch: Regarder l’écran de %{owner}
+  screen_of: Écran de %{owner}
+  stop_watching: Ne plus regarder
+  waiting: En attente de la première image …
+cli:
+  expected_one_of: "attendu : l’un de %{names}"
+  expected_size: "LxH attendu, pas « %{value} »"
+  not_writable: "%{path} n’est pas accessible en écriture"
+  no_profile: Dossier de profil introuvable
+selftest:
+  microphone: Microphone
+  speaker: Haut-parleurs
+  screen: Écran
+  line: "%{name} : %{result}"
+  passed: "ok (%{detail})"
+  skipped: "ignoré (%{detail})"
+  failed: "ÉCHEC (%{detail})"
+start:
+  folder: "Dossier de données : %{error}"
+  identity: "Identité : %{error}"
+  database: "Paramètres : %{error}"
+shot:
+  window: "Fenêtre : %{error}"
+  png: "PNG : %{error}"
+  file: "Fichier : %{error}"
+  not_drawn: GPUI n’a rien dessiné
+screen_sender:
+  title: Écran
+  no_encoder: Aucun encodeur.
+  window_closed: La fenêtre partagée a été fermée.
+  connection_lost: La connexion pour l’écran a été interrompue.
+voice_live:
+  error: "%{context} : %{error}"
+  device_change: Changement de périphérique
+  capture: Enregistrement
+  playback: Lecture
+  push_to_talk: Push-to-Talk
+  receive: Réception
