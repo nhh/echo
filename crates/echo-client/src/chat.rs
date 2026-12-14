@@ -4,6 +4,7 @@
 //! Nachrichten, welches offen ist und wo die Linie "Neu" steht. Die
 //! Zeichnung liest das in [`super::chat_view`].
 
+use rust_i18n::t;
 use std::collections::{HashMap, HashSet};
 
 use echo_core::{ChatArchive, ChatLine, ChatScope, Reaction, SystemKind};
@@ -72,7 +73,10 @@ impl Default for ChatModel {
         Self {
             lines: Vec::new(),
             known: HashSet::new(),
-            conversations: vec![Conversation::new(ConversationKind::Channel, "Kanal")],
+            conversations: vec![Conversation::new(
+                ConversationKind::Channel,
+                &t!("chat.channel"),
+            )],
             active: CHANNEL,
             current_channel: 0,
             new_since: None,
@@ -375,16 +379,16 @@ impl ChatModel {
 #[must_use]
 pub fn placeholder(conversation: &Conversation, connected: bool, sending: usize) -> String {
     if !connected {
-        return "Nicht verbunden".to_owned();
+        return t!("chat.not_connected").into_owned();
     }
     match sending {
         0 => {}
-        1 => return "Bild wird gesendet …".to_owned(),
-        n => return format!("{n} Bilder werden gesendet …"),
+        1 => return t!("chat.sending_one").into_owned(),
+        n => return t!("chat.sending_many", n = n).into_owned(),
     }
     match &conversation.kind {
-        ConversationKind::Channel => "Nachricht an den Kanal".to_owned(),
-        ConversationKind::Private(_) => format!("Nachricht an {}", conversation.name),
+        ConversationKind::Channel => t!("chat.to_channel").into_owned(),
+        ConversationKind::Private(_) => t!("chat.to_person", name = conversation.name).into_owned(),
     }
 }
 

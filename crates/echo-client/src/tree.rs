@@ -3,10 +3,12 @@
 //! entstehen als Liste ([`rows`]), die Ansicht in `ui::tree` zeichnet sie;
 //! so lassen sich Aufklappen, Zeichen und Schilder ohne Bild pruefen.
 
+use std::borrow::Cow;
 use std::collections::HashSet;
 
 use echo_core::{ChannelInfo, ClientInfo, ServerSnapshot, children_of, clients_in};
 use echo_protocol::{Role, StreamKind};
+use rust_i18n::t;
 
 /// Spacer, deren Text nur aus diesen Zeichen besteht, sind eine Linie.
 const SPACER_LINE: [char; 5] = ['-', '_', '.', '=', '*'];
@@ -210,10 +212,10 @@ pub fn marks(client: &ClientInfo, snapshot: &ServerSnapshot) -> Vec<Mark> {
 /// Kurze Schilder ganz rechts. Mitglied ist der Normalfall und bekommt
 /// keins (echo-5); der Besitzer hat die Krone.
 #[must_use]
-pub fn pills(client: &ClientInfo) -> Vec<&'static str> {
+pub fn pills(client: &ClientInfo) -> Vec<Cow<'static, str>> {
     match client.role {
-        Role::Admin => vec!["Admin"],
-        Role::Guest => vec!["Gast"],
+        Role::Admin => vec![t!("tree.admin")],
+        Role::Guest => vec![t!("tree.guest")],
         Role::Member | Role::Owner => Vec::new(),
     }
 }

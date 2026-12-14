@@ -13,6 +13,7 @@ use gpui_kit::{
     SharedString, StatefulInteractiveElement as _, Styled as _, div, prelude::FluentBuilder as _,
     px,
 };
+use rust_i18n::t;
 
 use super::ClientView;
 
@@ -68,9 +69,9 @@ pub(super) fn render(favorites: &[Favorite], cx: &mut Context<ClientView>) -> im
         );
     }
     let intro = if favorites.is_empty() {
-        "Verbinde dich mit einem Server, um zu sprechen und zu schreiben."
+        t!("welcome.intro_empty")
     } else {
-        "Wähle einen Favoriten oder verbinde dich mit einem neuen Server."
+        t!("welcome.intro_favorites")
     };
     div()
         .size_full()
@@ -83,19 +84,14 @@ pub(super) fn render(favorites: &[Favorite], cx: &mut Context<ClientView>) -> im
                 .max_w(px(WELCOME_W))
                 .px_4()
                 .gap_4()
-                .child(
-                    div()
-                        .text_2xl()
-                        .font_semibold()
-                        .child("Willkommen bei echo"),
-                )
+                .child(div().text_2xl().font_semibold().child(t!("welcome.title")))
                 .child(div().text_color(cx.theme().muted_foreground).child(intro))
                 .child(cards)
                 .child(
                     Button::new("connect")
                         .primary()
                         .icon(IconName::Plus)
-                        .label("Mit Server verbinden …")
+                        .label(t!("welcome.connect"))
                         .on_click(cx.listener(|v, _, window, cx| v.open_connect(window, cx))),
                 ),
         )

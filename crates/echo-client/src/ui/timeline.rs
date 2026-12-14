@@ -2,6 +2,7 @@
 //! darunter die Posts, neueste zuerst, je mit den letzten Kommentaren. Der
 //! ganze Thread eines Posts geht rechts als Drawer auf (`ThreadPane`).
 
+use rust_i18n::t;
 use std::path::PathBuf;
 use std::rc::Rc;
 
@@ -45,7 +46,7 @@ impl TimelineUi {
         let composer = cx.new(|cx| {
             TextareaState::new(window, cx)
                 .auto_grow(COMPOSER_ROWS.0, COMPOSER_ROWS.1)
-                .placeholder("Was gibt es Neues?")
+                .placeholder(t!("ui_timeline.whats_new"))
         });
         let picker = cx.new(|cx| EmojiPicker::new(window, cx));
         let on_pick = cx.subscribe(&picker, |view: &mut ClientView, _, Picked(emoji), cx| {
@@ -118,7 +119,7 @@ impl ClientView {
             files: true,
             directories: false,
             multiple: true,
-            prompt: Some("Bilder anhängen".into()),
+            prompt: Some(t!("ui_timeline.attach_images").into()),
         });
         cx.spawn_in(window, async move |this, cx| {
             if let Ok(Ok(Some(paths))) = picked.await {
@@ -137,7 +138,10 @@ impl ClientView {
         let pane = cx.new(|cx| ThreadPane::new(view, post, window, cx));
         let width = f32::from(window.viewport_size().width).min(THREAD_W);
         window.open_sheet(cx, move |sheet, _, _| {
-            sheet.title("Thread").size(px(width)).child(pane.clone())
+            sheet
+                .title(t!("ui_timeline.thread"))
+                .size(px(width))
+                .child(pane.clone())
         });
     }
 }
@@ -171,12 +175,12 @@ pub(super) fn render(
         div()
             .text_sm()
             .text_color(muted)
-            .child("Lädt …")
+            .child(t!("ui_timeline.loading"))
             .into_any_element()
     } else if timeline.has_more() {
         Button::new("posts-more")
             .ghost()
-            .label("Ältere Posts")
+            .label(t!("ui_timeline.older_posts"))
             .on_click(cx.listener(|v, _, _, cx| {
                 v.client.load_posts();
                 cx.notify();
@@ -191,13 +195,13 @@ pub(super) fn render(
         div()
             .text_sm()
             .text_color(muted)
-            .child("Keine Posts in diesem Kanal.")
+            .child(t!("ui_timeline.no_posts_in_channel"))
             .into_any_element()
     } else if timeline.posts().is_empty() {
         div()
             .text_sm()
             .text_color(muted)
-            .child("Noch keine Posts. Schreib den ersten!")
+            .child(t!("ui_timeline.no_posts"))
             .into_any_element()
     } else {
         div().into_any_element()
@@ -230,25 +234,30 @@ fn tag_button(view: &ClientView, cx: &mut Context<ClientView>) -> AnyElement {
     let label = channels(view)
         .into_iter()
         .find(|(id, _)| *id == tag)
-        .map_or_else(|| "Kein Kanal".to_owned(), |(_, name)| name);
+        .map_or_else(
+            || t!("ui_timeline.no_channel").into_owned(),
+            |(_, name)| name,
+        );
     let entity = cx.entity();
     Button::new("post-tag")
         .ghost()
         .small()
         .icon(IconName::Hash)
         .label(label)
-        .tooltip("Kanal zuordnen")
+        .tooltip(t!("ui_timeline.assign_channel"))
         .dropdown_menu(move |mut menu, _, cx| {
             let choices = channels(entity.read(cx));
             let none = entity.clone();
-            menu = menu.item(PopupMenuItem::new("Kein Kanal").checked(tag == 0).on_click(
-                move |_, _, cx| {
-                    none.update(cx, |v, cx| {
-                        v.timeline_ui.tag = 0;
-                        cx.notify();
-                    });
-                },
-            ));
+            menu = menu.item(
+                PopupMenuItem::new(t!("ui_timeline.no_channel"))
+                    .checked(tag == 0)
+                    .on_click(move |_, _, cx| {
+                        none.update(cx, |v, cx| {
+                            v.timeline_ui.tag = 0;
+                            cx.notify();
+                        });
+                    }),
+            );
             for (id, name) in choices {
                 let pick = entity.clone();
                 menu = menu.item(PopupMenuItem::new(name).checked(tag == id).on_click(
@@ -273,19 +282,22 @@ fn filter_row(view: &ClientView, cx: &mut Context<ClientView>) -> AnyElement {
     let label = choices
         .iter()
         .find(|(f, _)| Some(f) == current.as_ref())
-        .map_or_else(|| "Alle Posts".to_owned(), |(_, name)| format!("# {name}"));
+        .map_or_else(
+            || t!("ui_timeline.all_posts").into_owned(),
+            |(_, name)| format!("# {name}"),
+        );
     let entity = cx.entity();
     let menu = Button::new("posts-filter")
         .ghost()
         .small()
         .icon(IconName::ListFilter)
         .label(label)
-        .tooltip("Nach Kanal filtern")
+        .tooltip(t!("ui_timeline.filter_by_channel"))
         .dropdown_menu(move |mut menu, _, cx| {
             let choices = filter_choices(entity.read(cx));
             let all = entity.clone();
             menu = menu.item(
-                PopupMenuItem::new("Alle Posts")
+                PopupMenuItem::new(t!("ui_timeline.all_posts"))
                     .checked(current.is_none())
                     .on_click(move |_, _, cx| {
                         all.update(cx, |v, cx| {
@@ -341,7 +353,7 @@ fn composer(view: &ClientView, cx: &mut Context<ClientView>) -> AnyElement {
                 .outline()
                 .label(file_name(path))
                 .icon(IconName::X)
-                .tooltip("Entfernen")
+                .tooltip(t!("ui_timeline.remove"))
                 .on_click(cx.listener(move |v, _, _, cx| {
                     if i < v.timeline_ui.attached.len() {
                         v.timeline_ui.attached.remove(i);
@@ -372,7 +384,7 @@ fn composer(view: &ClientView, cx: &mut Context<ClientView>) -> AnyElement {
                         .ghost()
                         .small()
                         .icon(IconName::ImagePlus)
-                        .tooltip("Bilder anhängen")
+                        .tooltip(t!("ui_timeline.attach_images"))
                         .on_click(
                             cx.listener(|_, _, window, cx| ClientView::attach_images(window, cx)),
                         ),
@@ -383,7 +395,7 @@ fn composer(view: &ClientView, cx: &mut Context<ClientView>) -> AnyElement {
                     Button::new("post-send")
                         .primary()
                         .small()
-                        .label("Posten")
+                        .label(t!("ui_timeline.post"))
                         .on_click(cx.listener(|v, _, window, cx| v.publish_post(window, cx))),
                 ),
         )
@@ -417,9 +429,9 @@ fn card(
         comments = comments.child(comment(id, c, look, actions, cx));
     }
     let link = if total > SHOWN_COMMENTS {
-        format!("Alle {total} Kommentare anzeigen")
+        t!("ui_timeline.show_all_comments", total = total).into_owned()
     } else {
-        "Kommentieren".to_owned()
+        t!("ui_timeline.comment").into_owned()
     };
     v_flex()
         .gap(px(CARD_GAP))
@@ -477,7 +489,7 @@ impl ThreadPane {
         let input = cx.new(|cx| {
             TextareaState::new(window, cx)
                 .auto_grow(1, COMPOSER_ROWS.1)
-                .placeholder("Kommentieren …")
+                .placeholder(t!("ui_timeline.comment_placeholder"))
         });
         let picker = cx.new(|cx| EmojiPicker::new(window, cx));
         let observe = cx.observe(&view, |_, _, cx| cx.notify());
@@ -518,7 +530,7 @@ impl ThreadPane {
             files: true,
             directories: false,
             multiple: true,
-            prompt: Some("Bilder anhängen".into()),
+            prompt: Some(t!("ui_timeline.attach_images").into()),
         });
         cx.spawn_in(window, async move |this, cx| {
             if let Ok(Ok(Some(paths))) = picked.await {
@@ -541,7 +553,7 @@ impl ThreadPane {
                     .outline()
                     .label(file_name(path))
                     .icon(IconName::X)
-                    .tooltip("Entfernen")
+                    .tooltip(t!("ui_timeline.remove"))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         if i < this.attached.len() {
                             this.attached.remove(i);
@@ -567,7 +579,7 @@ impl ThreadPane {
                             .ghost()
                             .small()
                             .icon(IconName::ImagePlus)
-                            .tooltip("Bilder anhängen")
+                            .tooltip(t!("ui_timeline.attach_images"))
                             .on_click(
                                 cx.listener(|_, _, window, cx| Self::attach_images(window, cx)),
                             ),
@@ -577,7 +589,7 @@ impl ThreadPane {
                         Button::new("comment-send")
                             .primary()
                             .small()
-                            .label("Kommentieren")
+                            .label(t!("ui_timeline.comment"))
                             .on_click(cx.listener(|this, _, window, cx| this.send(window, cx))),
                     ),
             )
@@ -608,7 +620,7 @@ impl Render for ThreadPane {
             return v_flex()
                 .text_sm()
                 .text_color(cx.theme().muted_foreground)
-                .child("Der Post wurde gelöscht.")
+                .child(t!("ui_timeline.post_deleted"))
                 .into_any_element();
         };
         let look = Look {
@@ -634,9 +646,9 @@ impl Render for ThreadPane {
                     .text_sm()
                     .text_color(cx.theme().muted_foreground)
                     .child(match post.comments.len() {
-                        0 => "Noch keine Kommentare.".to_owned(),
-                        1 => "1 Kommentar".to_owned(),
-                        n => format!("{n} Kommentare"),
+                        0 => t!("ui_timeline.comments_none").into_owned(),
+                        1 => t!("ui_timeline.comments_one").into_owned(),
+                        n => t!("ui_timeline.comments_many", n = n).into_owned(),
                     }),
             )
             .child(comments)

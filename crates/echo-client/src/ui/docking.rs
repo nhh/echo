@@ -20,6 +20,8 @@ use gpui_kit::{
 };
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
+use rust_i18n::t;
+
 use super::ClientView;
 use super::edge::EdgeBar;
 use crate::dock::{
@@ -126,7 +128,9 @@ impl ClientView {
             if self.docking.tray.is_none() {
                 match Tray::new(TRAY_TIP) {
                     Ok(tray) => self.docking.tray = Some(tray),
-                    Err(error) => self.client.error("Tray", &error.to_string()),
+                    Err(error) => self
+                        .client
+                        .error(&t!("ui_docking.tray"), &error.to_string()),
                 }
             }
         } else {
@@ -150,7 +154,9 @@ impl ClientView {
                     if d.panel.is_none() {
                         match make_panel(main, want) {
                             Ok(saved) => d.panel = Some(saved),
-                            Err(error) => self.client.error("Panel", &error.to_string()),
+                            Err(error) => self
+                                .client
+                                .error(&t!("ui_docking.panel"), &error.to_string()),
                         }
                     } else if window_bounds(main) != Some(want) {
                         // Windows hat es beim Wechsel der Skalierung
@@ -278,7 +284,7 @@ impl ClientView {
         match (handle, native) {
             (Ok(handle), Some(native)) if self.docking.state.shows_bar() => {
                 if let Err(error) = make_overlay(native, bounds) {
-                    self.client.error("Leiste", &error.to_string());
+                    self.client.error(&t!("ui_docking.bar"), &error.to_string());
                 }
                 self.docking.bar = Some(Bar {
                     handle,
@@ -293,7 +299,7 @@ impl ClientView {
             (Ok(handle), _) => {
                 let _ = handle.update(cx, |_, window, _| window.remove_window());
             }
-            (Err(error), _) => self.client.error("Leiste", &error.to_string()),
+            (Err(error), _) => self.client.error(&t!("ui_docking.bar"), &error.to_string()),
         }
     }
 

@@ -13,14 +13,15 @@ use crate::client::{Client, Store};
 use crate::link::LiveLink;
 use crate::paths::ClientPaths;
 use crate::voice::Voice;
+use rust_i18n::t;
 
 #[derive(Debug, thiserror::Error)]
 pub enum StartError {
-    #[error("Datenordner: {0}")]
+    #[error("{}", t!("start.folder", error = .0))]
     Folder(#[from] std::io::Error),
-    #[error("Identität: {0}")]
+    #[error("{}", t!("start.identity", error = .0))]
     Identity(#[from] ProtocolError),
-    #[error("Einstellungen: {0}")]
+    #[error("{}", t!("start.database", error = .0))]
     Database(#[from] StorageError),
 }
 

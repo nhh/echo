@@ -3,16 +3,22 @@
 //! Dieselben Regeln (`Rights`) erzwingt der Server; das Menue bietet nur an,
 //! was er nicht ablehnen wuerde.
 
+use std::borrow::Cow;
+
 use echo_core::{ClientInfo, ServerSnapshot};
 use echo_protocol::{Rights, Role};
+use rust_i18n::t;
 
 /// Die Bannzeiten zur Auswahl; 0 Sekunden heisst fuer immer.
-pub const BAN_DURATIONS: [(&str, u32); 4] = [
-    ("1 Stunde", 60 * 60),
-    ("1 Tag", 24 * 60 * 60),
-    ("1 Woche", 7 * 24 * 60 * 60),
-    ("Für immer", 0),
-];
+#[must_use]
+pub fn ban_durations() -> [(Cow<'static, str>, u32); 4] {
+    [
+        (t!("people.ban_hour"), 60 * 60),
+        (t!("people.ban_day"), 24 * 60 * 60),
+        (t!("people.ban_week"), 7 * 24 * 60 * 60),
+        (t!("people.ban_forever"), 0),
+    ]
+}
 
 /// Alle Rollen, von unten nach oben.
 const ROLES: [Role; 4] = [Role::Guest, Role::Member, Role::Admin, Role::Owner];
@@ -58,12 +64,12 @@ pub fn person_rights(snapshot: &ServerSnapshot, target: &ClientInfo) -> PersonRi
 
 /// Der Menueeintrag, der jemandem `role` gibt.
 #[must_use]
-pub fn role_action(role: Role) -> &'static str {
+pub fn role_action(role: Role) -> Cow<'static, str> {
     match role {
-        Role::Owner => "Zum Besitzer machen",
-        Role::Admin => "Zum Admin machen",
-        Role::Member => "Zum Mitglied machen",
-        Role::Guest => "Zum Gast machen",
+        Role::Owner => t!("people.make_owner"),
+        Role::Admin => t!("people.make_admin"),
+        Role::Member => t!("people.make_member"),
+        Role::Guest => t!("people.make_guest"),
     }
 }
 
@@ -144,6 +150,6 @@ mod tests {
         assert_eq!(role_action(Role::Admin), "Zum Admin machen");
         assert_eq!(role_action(Role::Member), "Zum Mitglied machen");
         assert_eq!(role_action(Role::Guest), "Zum Gast machen");
-        assert_eq!(BAN_DURATIONS[3].1, 0);
+        assert_eq!(ban_durations()[3].1, 0);
     }
 }

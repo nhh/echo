@@ -15,6 +15,8 @@ use gpui_kit::{
     SharedString, Styled as _, StyledImage as _, Window, div, img, px,
 };
 
+use rust_i18n::t;
+
 use super::ClientView;
 use crate::client::ScreenStream;
 use crate::screen::DecodedPicture;
@@ -68,7 +70,7 @@ pub(super) fn share_button(
             .small()
             .icon(IconName::MonitorStop)
             .selected(true)
-            .tooltip("Teilen beenden")
+            .tooltip(t!("ui_screen.stop"))
             .on_click(cx.listener(|v, _, window, cx| {
                 v.client.stop_sharing();
                 v.after_change(window, cx);
@@ -80,13 +82,12 @@ pub(super) fn share_button(
         .ghost()
         .small()
         .icon(IconName::MonitorUp)
-        .tooltip("Bildschirm teilen")
+        .tooltip(t!("ui_screen.share"))
         .disabled(!connected)
         .dropdown_menu(move |mut menu, _, cx| {
             let choices = view.read(cx).client.screen_sources();
             if choices.is_empty() {
-                return menu
-                    .item(PopupMenuItem::new("Auf diesem System nicht verfügbar").disabled(true));
+                return menu.item(PopupMenuItem::new(t!("ui_screen.unavailable")).disabled(true));
             }
             for choice in choices {
                 let view = view.clone();
@@ -118,7 +119,7 @@ pub(super) fn stream_buttons(
                 .small()
                 .icon(IconName::MonitorPlay)
                 .label(stream.owner.clone())
-                .tooltip(format!("Bildschirm von {} ansehen", stream.owner))
+                .tooltip(t!("ui_screen.watch", owner = stream.owner))
                 .selected(watching)
                 .on_click(cx.listener(move |v, _, window, cx| {
                     v.client.watch_screen((!watching).then_some(id));
@@ -143,13 +144,17 @@ pub(super) fn stage(
         .text_sm()
         .text_color(muted)
         .child(IconName::Monitor)
-        .child(div().flex_1().child(format!("Bildschirm von {owner}")))
+        .child(
+            div()
+                .flex_1()
+                .child(t!("ui_screen.screen_of", owner = owner)),
+        )
         .child(
             Button::new("stage-close")
                 .ghost()
                 .xsmall()
                 .icon(IconName::X)
-                .tooltip("Nicht mehr zuschauen")
+                .tooltip(t!("ui_screen.stop_watching"))
                 .on_click(cx.listener(|v, _, window, cx| {
                     v.client.watch_screen(None);
                     v.after_change(window, cx);
@@ -172,7 +177,7 @@ pub(super) fn stage(
             .text_sm()
             .text_color(muted)
             .child(Spinner::new())
-            .child("Warte auf das erste Bild …")
+            .child(t!("ui_screen.waiting"))
             .into_any_element(),
     };
     v_flex()

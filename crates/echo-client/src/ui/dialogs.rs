@@ -15,6 +15,7 @@ use gpui_kit::{
     ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Styled as _, Window,
     div, px,
 };
+use rust_i18n::t;
 
 use super::ClientView;
 use crate::client::{HostKeyPrompt, Prompt};
@@ -42,7 +43,7 @@ impl ConnectForm {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let input = |placeholder: &'static str,
+        let input = |placeholder: SharedString,
                      value: String,
                      window: &mut Window,
                      cx: &mut Context<Self>| {
@@ -52,12 +53,17 @@ impl ConnectForm {
                     .default_value(value)
             })
         };
-        let name = input("Mein Server", String::new(), window, cx);
-        let address = input("server.example:9988", address, window, cx);
-        let nickname = input("Dein Name", nickname, window, cx);
+        let name = input(
+            t!("ui_dialogs.name_placeholder").into(),
+            String::new(),
+            window,
+            cx,
+        );
+        let address = input("server.example:9988".into(), address, window, cx);
+        let nickname = input(t!("ui_dialogs.nickname").into(), nickname, window, cx);
         let password = cx.new(|cx| {
             InputState::new(window, cx)
-                .placeholder("Optional")
+                .placeholder(t!("ui_dialogs.optional"))
                 .masked(true)
         });
         Self {
@@ -149,7 +155,7 @@ impl Render for ConnectForm {
                 .text_xs()
                 .font_semibold()
                 .text_color(cx.theme().muted_foreground)
-                .child("Favoriten"),
+                .child(t!("ui_dialogs.favorites")),
         )
         .overflow_y_scroll();
         if favorites.is_empty() {
@@ -157,7 +163,7 @@ impl Render for ConnectForm {
                 div()
                     .text_sm()
                     .text_color(cx.theme().muted_foreground)
-                    .child("Noch keine Favoriten."),
+                    .child(t!("ui_dialogs.no_favorites")),
             );
         }
         for f in favorites {
@@ -184,7 +190,7 @@ impl Render for ConnectForm {
                         .ghost()
                         .xsmall()
                         .icon(IconName::Trash)
-                        .tooltip("Entfernen")
+                        .tooltip(t!("ui_dialogs.remove"))
                         .on_click(cx.listener(
                             move |this, _, window, cx| {
                                 let address = remove.clone();
@@ -206,20 +212,24 @@ impl Render for ConnectForm {
         layout.gap_4().child(list).child(
             div().flex_1().child(
                 Form::new()
-                    .child(Field::new().label("Name").child(Input::new(&self.name)))
                     .child(
                         Field::new()
-                            .label("Adresse")
+                            .label(t!("ui_dialogs.name").into_owned())
+                            .child(Input::new(&self.name)),
+                    )
+                    .child(
+                        Field::new()
+                            .label(t!("ui_dialogs.address").into_owned())
                             .child(Input::new(&self.address)),
                     )
                     .child(
                         Field::new()
-                            .label("Dein Name")
+                            .label(t!("ui_dialogs.nickname").into_owned())
                             .child(Input::new(&self.nickname)),
                     )
                     .child(
                         Field::new()
-                            .label("Serverpasswort")
+                            .label(t!("ui_dialogs.server_password").into_owned())
                             .child(Input::new(&self.password).mask_toggle()),
                     ),
             ),
@@ -238,7 +248,7 @@ pub(super) fn open_connect(
     window.open_dialog(cx, move |dialog, window, _| {
         let (save, connect) = (form.clone(), form.clone());
         dialog
-            .title("Mit Server verbinden")
+            .title(t!("ui_dialogs.connect_title"))
             .w(super::dialog_w(CONNECT_W, window))
             .child(form.clone())
             .footer(
@@ -247,7 +257,7 @@ pub(super) fn open_connect(
                     .justify_end()
                     .child(
                         Button::new("save-favorite")
-                            .label("Als Favorit speichern")
+                            .label(t!("ui_dialogs.save_favorite"))
                             .on_click(move |_, window, cx| {
                                 save.update(cx, |f, cx| f.save(window, cx));
                             }),
@@ -255,7 +265,7 @@ pub(super) fn open_connect(
                     .child(
                         Button::new("do-connect")
                             .primary()
-                            .label("Verbinden")
+                            .label(t!("ui_dialogs.connect"))
                             .on_click(move |_, window, cx| {
                                 if connect.update(cx, |f, cx| f.connect(window, cx)) {
                                     window.close_dialog(cx);
@@ -293,25 +303,27 @@ fn open_host_key(
         let fingerprint = |label: &str, value: &str| {
             v_flex()
                 .child(div().text_xs().text_color(muted).child(label.to_owned()))
-                .child(div().font_family(mono.clone()).text_sm().child(value.to_owned()))
+                .child(
+                    div()
+                        .font_family(mono.clone())
+                        .text_sm()
+                        .child(value.to_owned()),
+                )
         };
         dialog
-            .title("Serverschlüssel geändert")
+            .title(t!("ui_dialogs.key_changed_title"))
             .w(super::dialog_w(HOST_KEY_W, window))
             .child(
                 v_flex()
                     .gap_3()
-                    .child(format!(
-                        "{} zeigt einen anderen Schlüssel als beim letzten Mal. Das kann ein neuer Server sein – oder jemand gibt sich als dieser Server aus.",
-                        prompt.host
-                    ))
-                    .child(fingerprint("Bekannt", &prompt.known))
-                    .child(fingerprint("Jetzt", &prompt.offered))
+                    .child(t!("ui_dialogs.key_changed_body", host = prompt.host))
+                    .child(fingerprint(&t!("ui_dialogs.key_known"), &prompt.known))
+                    .child(fingerprint(&t!("ui_dialogs.key_now"), &prompt.offered))
                     .child(
                         div()
                             .text_sm()
                             .text_color(cx.theme().danger)
-                            .child("Nur vertrauen, wenn du weißt, warum sich der Schlüssel geändert hat."),
+                            .child(t!("ui_dialogs.key_changed_hint")),
                     ),
             )
             .footer(
@@ -320,13 +332,13 @@ fn open_host_key(
                     .justify_end()
                     .child(
                         Button::new("cancel-key")
-                            .label("Abbrechen")
+                            .label(t!("ui_dialogs.cancel"))
                             .on_click(|_, window, cx| window.close_dialog(cx)),
                     )
                     .child(
                         Button::new("trust-key")
                             .danger()
-                            .label("Vertrauen und verbinden")
+                            .label(t!("ui_dialogs.trust"))
                             .on_click(move |_, window, cx| {
                                 let prompt = prompt.clone();
                                 accept.update(cx, |v, cx| {
@@ -350,13 +362,13 @@ fn open_password(
     let input = cx.new(|cx| {
         InputState::new(window, cx)
             .masked(true)
-            .placeholder("Passwort")
+            .placeholder(t!("ui_dialogs.password"))
     });
     input.update(cx, |s, cx| s.focus(window, cx));
     window.open_dialog(cx, move |dialog, window, _| {
         let (join, input_for_join) = (view.clone(), input.clone());
         dialog
-            .title(format!("„{name}“ betreten"))
+            .title(t!("ui_dialogs.join_title", name = name))
             .w(super::dialog_w(PROMPT_W, window))
             .child(Input::new(&input).mask_toggle())
             .footer(
@@ -365,19 +377,22 @@ fn open_password(
                     .justify_end()
                     .child(
                         Button::new("cancel-join")
-                            .label("Abbrechen")
+                            .label(t!("ui_dialogs.cancel"))
                             .on_click(|_, window, cx| window.close_dialog(cx)),
                     )
-                    .child(Button::new("do-join").primary().label("Betreten").on_click(
-                        move |_, window, cx| {
-                            let password = input_for_join.read(cx).value().to_string();
-                            join.update(cx, |v, cx| {
-                                v.client_mut().join_with_password(channel, password);
-                                v.after_change(window, cx);
-                            });
-                            window.close_dialog(cx);
-                        },
-                    )),
+                    .child(
+                        Button::new("do-join")
+                            .primary()
+                            .label(t!("ui_dialogs.join"))
+                            .on_click(move |_, window, cx| {
+                                let password = input_for_join.read(cx).value().to_string();
+                                join.update(cx, |v, cx| {
+                                    v.client_mut().join_with_password(channel, password);
+                                    v.after_change(window, cx);
+                                });
+                                window.close_dialog(cx);
+                            }),
+                    ),
             )
     });
 }

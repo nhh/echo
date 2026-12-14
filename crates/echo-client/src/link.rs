@@ -15,6 +15,7 @@ use echo_core::{
     ServerSnapshot, Session,
 };
 use echo_protocol::{ChatScope, Role};
+use rust_i18n::t;
 
 use crate::chat_images::{check_image, refusal_line};
 use crate::files::{Transfer, TransferState};
@@ -317,7 +318,7 @@ impl LiveLink {
             let images = check_post_images(&failures, images).await;
             match session.create_post(&text, channel).await {
                 Ok(post) => upload_post_images(&session, &failures, (post, 0), images).await,
-                Err(_) => fail_all(&images, "Post nicht angelegt."),
+                Err(_) => fail_all(&images, &t!("link.post_failed")),
             }
         });
     }
@@ -336,7 +337,7 @@ impl LiveLink {
                 Ok(comment) => {
                     upload_post_images(&session, &failures, (post, comment), images).await;
                 }
-                Err(_) => fail_all(&images, "Kommentar nicht angelegt."),
+                Err(_) => fail_all(&images, &t!("link.comment_failed")),
             }
         });
     }
@@ -623,9 +624,9 @@ impl Link for LiveLink {
                 options,
             } => match self.session.trust_host_key(&host, &offered) {
                 Ok(()) => self.spawn(|s| async move { s.connect(options).await }),
-                Err(e) => self
-                    .local
-                    .push_back(EventKind::Error(format!("Serverschlüssel merken: {e}"))),
+                Err(e) => self.local.push_back(EventKind::Error(
+                    t!("link.remember_key_failed", error = e).into_owned(),
+                )),
             },
             // Alles Uebrige ist Inhalt; `is_content` haelt die Liste.
             content => {

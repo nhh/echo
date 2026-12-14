@@ -6,6 +6,8 @@
 //! Das Passwort kann der Dialog nicht vorbelegen, weil der Server es nie
 //! herausgibt. Darum der Schalter: erst wer ihn setzt, aendert es.
 
+use std::borrow::Cow;
+
 use echo_core::{ChannelDraft, ChannelInfo};
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::form::{Field, Form};
@@ -14,9 +16,10 @@ use gpui_kit::component::slider::{Slider, SliderEvent, SliderState};
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{ActiveTheme as _, WindowExt as _, h_flex, v_flex};
 use gpui_kit::{
-    App, AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render, Styled as _,
-    Subscription, Window, div,
+    App, AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render, SharedString,
+    Styled as _, Subscription, Window, div,
 };
+use rust_i18n::t;
 
 use super::ClientView;
 use crate::channels::ChannelRights;
@@ -72,7 +75,7 @@ impl ChannelForm {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let text = |placeholder: &'static str,
+        let text = |placeholder: SharedString,
                     value: String,
                     window: &mut Window,
                     cx: &mut Context<Self>| {
@@ -83,21 +86,21 @@ impl ChannelForm {
             })
         };
         let name = text(
-            "Name des Kanals",
+            t!("ui_channel_dialog.name_placeholder").into(),
             channel.map_or_else(String::new, |c| c.name.clone()),
             window,
             cx,
         );
         let topic = text(
-            "Optional",
+            t!("ui_channel_dialog.optional").into(),
             channel.and_then(|c| c.topic.clone()).unwrap_or_default(),
             window,
             cx,
         );
         let placeholder = if matches!(target, Target::Create { .. }) {
-            "Optional"
+            t!("ui_channel_dialog.optional")
         } else {
-            "Leer lassen entfernt das Passwort"
+            t!("ui_channel_dialog.password_keep_empty")
         };
         let password = cx.new(|cx| {
             InputState::new(window, cx)
@@ -196,16 +199,16 @@ impl ChannelForm {
 
     fn seats_label(&self, cx: &App) -> String {
         match max_clients(self.seats(cx)) {
-            UNLIMITED => "Plätze · unbegrenzt".to_owned(),
-            seats => format!("Plätze · {seats}"),
+            UNLIMITED => t!("ui_channel_dialog.seats_unlimited").into_owned(),
+            seats => t!("ui_channel_dialog.seats", seats = seats).into_owned(),
         }
     }
 
     fn password_field(&self, had_password: bool, cx: &mut Context<Self>) -> impl IntoElement {
         let label = if had_password {
-            "Passwort ändern"
+            t!("ui_channel_dialog.change_password").into_owned()
         } else {
-            "Passwort setzen"
+            t!("ui_channel_dialog.set_password").into_owned()
         };
         let mut field = v_flex().gap_2().child(
             Switch::new("channel-password")
@@ -223,7 +226,7 @@ impl ChannelForm {
                 div()
                     .text_xs()
                     .text_color(cx.theme().muted_foreground)
-                    .child("Dieser Kanal hat ein Passwort."),
+                    .child(t!("ui_channel_dialog.has_password")),
             );
         }
         field
@@ -233,12 +236,20 @@ impl ChannelForm {
 impl Render for ChannelForm {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let mut form = Form::new()
-            .child(Field::new().label("Name").child(Input::new(&self.name)))
-            .child(Field::new().label("Thema").child(Input::new(&self.topic)));
+            .child(
+                Field::new()
+                    .label(t!("ui_channel_dialog.name").into_owned())
+                    .child(Input::new(&self.name)),
+            )
+            .child(
+                Field::new()
+                    .label(t!("ui_channel_dialog.topic").into_owned())
+                    .child(Input::new(&self.topic)),
+            );
         form = match self.target {
             Target::Create { .. } => form.child(
                 Field::new()
-                    .label("Passwort")
+                    .label(t!("ui_channel_dialog.password").into_owned())
                     .child(Input::new(&self.password).mask_toggle()),
             ),
             Target::Edit { had_password, .. } => {
@@ -255,10 +266,10 @@ impl Render for ChannelForm {
             Target::Edit { .. } => {
                 form = form.child(
                     Field::new()
-                        .label(format!(
-                            "Nötige Sprechberechtigung · {}",
-                            self.talk_power(cx)
-                        ))
+                        .label(
+                            t!("ui_channel_dialog.talk_power", power = self.talk_power(cx))
+                                .into_owned(),
+                        )
                         .child(Slider::new(&self.talk_power)),
                 );
             }
@@ -266,7 +277,7 @@ impl Render for ChannelForm {
                 form = form.child(
                     Field::new().child(
                         Switch::new("channel-permanent")
-                            .label("Dauerhaft: bleibt, wenn alle gegangen sind")
+                            .label(t!("ui_channel_dialog.permanent").into_owned())
                             .checked(self.permanent)
                             .on_click(cx.listener(|this, on: &bool, _, cx| {
                                 this.permanent = *on;
@@ -292,9 +303,9 @@ pub(super) fn open_create(
     cx: &mut App,
 ) {
     let title = if parent == 0 {
-        "Neuer Kanal"
+        t!("ui_channel_dialog.new_channel")
     } else {
-        "Neuer Unterkanal"
+        t!("ui_channel_dialog.new_subchannel")
     };
     let form = cx.new(|cx| {
         ChannelForm::new(
@@ -306,7 +317,7 @@ pub(super) fn open_create(
             cx,
         )
     });
-    open(form, title, "Anlegen", window, cx);
+    open(form, title, t!("ui_channel_dialog.create"), window, cx);
 }
 
 pub(super) fn open_edit(
@@ -320,20 +331,26 @@ pub(super) fn open_edit(
         had_password: channel.has_password,
     };
     let form = cx.new(|cx| ChannelForm::new(view, target, Some(channel), false, window, cx));
-    open(form, "Kanal bearbeiten", "Speichern", window, cx);
+    open(
+        form,
+        t!("ui_channel_dialog.edit_title"),
+        t!("ui_channel_dialog.save"),
+        window,
+        cx,
+    );
 }
 
 fn open(
     form: Entity<ChannelForm>,
-    title: &'static str,
-    confirm: &'static str,
+    title: Cow<'static, str>,
+    confirm: Cow<'static, str>,
     window: &mut Window,
     cx: &mut App,
 ) {
     window.open_dialog(cx, move |dialog, window, _| {
         let submit = form.clone();
         dialog
-            .title(title)
+            .title(title.clone().into_owned())
             .w(super::dialog_w(DIALOG_W, window))
             .child(form.clone())
             .footer(
@@ -342,13 +359,13 @@ fn open(
                     .justify_end()
                     .child(
                         Button::new("channel-cancel")
-                            .label("Abbrechen")
+                            .label(t!("ui_channel_dialog.cancel"))
                             .on_click(|_, window, cx| window.close_dialog(cx)),
                     )
                     .child(
                         Button::new("channel-submit")
                             .primary()
-                            .label(confirm)
+                            .label(confirm.clone().into_owned())
                             .on_click(move |_, window, cx| {
                                 if submit.update(cx, |f, cx| f.submit(window, cx)) {
                                     window.close_dialog(cx);
@@ -370,13 +387,13 @@ pub(super) fn open_delete(
     window.open_dialog(cx, move |dialog, window, cx| {
         let delete = view.clone();
         dialog
-            .title(format!("„{name}“ löschen?"))
+            .title(t!("ui_channel_dialog.delete_title", name = name))
             .w(super::dialog_w(DIALOG_W, window))
             .child(
                 div()
                     .text_sm()
                     .text_color(cx.theme().muted_foreground)
-                    .child("Der Kanal verschwindet mit allen Unterkanälen. Wer darin ist, landet im Standardkanal."),
+                    .child(t!("ui_channel_dialog.delete_body")),
             )
             .footer(
                 h_flex()
@@ -384,13 +401,13 @@ pub(super) fn open_delete(
                     .justify_end()
                     .child(
                         Button::new("delete-cancel")
-                            .label("Abbrechen")
+                            .label(t!("ui_channel_dialog.cancel"))
                             .on_click(|_, window, cx| window.close_dialog(cx)),
                     )
                     .child(
                         Button::new("delete-confirm")
                             .danger()
-                            .label("Löschen")
+                            .label(t!("ui_channel_dialog.delete"))
                             .on_click(move |_, window, cx| {
                                 delete.update(cx, |v, cx| {
                                     v.client_mut().delete_channel(channel);

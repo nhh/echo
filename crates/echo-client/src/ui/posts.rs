@@ -2,6 +2,7 @@
 //! oder Kommentars, Bilder, Reaktionen. Kennt die Ansicht nicht, die es
 //! zeigt; Klicks gehen an Rueckrufe des Aufrufers.
 
+use rust_i18n::t;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::SystemTime;
@@ -158,7 +159,7 @@ fn head(
                         .ghost()
                         .xsmall()
                         .icon(IconName::Trash)
-                        .tooltip("Löschen")
+                        .tooltip(t!("ui_posts.delete"))
                         .on_click(move |_, window, cx| on_delete(window, cx)),
                 ),
             )
@@ -254,7 +255,7 @@ pub(super) fn comment(
                 ))))
                 .ghost()
                 .xsmall()
-                .label("Löschen")
+                .label(t!("ui_posts.delete"))
                 .on_click(move |_, window, cx| delete(id, window, cx)),
             )
         })
@@ -502,7 +503,7 @@ fn reactions(
         .ghost()
         .small()
         .label("🙂")
-        .tooltip("Reagieren"),
+        .tooltip(t!("ui_posts.react")),
     )
     .content(move |_, _, _| picker.clone());
     row.child(popover).into_any_element()

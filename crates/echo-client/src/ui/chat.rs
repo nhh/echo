@@ -6,6 +6,7 @@
 //! kleben, beim Nachladen oben die Stelle halten) und meldet, was der Nutzer
 //! will, als [`ChatEvent`].
 
+use rust_i18n::t;
 use std::path::PathBuf;
 
 use echo_core::text::{day_label, find_links};
@@ -220,9 +221,9 @@ pub(crate) fn pasted_extension(format: ImageFormat) -> Option<&'static str> {
 #[must_use]
 pub(crate) fn unseen_label(count: u32) -> String {
     if count == 1 {
-        "1 neue Nachricht".to_owned()
+        t!("ui_chat.unseen_one").into_owned()
     } else {
-        format!("{count} neue Nachrichten")
+        t!("ui_chat.unseen_many", count = count).into_owned()
     }
 }
 
@@ -280,7 +281,7 @@ impl EventEmitter<ChatEvent> for ChatPane {}
 
 impl ChatPane {
     pub(crate) fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let input = cx.new(|cx| InputState::new(window, cx).placeholder("Nachricht schreiben …"));
+        let input = cx.new(|cx| InputState::new(window, cx).placeholder(t!("ui_chat.write")));
         let enter = cx.subscribe_in(&input, window, |this, _, event: &InputEvent, window, cx| {
             if matches!(event, InputEvent::PressEnter { shift: false, .. }) {
                 this.send(window, cx);
@@ -482,7 +483,7 @@ impl ChatPane {
             files: true,
             directories: false,
             multiple: true,
-            prompt: Some("Bild senden".into()),
+            prompt: Some(t!("ui_chat.send_image").into()),
         });
         cx.spawn(async move |this, cx| {
             if let Ok(Ok(Some(paths))) = picked.await {
@@ -543,7 +544,7 @@ impl ChatPane {
         let muted = cx.theme().muted_foreground;
         match entry {
             Entry::Day(label) => divider(label, cx.theme().border, muted),
-            Entry::New => divider("Neu", cx.theme().danger, cx.theme().danger),
+            Entry::New => divider(&t!("ui_chat.new"), cx.theme().danger, cx.theme().danger),
             Entry::System(line) => h_flex()
                 .gap_2()
                 .pl(px(AVATAR_W + AVATAR_GAP))
@@ -750,7 +751,7 @@ impl ChatPane {
                     .ghost()
                     .small()
                     .label("🙂")
-                    .tooltip("Reagieren"),
+                    .tooltip(t!("ui_chat.react")),
             )
             .content({
                 let picker = self.picker.clone();
@@ -814,7 +815,7 @@ impl ChatPane {
                             .ghost()
                             .xsmall()
                             .icon(IconName::X)
-                            .tooltip("Gespräch schließen")
+                            .tooltip(t!("ui_chat.close_conversation"))
                             .on_click(cx.listener(move |_, _, _, cx| {
                                 cx.stop_propagation();
                                 cx.emit(ChatEvent::Close(index));
@@ -1102,7 +1103,7 @@ fn with_copy_menu(line: gpui_kit::Stateful<gpui_kit::Div>, text: String) -> AnyE
     line.context_menu(move |menu, _, _| {
         let text = text.clone();
         menu.item(
-            PopupMenuItem::new("Text kopieren")
+            PopupMenuItem::new(t!("ui_chat.copy_text"))
                 .icon(IconName::Copy)
                 .on_click(move |_, _, cx| {
                     cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
@@ -1155,7 +1156,7 @@ impl Render for ChatPane {
                         Button::new("image")
                             .ghost()
                             .icon(IconName::ImagePlus)
-                            .tooltip("Bild senden")
+                            .tooltip(t!("ui_chat.send_image"))
                             .on_click(cx.listener(|_, _, _, cx| Self::pick_images(cx))),
                     )
                     .child(
@@ -1168,7 +1169,7 @@ impl Render for ChatPane {
                         Button::new("send")
                             .primary()
                             .icon(IconName::SendHorizontal)
-                            .tooltip("Senden")
+                            .tooltip(t!("ui_chat.send"))
                             .disabled(!has_text)
                             .on_click(cx.listener(|this, _, window, cx| this.send(window, cx))),
                     ),

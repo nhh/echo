@@ -13,9 +13,7 @@ use crate::min_delay::{MinDelay, Start};
 use echo_core::{FileListing, TransferProgress};
 use echo_protocol::FileEntryDto;
 use parking_lot::Mutex;
-
-/// Beschriftung der Wurzelstufe im Pfad.
-const ROOT_LABEL: &str = "Dateien";
+use rust_i18n::t;
 
 /// Eine Stufe im Pfad ueber der Liste.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -211,7 +209,7 @@ impl FilesModel {
     #[must_use]
     pub fn breadcrumb(&self) -> Vec<Crumb> {
         let mut crumbs = vec![Crumb {
-            label: ROOT_LABEL.to_owned(),
+            label: t!("files.root").into_owned(),
             path: String::new(),
         }];
         let mut path = String::new();
@@ -269,7 +267,7 @@ pub fn plan_upload(base: &str, root: &Path) -> std::io::Result<UploadPlan> {
     let name = root
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
-        .ok_or_else(|| std::io::Error::other("Ordner ohne Namen."))?;
+        .ok_or_else(|| std::io::Error::other(t!("files.unnamed_folder").into_owned()))?;
     walk(base, &name, root, &mut plan)?;
     Ok(plan)
 }
@@ -289,16 +287,6 @@ fn walk(parent: &str, name: &str, dir: &Path, plan: &mut UploadPlan) -> std::io:
         }
     }
     Ok(())
-}
-
-/// "1 Datei", "3 Dateien" und so weiter.
-#[must_use]
-pub fn count(n: usize, one: &str, many: &str) -> String {
-    if n == 1 {
-        format!("1 {one}")
-    } else {
-        format!("{n} {many}")
-    }
 }
 
 /// "Heute, 19:04" und so weiter fuer einen Zeitpunkt in Unix-Millisekunden.
@@ -465,13 +453,11 @@ impl Transfers {
                 false
             }
             TransferState::Failed(error) => {
-                let verb = match t.direction {
-                    Direction::Up => "Hochladen",
-                    Direction::Down => "Herunterladen",
+                let line = match t.direction {
+                    Direction::Up => t!("files.upload_failed", name = t.name, error = error),
+                    Direction::Down => t!("files.download_failed", name = t.name, error = error),
                 };
-                finished
-                    .failures
-                    .push(format!("{verb} von {} fehlgeschlagen: {error}", t.name));
+                finished.failures.push(line.into_owned());
                 false
             }
             TransferState::Waiting | TransferState::Running => true,
@@ -584,7 +570,7 @@ mod tests {
         let crumbs = files.breadcrumb();
         let paths: Vec<_> = crumbs.iter().map(|c| c.path.as_str()).collect();
         assert_eq!(paths, ["", "Raid", "Raid/Logs"]);
-        assert_eq!(crumbs[0].label, ROOT_LABEL);
+        assert_eq!(crumbs[0].label, t!("files.root"));
         assert_eq!(join("", "a"), "a");
     }
 
@@ -600,8 +586,6 @@ mod tests {
         assert_eq!(free_name(dir, "b.txt", exists), dir.join("b.txt"));
         assert_eq!(free_name(dir, "a.txt", exists), dir.join("a (3).txt"));
         assert_eq!(free_name(dir, "Makefile", exists), dir.join("Makefile (2)"));
-        assert_eq!(count(1, "Datei", "Dateien"), "1 Datei");
-        assert_eq!(count(3, "Datei", "Dateien"), "3 Dateien");
     }
 
     #[test]

@@ -14,6 +14,8 @@ use gpui_kit::{
     MouseButton, ParentElement as _, Render, SharedString, Styled as _, Window, div, px,
 };
 
+use rust_i18n::t;
+
 use super::ClientView;
 use crate::dock::{Edge, map};
 
@@ -114,7 +116,7 @@ impl Render for DockForm {
             .child(
                 Field::new().label_indent(false).child(
                     Switch::new("docked")
-                        .label("Leiste zeigen: immer oben, Klicks gehen durch")
+                        .label(t!("ui_dock_dialog.docked").into_owned())
                         .checked(docked)
                         .on_click(cx.listener(|this, on: &bool, _, cx| {
                             let (_, display, edge) = this.current(cx);
@@ -124,21 +126,23 @@ impl Render for DockForm {
             )
             .child(
                 Field::new()
-                    .label("Bildschirm")
+                    .label(t!("ui_dock_dialog.monitor").into_owned())
                     .child(self.map(display.as_deref(), map_w, cx)),
             )
             .child(
-                Field::new().label("Kante").child(
-                    RadioGroup::horizontal("edge")
-                        .children(EDGES.map(Edge::label))
-                        .selected_index(edge_at)
-                        .on_click(cx.listener(|this, at: &usize, _, cx| {
-                            if let Some(edge) = EDGES.get(*at) {
-                                let (docked, display, _) = this.current(cx);
-                                this.change(docked, display, *edge, cx);
-                            }
-                        })),
-                ),
+                Field::new()
+                    .label(t!("ui_dock_dialog.edge").into_owned())
+                    .child(
+                        RadioGroup::horizontal("edge")
+                            .children(EDGES.map(|e| e.label().into_owned()))
+                            .selected_index(edge_at)
+                            .on_click(cx.listener(|this, at: &usize, _, cx| {
+                                if let Some(edge) = EDGES.get(*at) {
+                                    let (docked, display, _) = this.current(cx);
+                                    this.change(docked, display, *edge, cx);
+                                }
+                            })),
+                    ),
             )
     }
 }
@@ -154,7 +158,7 @@ pub(super) fn open(
     window.open_dialog(cx, move |dialog, window, _| {
         let (close, done) = (closed.clone(), closed.clone());
         dialog
-            .title("Leiste am Bildschirmrand")
+            .title(t!("ui_dock_dialog.title"))
             .w(super::dialog_w(DIALOG_W, window))
             .child(form.clone())
             .on_close(move |_, _, cx| {
@@ -163,14 +167,17 @@ pub(super) fn open(
                     v.sync_dock(cx);
                 });
             })
-            .footer(Button::new("dock-done").primary().label("Fertig").on_click(
-                move |_, window, cx| {
-                    done.update(cx, |v, cx| {
-                        v.docking.state.configuring(false);
-                        v.sync_dock(cx);
-                    });
-                    window.close_dialog(cx);
-                },
-            ))
+            .footer(
+                Button::new("dock-done")
+                    .primary()
+                    .label(t!("ui_dock_dialog.done").into_owned())
+                    .on_click(move |_, window, cx| {
+                        done.update(cx, |v, cx| {
+                            v.docking.state.configuring(false);
+                            v.sync_dock(cx);
+                        });
+                        window.close_dialog(cx);
+                    }),
+            )
     });
 }

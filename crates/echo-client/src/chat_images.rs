@@ -7,17 +7,18 @@ use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
 use echo_protocol::{ImageFormat, Wire};
+use rust_i18n::t;
 
 /// Warum ein Bild nicht in den Chat darf. Der Text steht so im Chat.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum ImageRefusal {
-    #[error("Ordner lassen sich nicht in den Chat schicken.")]
+    #[error("{}", t!("chat_images.folder"))]
     Folder,
-    #[error("Die Datei gibt es nicht mehr.")]
+    #[error("{}", t!("chat_images.missing"))]
     Missing,
-    #[error("Bilder dürfen höchstens 16 MB groß sein.")]
+    #[error("{}", t!("chat_images.too_large"))]
     TooLarge,
-    #[error("Das ist kein Bild (erlaubt sind PNG, JPEG, GIF, WebP und BMP).")]
+    #[error("{}", t!("chat_images.not_an_image"))]
     NotAnImage,
 }
 
@@ -54,7 +55,11 @@ pub fn viewable_copy(cached: &Path, dir: &Path) -> std::io::Result<PathBuf> {
         Some(ImageFormat::Gif) => "gif",
         Some(ImageFormat::WebP) => "webp",
         Some(ImageFormat::Bmp) => "bmp",
-        None => return Err(std::io::Error::other("Das ist kein Bild.")),
+        None => {
+            return Err(std::io::Error::other(
+                t!("chat_images.not_an_image").into_owned(),
+            ));
+        }
     };
     let name = cached.file_name().unwrap_or_default().to_string_lossy();
     std::fs::create_dir_all(dir)?;
@@ -97,7 +102,7 @@ pub fn refusal_line(path: &Path, refusal: &ImageRefusal) -> String {
         || path.display().to_string(),
         |n| n.to_string_lossy().into_owned(),
     );
-    format!("„{name}“: {refusal}")
+    t!("chat_images.refusal_line", name = name, refusal = refusal).into_owned()
 }
 
 #[cfg(test)]

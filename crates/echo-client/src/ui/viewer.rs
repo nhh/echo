@@ -3,6 +3,7 @@
 //! das, was hinter einem Element liegt). Pfeile und Pfeiltasten blaettern,
 //! Escape oder ein Klick daneben schliesst.
 
+use rust_i18n::t;
 use std::collections::HashMap;
 use std::path::PathBuf;
 
@@ -129,7 +130,7 @@ impl ImageViewer {
     }
 }
 
-fn round_button(id: &'static str, icon: IconName, tip: &'static str) -> Button {
+fn round_button(id: &'static str, icon: IconName, tip: std::borrow::Cow<'static, str>) -> Button {
     Button::new(id)
         .ghost()
         .icon(icon)
@@ -221,27 +222,31 @@ impl Render for ImageViewer {
                             round_button(
                                 "viewer-open",
                                 IconName::ExternalLink,
-                                "Im Bildbetrachter öffnen",
+                                t!("ui_viewer.open_external"),
                             )
                             .on_click(move |_, _, cx| open_picture(path.clone(), cx)),
                         )
                     })
                     .child(
-                        round_button("viewer-close", IconName::X, "Schließen (Esc)")
+                        round_button("viewer-close", IconName::X, t!("ui_viewer.close"))
                             .on_click(cx.listener(|_, _, _, cx| cx.emit(Closed))),
                     ),
             )
             .when(many, |v| {
                 v.child(
                     nav_slot("viewer-back-slot", size.height).left_4().child(
-                        round_button("viewer-back", IconName::ChevronLeft, "Vorheriges (←)")
-                            .large()
-                            .on_click(cx.listener(|this, _, _, cx| this.go(false, cx))),
+                        round_button(
+                            "viewer-back",
+                            IconName::ChevronLeft,
+                            t!("ui_viewer.previous"),
+                        )
+                        .large()
+                        .on_click(cx.listener(|this, _, _, cx| this.go(false, cx))),
                     ),
                 )
                 .child(
                     nav_slot("viewer-next-slot", size.height).right_4().child(
-                        round_button("viewer-next", IconName::ChevronRight, "Nächstes (→)")
+                        round_button("viewer-next", IconName::ChevronRight, t!("ui_viewer.next"))
                             .large()
                             .on_click(cx.listener(|this, _, _, cx| this.go(true, cx))),
                     ),

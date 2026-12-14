@@ -8,13 +8,14 @@ use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::component::radio::RadioGroup;
 use gpui_kit::component::{WindowExt as _, h_flex};
 use gpui_kit::{
-    App, AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render, Styled as _,
-    Window,
+    App, AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render, SharedString,
+    Styled as _, Window,
 };
+use rust_i18n::t;
 
 use super::ClientView;
 use crate::client::Client;
-use crate::people::BAN_DURATIONS;
+use crate::people::ban_durations;
 
 const DIALOG_W: f32 = 420.0;
 
@@ -23,8 +24,8 @@ const DIALOG_W: f32 = 420.0;
 #[derive(Debug, Clone)]
 pub(super) struct Ask {
     pub(super) title: String,
-    pub(super) label: &'static str,
-    pub(super) confirm: &'static str,
+    pub(super) label: SharedString,
+    pub(super) confirm: SharedString,
     pub(super) run: fn(&mut Client, u16, &str),
 }
 
@@ -37,7 +38,8 @@ pub(super) fn open_text(
     window: &mut Window,
     cx: &mut App,
 ) {
-    let input = cx.new(|cx| InputState::new(window, cx).placeholder("Optional"));
+    let input =
+        cx.new(|cx| InputState::new(window, cx).placeholder(t!("ui_people_dialog.optional")));
     input.update(cx, |s, cx| s.focus(window, cx));
     window.open_dialog(cx, move |dialog, window, _| {
         let (send, text) = (view.clone(), input.clone());
@@ -45,8 +47,14 @@ pub(super) fn open_text(
         dialog
             .title(ask.title.clone())
             .w(super::dialog_w(DIALOG_W, window))
-            .child(Form::new().child(Field::new().label(ask.label).child(Input::new(&input))))
-            .footer(footer(ask.confirm, move |window, cx| {
+            .child(
+                Form::new().child(
+                    Field::new()
+                        .label(ask.label.clone())
+                        .child(Input::new(&input)),
+                ),
+            )
+            .footer(footer(ask.confirm.clone(), move |window, cx| {
                 let value = text.read(cx).value().to_string();
                 send.update(cx, |v, cx| {
                     run(v.client_mut(), client, &value);
@@ -58,7 +66,7 @@ pub(super) fn open_text(
 
 /// Abbrechen und Bestaetigen; `confirm` schliesst den Dialog danach.
 fn footer(
-    confirm: &'static str,
+    confirm: impl Into<SharedString>,
     run: impl Fn(&mut Window, &mut App) + 'static,
 ) -> impl IntoElement {
     h_flex()
@@ -66,7 +74,7 @@ fn footer(
         .justify_end()
         .child(
             Button::new("people-cancel")
-                .label("Abbrechen")
+                .label(t!("ui_people_dialog.cancel"))
                 .on_click(|_, window, cx| window.close_dialog(cx)),
         )
         .child(
@@ -89,17 +97,23 @@ pub(crate) struct BanForm {
 impl Render for BanForm {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         Form::new()
-            .child(Field::new().label("Grund").child(Input::new(&self.reason)))
             .child(
-                Field::new().label("Dauer").child(
-                    RadioGroup::vertical("ban-duration")
-                        .children(BAN_DURATIONS.map(|(label, _)| label))
-                        .selected_index(Some(self.duration))
-                        .on_click(cx.listener(|this, at: &usize, _, cx| {
-                            this.duration = *at;
-                            cx.notify();
-                        })),
-                ),
+                Field::new()
+                    .label(t!("ui_people_dialog.reason").into_owned())
+                    .child(Input::new(&self.reason)),
+            )
+            .child(
+                Field::new()
+                    .label(t!("ui_people_dialog.duration").into_owned())
+                    .child(
+                        RadioGroup::vertical("ban-duration")
+                            .children(ban_durations().map(|(label, _)| label.into_owned()))
+                            .selected_index(Some(self.duration))
+                            .on_click(cx.listener(|this, at: &usize, _, cx| {
+                                this.duration = *at;
+                                cx.notify();
+                            })),
+                    ),
             )
     }
 }
@@ -111,7 +125,8 @@ pub(super) fn open_ban(
     window: &mut Window,
     cx: &mut App,
 ) {
-    let reason = cx.new(|cx| InputState::new(window, cx).placeholder("Optional"));
+    let reason =
+        cx.new(|cx| InputState::new(window, cx).placeholder(t!("ui_people_dialog.optional")));
     reason.update(cx, |s, cx| s.focus(window, cx));
     let form = cx.new(|_| BanForm {
         reason,
@@ -120,13 +135,13 @@ pub(super) fn open_ban(
     window.open_dialog(cx, move |dialog, window, _| {
         let (send, form_for_send) = (view.clone(), form.clone());
         dialog
-            .title(format!("{name} bannen"))
+            .title(t!("ui_people_dialog.ban_title", name = name))
             .w(super::dialog_w(DIALOG_W, window))
             .child(form.clone())
-            .footer(footer("Bannen", move |window, cx| {
+            .footer(footer(t!("ui_people_dialog.ban"), move |window, cx| {
                 let f = form_for_send.read(cx);
                 let reason = f.reason.read(cx).value().to_string();
-                let seconds = BAN_DURATIONS.get(f.duration).map_or(0, |(_, s)| *s);
+                let seconds = ban_durations().get(f.duration).map_or(0, |(_, s)| *s);
                 send.update(cx, |v, cx| {
                     v.client_mut().ban(client, &reason, seconds);
                     v.after_change(window, cx);

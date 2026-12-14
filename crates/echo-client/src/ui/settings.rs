@@ -20,6 +20,10 @@ use gpui_kit::{
     Subscription, Window, div, px,
 };
 
+use std::borrow::Cow;
+
+use rust_i18n::t;
+
 use super::ClientView;
 use crate::settings::{Appearance, Settings, Transmit};
 use crate::voice::{AudioDevice, Direction};
@@ -27,24 +31,36 @@ use crate::voice::{AudioDevice, Direction};
 const DIALOG_W: f32 = 720.0;
 /// Titel, Fusszeile und Abstaende des Dialogs um den scrollbaren Inhalt.
 const DIALOG_CHROME_H: f32 = 200.0;
-const DEFAULT_DEVICE: &str = "Standard des Systems";
 const TRANSMIT_MODES: [Transmit; 3] = [
     Transmit::VoiceActivation,
     Transmit::PushToTalk,
     Transmit::Continuous,
 ];
 const APPEARANCES: [Appearance; 3] = [Appearance::System, Appearance::Light, Appearance::Dark];
-const APPEARANCE_LABELS: [&str; 3] = ["Wie das System", "Hell", "Dunkel"];
 const ACTIVATION_MIN_DB: f32 = -60.0;
 const ACTIVATION_MAX_DB: f32 = 0.0;
 /// Verstaerkung und Lautstaerke gehen bis 200 %.
 const MAX_PERCENT: f32 = 200.0;
 const PERCENT: f32 = 100.0;
 
+/// So steht das Standardgeraet in der Auswahl.
+fn default_device() -> SharedString {
+    t!("ui_settings.default_device").into()
+}
+
+/// Die Beschriftungen in der Reihenfolge von `APPEARANCES`.
+fn appearance_labels() -> [SharedString; 3] {
+    [
+        t!("ui_settings.appearance_system").into(),
+        t!("ui_settings.appearance_light").into(),
+        t!("ui_settings.appearance_dark").into(),
+    ]
+}
+
 /// Die Namen fuer ein Auswahlfeld: zuerst das Standardgeraet, das des
 /// Systems mit Stern.
 fn device_names(devices: &[AudioDevice]) -> Vec<SharedString> {
-    std::iter::once(SharedString::from(DEFAULT_DEVICE))
+    std::iter::once(default_device())
         .chain(devices.iter().map(|d| {
             SharedString::from(if d.is_default {
                 format!("{} ★", d.name)
@@ -117,7 +133,7 @@ impl SettingsForm {
         let draft = original.clone();
         let nickname = cx.new(|cx| {
             InputState::new(window, cx)
-                .placeholder("Dein Name")
+                .placeholder(t!("ui_settings.nickname"))
                 .default_value(draft.nickname.clone())
         });
         let select =
@@ -276,52 +292,68 @@ impl SettingsForm {
         let transmit_at = TRANSMIT_MODES.iter().position(|m| *m == d.transmit_mode);
         Form::new()
             .child(
-                Field::new().label("Senden").child(
-                    RadioGroup::vertical("transmit")
-                        .children(TRANSMIT_MODES.map(Transmit::label))
-                        .selected_index(transmit_at)
-                        .on_click(cx.listener(|this, at: &usize, _, cx| {
-                            if let Some(m) = TRANSMIT_MODES.get(*at) {
-                                this.draft.transmit_mode = *m;
-                                this.preview(cx);
-                            }
-                        })),
-                ),
-            )
-            .child(
-                Field::new().label("Taste für Push-to-Talk").child(
-                    Select::new(&self.key).disabled(d.transmit_mode != Transmit::PushToTalk),
-                ),
+                Field::new()
+                    .label(t!("ui_settings.transmit").into_owned())
+                    .child(
+                        RadioGroup::vertical("transmit")
+                            .children(TRANSMIT_MODES.map(|m| m.label().into_owned()))
+                            .selected_index(transmit_at)
+                            .on_click(cx.listener(|this, at: &usize, _, cx| {
+                                if let Some(m) = TRANSMIT_MODES.get(*at) {
+                                    this.draft.transmit_mode = *m;
+                                    this.preview(cx);
+                                }
+                            })),
+                    ),
             )
             .child(
                 Field::new()
-                    .label("Mikrofon")
+                    .label(t!("ui_settings.ptt_key").into_owned())
+                    .child(
+                        Select::new(&self.key).disabled(d.transmit_mode != Transmit::PushToTalk),
+                    ),
+            )
+            .child(
+                Field::new()
+                    .label(t!("ui_settings.microphone").into_owned())
                     .child(Select::new(&self.input_device)),
             )
             .child(
                 Field::new()
-                    .label("Lautsprecher")
+                    .label(t!("ui_settings.speaker").into_owned())
                     .child(Select::new(&self.output_device)),
             )
             .child(
                 Field::new()
-                    .label(format!(
-                        "Mikrofon verstärken · {:.0} %",
-                        d.input_gain * PERCENT
-                    ))
+                    .label(
+                        t!(
+                            "ui_settings.gain",
+                            percent = format!("{:.0}", d.input_gain * PERCENT)
+                        )
+                        .into_owned(),
+                    )
                     .child(Slider::new(&self.gain)),
             )
             .child(
                 Field::new()
-                    .label(format!("Lautstärke · {:.0} %", d.output_volume * PERCENT))
+                    .label(
+                        t!(
+                            "ui_settings.volume",
+                            percent = format!("{:.0}", d.output_volume * PERCENT)
+                        )
+                        .into_owned(),
+                    )
                     .child(Slider::new(&self.volume)),
             )
             .child(
                 Field::new()
-                    .label(format!(
-                        "Schwelle der Sprachaktivierung · {:.0} dB",
-                        d.voice_activation_db
-                    ))
+                    .label(
+                        t!(
+                            "ui_settings.threshold",
+                            db = format!("{:.0}", d.voice_activation_db)
+                        )
+                        .into_owned(),
+                    )
                     .child(
                         Slider::new(&self.threshold)
                             .disabled(d.transmit_mode != Transmit::VoiceActivation),
@@ -330,7 +362,7 @@ impl SettingsForm {
             .child(
                 Field::new().label_indent(false).child(
                     Switch::new("noise")
-                        .label("Rauschen unterdrücken")
+                        .label(t!("ui_settings.noise").into_owned())
                         .checked(d.noise_suppression)
                         .on_click(cx.listener(|this, on: &bool, _, cx| {
                             this.draft.noise_suppression = *on;
@@ -346,23 +378,25 @@ impl SettingsForm {
         Form::new()
             .child(
                 Field::new()
-                    .label("Dein Name")
+                    .label(t!("ui_settings.nickname").into_owned())
                     .child(Input::new(&self.nickname)),
             )
             .child(
-                Field::new().label("Darstellung").child(
-                    RadioGroup::vertical("appearance")
-                        .children(APPEARANCE_LABELS)
-                        .selected_index(appearance_at)
-                        .on_click(cx.listener(|this, at: &usize, window, cx| {
-                            this.set_appearance(*at, window, cx);
-                        })),
-                ),
+                Field::new()
+                    .label(t!("ui_settings.appearance").into_owned())
+                    .child(
+                        RadioGroup::vertical("appearance")
+                            .children(appearance_labels())
+                            .selected_index(appearance_at)
+                            .on_click(cx.listener(|this, at: &usize, window, cx| {
+                                this.set_appearance(*at, window, cx);
+                            })),
+                    ),
             )
             .child(
                 Field::new().label_indent(false).child(
                     Switch::new("join-sounds")
-                        .label("Töne beim Betreten und Verlassen")
+                        .label(t!("ui_settings.join_sounds").into_owned())
                         .checked(d.sounds.join_leave)
                         .on_click(cx.listener(|this, on: &bool, _, cx| {
                             this.draft.sounds.join_leave = *on;
@@ -373,7 +407,7 @@ impl SettingsForm {
             .child(
                 Field::new().label_indent(false).child(
                     Switch::new("chat-sounds")
-                        .label("Ton bei neuen Nachrichten")
+                        .label(t!("ui_settings.chat_sounds").into_owned())
                         .checked(d.sounds.chat)
                         .on_click(cx.listener(|this, on: &bool, _, cx| {
                             this.draft.sounds.chat = *on;
@@ -386,7 +420,7 @@ impl SettingsForm {
                     div()
                         .text_xs()
                         .text_color(cx.theme().muted_foreground)
-                        .child("Änderungen gelten sofort; gespeichert wird mit „Übernehmen“."),
+                        .child(t!("ui_settings.hint").into_owned()),
                 ),
             )
     }
@@ -398,7 +432,7 @@ impl Render for SettingsForm {
         let narrow = crate::dock::is_narrow(f32::from(viewport.width));
         // Kleiner als der Dialogtitel, damit die Rangfolge stimmt.
         let muted = cx.theme().muted_foreground;
-        let heading = move |text: &'static str| {
+        let heading = move |text: Cow<'static, str>| {
             div()
                 .text_sm()
                 .font_semibold()
@@ -419,12 +453,18 @@ impl Render for SettingsForm {
         };
         layout
             .gap_8()
-            .child(v_flex().flex_1().gap_3().child(heading("Ton")).child(sound))
             .child(
                 v_flex()
                     .flex_1()
                     .gap_3()
-                    .child(heading("Allgemein"))
+                    .child(heading(t!("ui_settings.sound")))
+                    .child(sound),
+            )
+            .child(
+                v_flex()
+                    .flex_1()
+                    .gap_3()
+                    .child(heading(t!("ui_settings.general")))
                     .child(general),
             )
     }
@@ -442,7 +482,7 @@ pub(super) fn open(view: Entity<ClientView>, start: Start, window: &mut Window, 
     window.open_dialog(cx, move |dialog, window, _| {
         let (cancel, apply, closed) = (form.clone(), form.clone(), form.clone());
         dialog
-            .title("Einstellungen")
+            .title(t!("ui_settings.title"))
             .w(super::dialog_w(DIALOG_W, window))
             .child(form.clone())
             .on_close(move |_, window, cx| {
@@ -452,16 +492,18 @@ pub(super) fn open(view: Entity<ClientView>, start: Start, window: &mut Window, 
                 h_flex()
                     .gap_2()
                     .justify_end()
-                    .child(Button::new("settings-cancel").label("Abbrechen").on_click(
-                        move |_, window, cx| {
-                            cancel.update(cx, |f, cx| f.restore(window, cx));
-                            window.close_dialog(cx);
-                        },
-                    ))
+                    .child(
+                        Button::new("settings-cancel")
+                            .label(t!("ui_settings.cancel").into_owned())
+                            .on_click(move |_, window, cx| {
+                                cancel.update(cx, |f, cx| f.restore(window, cx));
+                                window.close_dialog(cx);
+                            }),
+                    )
                     .child(
                         Button::new("settings-apply")
                             .primary()
-                            .label("Übernehmen")
+                            .label(t!("ui_settings.apply").into_owned())
                             .on_click(move |_, window, cx| {
                                 apply.update(cx, |f, cx| f.apply(window, cx));
                                 window.close_dialog(cx);
@@ -495,11 +537,7 @@ mod tests {
         let d = devices();
         assert_eq!(
             device_names(&d),
-            [
-                SharedString::from(DEFAULT_DEVICE),
-                "Headset ★".into(),
-                "Kamera".into()
-            ]
+            [default_device(), "Headset ★".into(), "Kamera".into()]
         );
         assert_eq!(device_index(&d, None), 0);
         assert_eq!(device_index(&d, Some("b")), 2);

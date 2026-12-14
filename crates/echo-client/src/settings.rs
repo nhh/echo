@@ -5,8 +5,10 @@
 
 use echo_media::dsp::{DEFAULT_ACTIVATION_DB, TransmitMode};
 use echo_storage::{ClientDatabase, StorageError};
+use std::borrow::Cow;
 use std::time::Duration;
 
+use rust_i18n::t;
 use serde::{Deserialize, Serialize};
 
 use crate::min_delay::MIN_LOADING;
@@ -57,11 +59,11 @@ impl From<Transmit> for TransmitMode {
 impl Transmit {
     /// So steht der Modus in der Eigenleiste.
     #[must_use]
-    pub fn label(self) -> &'static str {
+    pub fn label(self) -> Cow<'static, str> {
         match self {
-            Transmit::VoiceActivation => "Sprachaktivierung",
-            Transmit::PushToTalk => "Push-to-Talk",
-            Transmit::Continuous => "Dauersenden",
+            Transmit::VoiceActivation => t!("settings.voice_activation"),
+            Transmit::PushToTalk => t!("settings.push_to_talk"),
+            Transmit::Continuous => t!("settings.continuous"),
         }
     }
 }
@@ -166,9 +168,9 @@ fn duration_ms(duration: Duration) -> u64 {
 /// Die Einstellungen liessen sich nicht lesen oder schreiben.
 #[derive(Debug, thiserror::Error)]
 pub enum SettingsError {
-    #[error("Einstellungen: {0}")]
+    #[error("{}", t!("settings.error", error = .0))]
     Storage(#[from] StorageError),
-    #[error("Einstellungen: {0}")]
+    #[error("{}", t!("settings.error", error = .0))]
     Json(#[from] serde_json::Error),
 }
 

@@ -5,6 +5,7 @@
 //! ([`Notice`]) und Rueckfragen ([`Prompt`]). So laesst sich alles ohne
 //! Fenster pruefen; die GPUI-Ansichten in `ui` lesen nur und rufen Methoden.
 
+use std::borrow::Cow;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -16,6 +17,7 @@ use echo_core::{
 };
 use echo_protocol::{Role, StreamKind};
 use echo_storage::{ClientDatabase, Favorite};
+use rust_i18n::t;
 use time::UtcOffset;
 
 use crate::channels::{Zone, placement};
@@ -137,15 +139,15 @@ impl ServerInfo {
     #[must_use]
     pub fn status(&self) -> String {
         match self.state {
-            ConnectionState::Connecting => "Verbinde …".to_owned(),
+            ConnectionState::Connecting => t!("client.connecting").into_owned(),
             ConnectionState::Connected => match self.round_trip {
                 Some(rtt) => {
                     let ms = rtt.as_millis().max(1);
-                    format!("Verbunden · {} online · {ms} ms", self.online)
+                    t!("client.status_ping", online = self.online, ms = ms).into_owned()
                 }
-                None => format!("Verbunden · {} online", self.online),
+                None => t!("client.status_online", online = self.online).into_owned(),
             },
-            ConnectionState::Disconnected => "Nicht verbunden".to_owned(),
+            ConnectionState::Disconnected => t!("client.disconnected").into_owned(),
         }
     }
 }
@@ -164,7 +166,7 @@ pub struct Me {
     /// Woran die Farbe des Kreises haengt.
     pub key: String,
     pub name: String,
-    pub mode: &'static str,
+    pub mode: Cow<'static, str>,
     /// Pegel des Mikrofons 0 bis 1.
     pub level: f32,
     pub transmitting: bool,
@@ -298,7 +300,7 @@ impl Client {
     #[must_use]
     pub fn image_state(&self, archive: &ChatArchive, image: &ChatImage) -> ChatImageState {
         self.images.as_ref().map_or_else(
-            || ChatImageState::Failed("Bild nicht verfügbar.".into()),
+            || ChatImageState::Failed(t!("client.image_unavailable").into()),
             |l| l.request(archive, image),
         )
     }
@@ -532,10 +534,10 @@ impl Client {
     /// Leert Ton und Verbindung und passt Chat und Toene an den Baum an.
     pub fn pump(&mut self) {
         while let Some(error) = self.voice.poll() {
-            self.error("Ton", &error);
+            self.error(&t!("client.title_sound"), &error);
         }
         while let Some(error) = self.screen.poll() {
-            self.error("Bildschirm", &error);
+            self.error(&t!("client.title_screen"), &error);
         }
         while let Some(event) = self.link.next_event() {
             self.handle(event);
@@ -609,10 +611,15 @@ impl Client {
         self.notices.push(if was_error {
             Notice {
                 duration: None,
-                ..Notice::timed(Intent::Error, "Getrennt", reason, ERROR_NOTICE)
+                ..Notice::timed(
+                    Intent::Error,
+                    &t!("client.title_left"),
+                    reason,
+                    ERROR_NOTICE,
+                )
             }
         } else {
-            Notice::timed(Intent::Info, "Getrennt", reason, LEAVE_NOTICE)
+            Notice::timed(Intent::Info, &t!("client.title_left"), reason, LEAVE_NOTICE)
         });
     }
 
@@ -627,10 +634,10 @@ impl Client {
                 self.timeline.clear();
                 self.chat.load(self.link.history());
                 self.chat
-                    .system(SystemKind::Info, &format!("Verbunden mit {server_name}."));
+                    .system(SystemKind::Info, &t!("client.connected_to", server = server_name));
                 self.notices.push(Notice::timed(
                     Intent::Success,
-                    "Verbunden",
+                    &t!("client.title_connected"),
                     &server_name,
                     INFO_NOTICE,
                 ));
@@ -659,7 +666,7 @@ impl Client {
             } => {
                 // Kanalwechsel sieht man im Baum; im Chat steht nur, wenn
                 // einen jemand verschoben hat (echo-24).
-                let text = format!("{invoker} hat dich nach „{to}“ verschoben.");
+                let text = t!("client.moved", invoker = invoker, to = to).into_owned();
                 self.chat.system(SystemKind::Info, &text);
             }
             EventKind::KeyframeRequested {
@@ -692,7 +699,7 @@ impl Client {
                 self.chat.add(line);
                 self.notices.push(Notice::timed(
                     Intent::Warning,
-                    &format!("{from} stupst dich an"),
+                    &t!("client.poked_by", from = from),
                     &text,
                     POKE_NOTICE,
                 ));
@@ -715,7 +722,7 @@ impl Client {
         if added && private_elsewhere {
             self.notices.push(Notice::timed(
                 Intent::Info,
-                &format!("Nachricht von {from}"),
+                &t!("client.message_from", from = from),
                 &text,
                 ERROR_NOTICE,
             ));
@@ -729,7 +736,7 @@ impl Client {
             self.files.failed(reason, Instant::now());
         }
         self.chat.system(SystemKind::Error, message);
-        self.error("Fehler", message);
+        self.error(&t!("client.title_error"), message);
     }
 
     pub(crate) fn error(&mut self, title: &str, body: &str) {
@@ -745,11 +752,11 @@ impl Client {
         };
         match Settings::load(&db) {
             Ok(s) => self.settings = s,
-            Err(e) => self.error("Einstellungen", &e.to_string()),
+            Err(e) => self.error(&t!("client.title_settings"), &e.to_string()),
         }
         match db.favorites() {
             Ok(f) => self.favorites = f,
-            Err(e) => self.error("Favoriten", &e.to_string()),
+            Err(e) => self.error(&t!("client.title_favorites"), &e.to_string()),
         }
     }
 
@@ -758,7 +765,7 @@ impl Client {
             return;
         };
         if let Err(e) = self.settings.save(db) {
-            self.error("Einstellungen", &e.to_string());
+            self.error(&t!("client.title_settings"), &e.to_string());
         }
     }
 
@@ -810,7 +817,7 @@ impl Client {
         if let Some(db) = &self.store.db
             && let Err(e) = db.save_favorite(&favorite)
         {
-            self.error("Favoriten", &e.to_string());
+            self.error(&t!("client.title_favorites"), &e.to_string());
             return;
         }
         self.favorites.retain(|f| f.address != favorite.address);
@@ -818,7 +825,7 @@ impl Client {
         self.favorites.push(favorite);
         self.notices.push(Notice::timed(
             Intent::Success,
-            "Favorit gespeichert",
+            &t!("client.favorite_saved"),
             &name,
             INFO_NOTICE,
         ));
@@ -828,7 +835,7 @@ impl Client {
         if let Some(db) = &self.store.db
             && let Err(e) = db.remove_favorite(address)
         {
-            self.error("Favoriten", &e.to_string());
+            self.error(&t!("client.title_favorites"), &e.to_string());
             return;
         }
         self.favorites.retain(|f| f.address != address);
@@ -869,7 +876,10 @@ impl Client {
     /// Thema oder Passwort heisst keins.
     pub fn create_channel(&mut self, draft: ChannelDraft) {
         let Some(name) = channel_name(&draft.name) else {
-            self.error("Kanal anlegen", MISSING_NAME);
+            self.error(
+                &t!("client.title_create_channel"),
+                &t!("client.missing_name"),
+            );
             return;
         };
         self.link.perform(Action::CreateChannel(ChannelDraft {
@@ -887,7 +897,7 @@ impl Client {
             return;
         }
         let Some(name) = channel_name(&edit.name) else {
-            self.error("Kanal bearbeiten", MISSING_NAME);
+            self.error(&t!("client.title_edit_channel"), &t!("client.missing_name"));
             return;
         };
         self.link.perform(Action::EditChannel {
@@ -1102,7 +1112,10 @@ impl Client {
                 .file_stem()
                 .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
             let Some(name) = echo_protocol::Wire::emoji_name_from(&stem) else {
-                self.error("Emojis", &format!("„{stem}“ ergibt keinen Emoji-Namen."));
+                self.error(
+                    &t!("client.title_emojis"),
+                    &t!("client.bad_emoji_name", stem = stem),
+                );
                 continue;
             };
             let transfer = self.image_sends.add(crate::files::Direction::Up, &name);
@@ -1164,10 +1177,8 @@ impl Client {
                 let snapshot = self.link.snapshot();
                 let found = snapshot.clients.iter().find(|c| &c.fingerprint == peer);
                 if found.is_none() {
-                    self.chat.system(
-                        SystemKind::Info,
-                        "Der Gesprächspartner ist nicht mehr online.",
-                    );
+                    self.chat
+                        .system(SystemKind::Info, &t!("client.partner_offline"));
                 }
                 found.map(|c| ChatTarget::Client(c.id))
             }
@@ -1303,9 +1314,9 @@ impl Client {
 /// Wie das Anstupsen im Chat steht: "stupst dich an: „Text“".
 fn poke_text(text: &str) -> String {
     if text.is_empty() {
-        "stupst dich an".to_owned()
+        t!("client.poke").into_owned()
     } else {
-        format!("stupst dich an: „{text}“")
+        t!("client.poke_text", text = text).into_owned()
     }
 }
 
@@ -1330,8 +1341,6 @@ pub struct ChannelEdit {
 
 /// Kein Limit fuer Plaetze im Kanal.
 pub const UNLIMITED: i32 = -1;
-
-const MISSING_NAME: &str = "Der Kanal braucht einen Namen.";
 
 /// Der Name ohne Leerraum aussen; `None`, wenn nichts bleibt.
 fn channel_name(name: &str) -> Option<String> {

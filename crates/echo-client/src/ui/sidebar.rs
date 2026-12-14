@@ -19,6 +19,8 @@ use gpui_kit::{
     prelude::FluentBuilder as _, px,
 };
 
+use rust_i18n::t;
+
 use super::ClientView;
 use crate::channels::{ChannelRights, top_level_rights};
 use crate::client::{Me, Presence, ServerInfo};
@@ -90,8 +92,8 @@ fn tabs(active: NarrowTab, cx: &mut Context<ClientView>) -> impl IntoElement {
             };
             cx.notify();
         }))
-        .child(Tab::new().label("Kanäle"))
-        .child(Tab::new().label("Chat"))
+        .child(Tab::new().label(t!("ui_sidebar.channels")))
+        .child(Tab::new().label(t!("ui_sidebar.chat")))
 }
 
 /// Was der Kopf vom Andocken wissen muss.
@@ -133,9 +135,9 @@ fn panel_buttons(panel: PanelState, cx: &mut Context<ClientView>) -> impl IntoEl
                 })
                 .selected(panel.pinned)
                 .tooltip(if panel.pinned {
-                    "Nicht mehr anheften"
+                    t!("ui_sidebar.unpin")
                 } else {
-                    "Anheften: bleibt offen"
+                    t!("ui_sidebar.pin")
                 })
                 .on_click(cx.listener(|this, _, _, cx| this.toggle_pin(cx))),
         )
@@ -144,7 +146,7 @@ fn panel_buttons(panel: PanelState, cx: &mut Context<ClientView>) -> impl IntoEl
                 .ghost()
                 .small()
                 .icon(fold)
-                .tooltip("Einklappen")
+                .tooltip(t!("ui_sidebar.fold"))
                 .on_click(cx.listener(|this, _, _, cx| this.toggle_panel(cx))),
         )
         .child(
@@ -152,7 +154,7 @@ fn panel_buttons(panel: PanelState, cx: &mut Context<ClientView>) -> impl IntoEl
                 .ghost()
                 .small()
                 .icon(IconName::Unplug)
-                .tooltip("Leiste lösen")
+                .tooltip(t!("ui_sidebar.undock"))
                 .on_click(cx.listener(|this, _, _, cx| this.undock(cx))),
         )
 }
@@ -180,51 +182,53 @@ fn header(
         .ghost()
         .small()
         .icon(IconName::Ellipsis)
-        .tooltip("Menü")
+        .tooltip(t!("ui_sidebar.menu"))
         .dropdown_menu(move |menu, _, _| {
             let (connect, settings, disconnect) = (view.clone(), view.clone(), view.clone());
             let (dock, channel) = (view.clone(), view.clone());
             let emojis = view.clone();
-            menu.item(
-                PopupMenuItem::new("Verbinden …").on_click(move |_, window, cx| {
+            menu.item(PopupMenuItem::new(t!("ui_sidebar.connect")).on_click(
+                move |_, window, cx| {
                     connect.update(cx, |v, cx| v.open_connect(window, cx));
-                }),
-            )
-            .item(
-                PopupMenuItem::new("Einstellungen …").on_click(move |_, window, cx| {
+                },
+            ))
+            .item(PopupMenuItem::new(t!("ui_sidebar.settings_dots")).on_click(
+                move |_, window, cx| {
                     settings.update(cx, |v, cx| v.open_settings(window, cx));
-                }),
-            )
+                },
+            ))
             .item(
-                PopupMenuItem::new("Leiste am Bildschirmrand …")
+                PopupMenuItem::new(t!("ui_sidebar.dock"))
                     .disabled(!panel.available)
                     .on_click(move |_, window, cx| {
                         dock.update(cx, |v, cx| v.open_dock(window, cx));
                     }),
             )
             .item(
-                PopupMenuItem::new("Kanal anlegen …")
+                PopupMenuItem::new(t!("ui_sidebar.create_channel"))
                     .disabled(!connected || !rights.create)
                     .on_click(move |_, window, cx| {
                         super::channel_dialog::open_create(channel.clone(), 0, rights, window, cx);
                     }),
             )
             .when(emoji_admin, |menu| {
-                menu.item(
-                    PopupMenuItem::new("Eigene Emojis …").on_click(move |_, window, cx| {
+                menu.item(PopupMenuItem::new(t!("ui_sidebar.emojis")).on_click(
+                    move |_, window, cx| {
                         super::emoji_dialog::open(&emojis, window, cx);
-                    }),
-                )
+                    },
+                ))
             })
             .separator()
-            .item(PopupMenuItem::new("Trennen").disabled(!connected).on_click(
-                move |_, window, cx| {
-                    disconnect.update(cx, |v, cx| {
-                        v.client.disconnect();
-                        v.after_change(window, cx);
-                    });
-                },
-            ))
+            .item(
+                PopupMenuItem::new(t!("ui_sidebar.disconnect"))
+                    .disabled(!connected)
+                    .on_click(move |_, window, cx| {
+                        disconnect.update(cx, |v, cx| {
+                            v.client.disconnect();
+                            v.after_change(window, cx);
+                        });
+                    }),
+            )
         });
     h_flex()
         .h(px(HEADER_H))
@@ -256,9 +260,9 @@ fn header(
 /// Name, Zustand und Pegel in der Eigenleiste.
 fn identity(me: &Me, cx: &mut Context<ClientView>) -> impl IntoElement {
     let presence = match me.presence {
-        Presence::Offline => "Nicht verbunden",
-        Presence::Online => me.mode,
-        Presence::Away => "Abwesend",
+        Presence::Offline => t!("ui_sidebar.offline"),
+        Presence::Online => me.mode.clone(),
+        Presence::Away => t!("ui_sidebar.away"),
     };
     let meter_color = if me.transmitting {
         cx.theme().success
@@ -305,9 +309,9 @@ fn self_bar(me: &Me, sharing: bool, cx: &mut Context<ClientView>) -> impl IntoEl
                 })
                 .selected(me.mic_muted)
                 .tooltip(if me.mic_muted {
-                    "Mikrofon an"
+                    t!("ui_sidebar.mic_on")
                 } else {
-                    "Mikrofon aus"
+                    t!("ui_sidebar.mic_off")
                 })
                 .on_click(cx.listener(|v, _, window, cx| {
                     v.client.toggle_mic();
@@ -325,9 +329,9 @@ fn self_bar(me: &Me, sharing: bool, cx: &mut Context<ClientView>) -> impl IntoEl
                 })
                 .selected(me.speaker_muted)
                 .tooltip(if me.speaker_muted {
-                    "Ton an"
+                    t!("ui_sidebar.sound_on")
                 } else {
-                    "Ton aus"
+                    t!("ui_sidebar.sound_off")
                 })
                 .on_click(cx.listener(|v, _, window, cx| {
                     v.client.toggle_speaker();
@@ -346,7 +350,7 @@ fn self_bar(me: &Me, sharing: bool, cx: &mut Context<ClientView>) -> impl IntoEl
                 .icon(IconName::Moon)
                 .selected(me.presence == Presence::Away)
                 .disabled(me.presence == Presence::Offline)
-                .tooltip("Abwesend")
+                .tooltip(t!("ui_sidebar.away"))
                 .on_click(cx.listener(|v, _, window, cx| {
                     v.client.toggle_away();
                     v.after_change(window, cx);
@@ -357,7 +361,7 @@ fn self_bar(me: &Me, sharing: bool, cx: &mut Context<ClientView>) -> impl IntoEl
                 .ghost()
                 .small()
                 .icon(IconName::Settings)
-                .tooltip("Einstellungen")
+                .tooltip(t!("ui_sidebar.settings"))
                 .on_click(cx.listener(|v, _, window, cx| v.open_settings(window, cx))),
         );
     v_flex()

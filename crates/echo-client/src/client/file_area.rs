@@ -7,6 +7,7 @@ use std::time::Instant;
 
 use echo_core::text::FileKind;
 use echo_protocol::FileEntryDto;
+use rust_i18n::t;
 
 use super::{Client, ERROR_NOTICE, Intent, Notice};
 use crate::files::{Direction, FilesModel, Transfers, free_name, join, plan_upload};
@@ -54,7 +55,7 @@ impl Client {
         for failure in finished.failures {
             self.notices.push(Notice::timed(
                 Intent::Error,
-                "Dateien",
+                &t!("client_file_area.title"),
                 &failure,
                 ERROR_NOTICE,
             ));
@@ -131,7 +132,10 @@ impl Client {
             return;
         }
         if std::fs::create_dir_all(&dir).is_err() {
-            self.error("Dateien", "Kein Platz für die Ansicht.");
+            self.error(
+                &t!("client_file_area.title"),
+                &t!("client_file_area.no_space"),
+            );
             return;
         }
         let transfer = self.transfers.add(Direction::Down, &entry.name);
@@ -194,7 +198,10 @@ impl Client {
         let plan = match plan_upload(self.files.folder(), root) {
             Ok(plan) => plan,
             Err(e) => {
-                self.error("Dateien", &format!("Ordner nicht lesbar: {e}"));
+                self.error(
+                    &t!("client_file_area.title"),
+                    &t!("client_file_area.unreadable", error = e),
+                );
                 return;
             }
         };

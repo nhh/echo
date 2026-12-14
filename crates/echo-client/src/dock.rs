@@ -5,9 +5,11 @@
 //! (GPUI und die Stile von Windows) stehen in `ui::edge` und
 //! `echo_devices::window`; hier ist nichts davon.
 
+use std::borrow::Cow;
 use std::time::{Duration, Instant};
 
 use echo_devices::video::{MonitorInfo, Rect};
+use rust_i18n::t;
 use serde::{Deserialize, Serialize};
 
 /// An welche Kante die Leiste kommt; oben und unten gibt es nicht, wie im
@@ -22,10 +24,10 @@ pub enum Edge {
 impl Edge {
     /// So steht die Kante in der Auswahl.
     #[must_use]
-    pub fn label(self) -> &'static str {
+    pub fn label(self) -> Cow<'static, str> {
         match self {
-            Edge::Right => "Rechts",
-            Edge::Left => "Links",
+            Edge::Right => t!("dock.right"),
+            Edge::Left => t!("dock.left"),
         }
     }
 }
@@ -334,7 +336,7 @@ impl BarInfo {
     #[must_use]
     pub fn offline(mute: MuteLevel) -> Self {
         Self {
-            channel: "Nicht verbunden".to_owned(),
+            channel: t!("dock.disconnected").into_owned(),
             occupancy: String::new(),
             people: Vec::new(),
             mute,

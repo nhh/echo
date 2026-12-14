@@ -3,6 +3,7 @@
 //! `VideoUplink` ein. Steht das Bild still, schickt Windows nichts; dann
 //! kodiert der Thread das letzte Bild neu, wenn jemand ein Keyframe will.
 
+use rust_i18n::t;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU16, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender};
@@ -21,9 +22,6 @@ use super::super::voice::WakeCell;
 /// So oft schaut der Thread nach Haltesignal und Keyframe-Wunsch, wenn
 /// keine Bilder kommen.
 const IDLE_TICK: Duration = Duration::from_millis(200);
-
-/// So heisst der Stream bei den anderen.
-const TITLE: &str = "Bildschirm";
 
 /// Ein aufgenommenes Bild, kopiert aus dem Puffer von Windows.
 pub(super) struct Captured {
@@ -99,7 +97,7 @@ impl Encoding {
             bgra_to_i420(&bgra, picture);
         }
         self.again(keyframe)
-            .unwrap_or_else(|| Err("Kein Encoder.".into()))
+            .unwrap_or_else(|| Err(t!("screen_sender.no_encoder").into_owned()))
     }
 
     /// Das letzte Bild noch einmal, etwa als Keyframe fuer einen neuen
@@ -146,7 +144,7 @@ impl Pump {
         let mut encoding = Encoding::new(VideoQuality::default(), STANDARD_FPS);
         while !self.stop.load(Ordering::Acquire) {
             if self.closed.load(Ordering::Acquire) {
-                return self.fail("Das geteilte Fenster wurde geschlossen.".into());
+                return self.fail(t!("screen_sender.window_closed").into_owned());
             }
             let wanted = self.keyframe.swap(false, Ordering::AcqRel);
             let encoded = match self.frames.recv_timeout(IDLE_TICK) {
@@ -169,7 +167,7 @@ impl Pump {
                         Queued::Sent => {}
                         Queued::Dropped => self.keyframe.store(true, Ordering::Release),
                         Queued::Closed => {
-                            return self.fail("Die Verbindung für den Bildschirm brach ab.".into());
+                            return self.fail(t!("screen_sender.connection_lost").into_owned());
                         }
                     }
                 }
@@ -213,7 +211,7 @@ impl Sharing {
         let opening = session.clone();
         runtime.spawn(async move {
             let opened = opening
-                .open_video_uplink(StreamKind::Screen, TITLE)
+                .open_video_uplink(StreamKind::Screen, &t!("screen_sender.title"))
                 .await
                 .map_err(|e| e.to_string());
             let _ = uplink_ready.send(opened);

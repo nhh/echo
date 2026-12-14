@@ -2,6 +2,8 @@
 //! Kreis, Sprechring, Zeichen und Schildern. Ein Klick waehlt, ein
 //! Doppelklick betritt den Kanal oder oeffnet das private Gespraech.
 
+use std::borrow::Cow;
+
 use echo_core::{ChannelInfo, ClientInfo, ServerSnapshot};
 use echo_protocol::StreamKind;
 use gpui_kit::assets::IconName;
@@ -17,6 +19,8 @@ use gpui_kit::{
     Stateful, StatefulInteractiveElement as _, Styled as _, Window, div,
     prelude::FluentBuilder as _, px,
 };
+
+use rust_i18n::t;
 
 use super::files::DraggedFiles;
 use super::{ClientView, channel_dialog, person_menu};
@@ -45,7 +49,7 @@ pub(super) fn render(
             .p_4()
             .text_sm()
             .text_color(cx.theme().muted_foreground)
-            .child("Wähle rechts einen Server, um seine Kanäle zu sehen.")
+            .child(t!("ui_tree.no_server"))
             .into_any_element();
     }
     let all = rows(snapshot, &view.tree);
@@ -139,7 +143,7 @@ fn channel_menu(
     owner: &Entity<ClientView>,
 ) -> PopupMenu {
     let id = channel.id;
-    let act = |label: &'static str, icon: IconName, run: fn(&mut ClientView, u64)| {
+    let act = |label: Cow<'static, str>, icon: IconName, run: fn(&mut ClientView, u64)| {
         let owner = owner.clone();
         PopupMenuItem::new(label)
             .icon(icon)
@@ -150,7 +154,7 @@ fn channel_menu(
                 });
             })
     };
-    let mut menu = menu.item(act("Kanal beitreten", IconName::LogIn, |v, id| {
+    let mut menu = menu.item(act(t!("ui_tree.join"), IconName::LogIn, |v, id| {
         v.client.join(id);
     }));
     if rights.edit || rights.create {
@@ -159,7 +163,7 @@ fn channel_menu(
     if rights.edit {
         let (edit, info) = (owner.clone(), channel.clone());
         menu = menu.item(
-            PopupMenuItem::new("Kanal bearbeiten …")
+            PopupMenuItem::new(t!("ui_tree.edit"))
                 .icon(IconName::Pencil)
                 .on_click(move |_, window, cx| {
                     channel_dialog::open_edit(edit.clone(), &info, window, cx);
@@ -169,7 +173,7 @@ fn channel_menu(
     if rights.create {
         let create = owner.clone();
         menu = menu.item(
-            PopupMenuItem::new("Unterkanal anlegen …")
+            PopupMenuItem::new(t!("ui_tree.create_sub"))
                 .icon(IconName::Plus)
                 .on_click(move |_, window, cx| {
                     channel_dialog::open_create(create.clone(), id, rights, window, cx);
@@ -179,7 +183,7 @@ fn channel_menu(
     if rights.delete {
         let (delete, name) = (owner.clone(), channel.display_name().to_owned());
         menu = menu.separator().item(
-            PopupMenuItem::new("Kanal löschen")
+            PopupMenuItem::new(t!("ui_tree.delete"))
                 .icon(IconName::Trash)
                 .danger()
                 .on_click(move |_, window, cx| {

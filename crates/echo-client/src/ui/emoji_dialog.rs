@@ -13,6 +13,7 @@ use gpui_kit::{
     StatefulInteractiveElement as _, Styled as _, StyledImage as _, Subscription, Window, div, img,
     px,
 };
+use rust_i18n::t;
 
 use super::ClientView;
 
@@ -31,7 +32,7 @@ impl EmojiList {
             files: true,
             directories: false,
             multiple: true,
-            prompt: Some("Als Emoji hinzufügen".into()),
+            prompt: Some(t!("ui_emoji_dialog.add_as_emoji").into()),
         });
         let view = self.view.clone();
         cx.spawn_in(window, async move |_, cx| {
@@ -70,7 +71,7 @@ impl Render for EmojiList {
                 div()
                     .text_sm()
                     .text_color(muted)
-                    .child("Noch keine eigenen Emojis."),
+                    .child(t!("ui_emoji_dialog.empty")),
             );
         }
         for (name, state) in rows {
@@ -89,22 +90,15 @@ impl Render for EmojiList {
                         .primary()
                         .small()
                         .icon(IconName::Plus)
-                        .label("Hinzufügen …")
+                        .label(t!("ui_emoji_dialog.add"))
                         .on_click(cx.listener(|this, _, window, cx| this.add(window, cx))),
                 ),
             )
-            .child(
-                div()
-                    .w_full()
-                    .text_xs()
-                    .text_color(muted)
-                    .child(format!(
-                        "PNG, JPEG, GIF, WebP – bis {} MB und {} × {} px. Der Name kommt aus dem Dateinamen; Dateien lassen sich auch hierher ziehen.",
-                        Wire::MAX_EMOJI_BYTES / (1024 * 1024),
-                        Wire::MAX_EMOJI_SIDE,
-                        Wire::MAX_EMOJI_SIDE
-                    )),
-            )
+            .child(div().w_full().text_xs().text_color(muted).child(t!(
+                "ui_emoji_dialog.hint",
+                mb = Wire::MAX_EMOJI_BYTES / (1024 * 1024),
+                side = Wire::MAX_EMOJI_SIDE
+            )))
             .child(
                 div()
                     .id("emoji-rows")
@@ -154,7 +148,7 @@ fn emoji_row(
             .ghost()
             .small()
             .icon(IconName::Trash)
-            .tooltip("Löschen")
+            .tooltip(t!("ui_emoji_dialog.delete"))
             .on_click(move |_, window, cx| {
                 view.update(cx, |v, cx| {
                     v.client_mut().delete_emoji(&delete);
@@ -174,7 +168,7 @@ pub(super) fn open(view: &Entity<ClientView>, window: &mut Window, cx: &mut App)
     });
     window.open_dialog(cx, move |dialog, window, _| {
         dialog
-            .title("Eigene Emojis")
+            .title(t!("ui_emoji_dialog.title"))
             .w(super::dialog_w(DIALOG_W, window))
             .child(list.clone())
     });

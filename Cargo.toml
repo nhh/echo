@@ -60,6 +60,9 @@ getrandom = "0.2"
 x509-cert = { version = "0.2", features = ["builder"] }
 tempfile = "3"
 thiserror = "2"
+# Texte der Oberflaeche aus locales/*.yml (echo-320); gpui-kit nutzt dieselbe
+# Crate, der Baum waechst dadurch nicht.
+rust-i18n = "4.2"
 # SQLite in Rust (echo-226). Nicht das Crate `turso`: das zieht C mit. Ohne
 # Default-Features braucht turso_core `uuid` ausdruecklich, sonst baut es nicht.
 turso_core = { version = "0.8.3", default-features = false, features = [

@@ -2,6 +2,7 @@
 //! PNG (wie `UiHost.Shot`). Ein unsichtbares Fenster zeichnet ein Bild,
 //! GPUI liest es ueber `Window::render_to_image` zurueck.
 
+use rust_i18n::t;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -289,11 +290,11 @@ pub struct Shot {
 
 #[derive(Debug, thiserror::Error)]
 pub enum ShotError {
-    #[error("Fenster: {0}")]
+    #[error("{}", t!("shot.window", error = .0))]
     Window(String),
-    #[error("PNG: {0}")]
+    #[error("{}", t!("shot.png", error = .0))]
     Png(#[from] png::EncodingError),
-    #[error("Datei: {0}")]
+    #[error("{}", t!("shot.file", error = .0))]
     File(#[from] std::io::Error),
 }
 
@@ -305,6 +306,7 @@ pub fn run(shot: Shot) -> Result<(), ShotError> {
         .with_assets(gpui_kit::assets::AllAssets)
         .run(move |cx: &mut App| {
             gpui_kit::init(cx);
+            crate::init_locale();
             cx.spawn(async move |cx| {
                 let done = capture(&shot, cx).await;
                 *out.borrow_mut() = Some(done);
@@ -316,7 +318,7 @@ pub fn run(shot: Shot) -> Result<(), ShotError> {
     result
         .borrow_mut()
         .take()
-        .unwrap_or_else(|| Err(ShotError::Window("GPUI hat nicht gezeichnet".into())))
+        .unwrap_or_else(|| Err(ShotError::Window(t!("shot.not_drawn").into_owned())))
 }
 
 async fn capture(shot: &Shot, cx: &mut AsyncApp) -> Result<(), ShotError> {

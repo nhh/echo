@@ -9,6 +9,7 @@ use gpui_kit::{
     ObjectFit, ParentElement as _, Render, Stateful, StatefulInteractiveElement as _, Styled as _,
     StyledImage as _, Subscription, Window, div, img, prelude::FluentBuilder as _, px,
 };
+use rust_i18n::t;
 
 use std::path::PathBuf;
 
@@ -35,7 +36,8 @@ impl EventEmitter<Picked> for EmojiPicker {}
 
 impl EmojiPicker {
     pub(crate) fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let search = cx.new(|cx| InputState::new(window, cx).placeholder("Emoji suchen …"));
+        let search =
+            cx.new(|cx| InputState::new(window, cx).placeholder(t!("ui_emoji_picker.search")));
         let typed = cx.subscribe(&search, |this, input, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change) {
                 this.query = input.read(cx).value().to_string();
@@ -154,9 +156,20 @@ impl Render for EmojiPicker {
                     .h(px(LIST_H))
                     .overflow_y_scroll()
                     .when(has_custom, |d| {
-                        d.child(div().text_xs().text_color(muted).child("Server"))
-                            .child(own)
-                            .child(div().mt_1().text_xs().text_color(muted).child("Standard"))
+                        d.child(
+                            div()
+                                .text_xs()
+                                .text_color(muted)
+                                .child(t!("ui_emoji_picker.server")),
+                        )
+                        .child(own)
+                        .child(
+                            div()
+                                .mt_1()
+                                .text_xs()
+                                .text_color(muted)
+                                .child(t!("ui_emoji_picker.standard")),
+                        )
                     })
                     .child(list)
                     .when(empty && !has_custom, |d| {
@@ -164,7 +177,7 @@ impl Render for EmojiPicker {
                             div()
                                 .text_sm()
                                 .text_color(cx.theme().muted_foreground)
-                                .child("Kein Emoji gefunden."),
+                                .child(t!("ui_emoji_picker.none_found")),
                         )
                     }),
             )

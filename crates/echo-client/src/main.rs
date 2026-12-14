@@ -13,6 +13,7 @@ use std::sync::Arc;
 
 use anyhow::{Context as _, anyhow};
 use clap::Parser;
+use echo_client::cli::{self, parse_size, parse_view};
 use echo_client::paths::ClientPaths;
 use echo_client::screen::LiveScreen;
 use echo_client::shot::{self, Shot, View};
@@ -58,27 +59,6 @@ struct Args {
     selftest: bool,
 }
 
-fn parse_view(value: &str) -> Result<View, String> {
-    View::parse(value).ok_or_else(|| {
-        let names: Vec<_> = View::ALL.iter().map(|v| v.name()).collect();
-        format!("eins von {} erwartet", names.join(", "))
-    })
-}
-
-/// „1280x800“; beide Kanten zwischen 200 und 8000.
-fn parse_size(value: &str) -> Result<(f32, f32), String> {
-    let edge = |v: &str| {
-        v.trim()
-            .parse::<f32>()
-            .ok()
-            .filter(|v| (200.0..=8000.0).contains(v))
-    };
-    value
-        .split_once(['x', '×'])
-        .and_then(|(w, h)| Some((edge(w)?, edge(h)?)))
-        .ok_or_else(|| format!("BxH erwartet, nicht „{value}“"))
-}
-
 fn main() -> ExitCode {
     let args = Args::parse();
     match run(&args) {
@@ -107,14 +87,12 @@ fn run(args: &Args) -> anyhow::Result<ExitCode> {
             dark: args.dark,
             size: args.size,
         })
-        .with_context(|| format!("{} nicht schreibbar", path.display()))?;
+        .with_context(|| cli::not_writable(path))?;
         return Ok(ExitCode::SUCCESS);
     }
     let paths = match &args.data {
         Some(root) => ClientPaths::in_folder(root),
-        None => {
-            ClientPaths::from_profile().ok_or_else(|| anyhow!("Profilordner nicht gefunden"))?
-        }
+        None => ClientPaths::from_profile().ok_or_else(|| anyhow!(cli::no_profile()))?,
     };
     let runtime = tokio::runtime::Runtime::new().context("tokio")?;
     // Session und Ton wecken die Ansicht ueber denselben Wecker.
@@ -147,6 +125,7 @@ fn run(args: &Args) -> anyhow::Result<ExitCode> {
         .with_assets(gpui_kit::assets::AllAssets)
         .run(move |cx: &mut App| {
             gpui_kit::init(cx);
+            echo_client::init_locale();
             let bounds = Bounds::centered(None, size(px(shot::SIZE.0), px(shot::SIZE.1)), cx);
             let options = WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),

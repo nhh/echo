@@ -23,10 +23,11 @@ use gpui_kit::{
     SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
     prelude::FluentBuilder as _, px,
 };
+use rust_i18n::t;
 use time::OffsetDateTime;
 
 use super::ClientView;
-use crate::files::{Direction, TransferState, count, join, uploaded_label};
+use crate::files::{Direction, TransferState, join, uploaded_label};
 
 const ROW_H: f32 = 44.0;
 /// Innenrand einer Zeile, damit die Auswahlflaeche ueber den Text hinausgeht.
@@ -56,7 +57,7 @@ impl Render for DraggedFiles {
 pub(super) fn render(view: &ClientView, narrow: bool, cx: &mut Context<ClientView>) -> AnyElement {
     let files = view.client.files();
     let body = if files.channel() == 0 {
-        note("Kein Kanal.", cx)
+        note(&t!("ui_files.no_channel"), cx)
     } else if let Some(error) = files.error() {
         div()
             .p_6()
@@ -115,15 +116,15 @@ fn empty(cx: &mut Context<ClientView>) -> AnyElement {
         .items_center()
         .justify_center()
         .text_color(cx.theme().muted_foreground)
-        .child(div().font_semibold().child("Dieser Ordner ist leer."))
+        .child(div().font_semibold().child(t!("ui_files.empty")))
         .child(
             h_flex()
                 .gap_1()
-                .child("Dateien hierher ziehen oder")
+                .child(t!("ui_files.empty_drop"))
                 .child(
                     Button::new("files-empty-upload")
                         .link()
-                        .label("hochladen")
+                        .label(t!("ui_files.empty_upload"))
                         .on_click(cx.listener(|_, _, _, cx| pick_uploads(cx))),
                 )
                 .child("."),
@@ -202,9 +203,9 @@ pub(super) fn header_actions(
         .disabled(!online)
         .on_click(cx.listener(|_, _, _, cx| pick_uploads(cx)));
     let upload = if narrow {
-        upload.tooltip("Hochladen …")
+        upload.tooltip(t!("ui_files.upload"))
     } else {
-        upload.label("Hochladen …")
+        upload.label(t!("ui_files.upload"))
     };
     h_flex()
         .gap_1()
@@ -213,7 +214,7 @@ pub(super) fn header_actions(
                 .ghost()
                 .small()
                 .icon(IconName::FolderPlus)
-                .tooltip("Neuer Ordner")
+                .tooltip(t!("ui_files.new_folder"))
                 .disabled(!online)
                 .on_click(cx.listener(|_, _, window, cx| {
                     let view = cx.entity();
@@ -229,7 +230,7 @@ fn pick_uploads(cx: &mut Context<ClientView>) {
         files: true,
         directories: false,
         multiple: true,
-        prompt: Some("Dateien hochladen".into()),
+        prompt: Some(t!("ui_files.upload_prompt").into()),
     });
     cx.spawn(async move |this, cx| {
         if let Ok(Ok(Some(paths))) = picked.await {
@@ -263,10 +264,15 @@ fn table(view: &ClientView, narrow: bool, cx: &mut Context<ClientView>) -> AnyEl
                 .text_xs()
                 .text_color(muted)
                 .child(div().w(px(TILE)))
-                .child(div().flex_1().child("Name"))
-                .child(div().w(px(SIZE_COL)).text_right().child("Größe"))
-                .child(div().w(px(BY_COL)).child("Von"))
-                .child(div().w(px(WHEN_COL)).child("Wann")),
+                .child(div().flex_1().child(t!("ui_files.col_name")))
+                .child(
+                    div()
+                        .w(px(SIZE_COL))
+                        .text_right()
+                        .child(t!("ui_files.col_size")),
+                )
+                .child(div().w(px(BY_COL)).child(t!("ui_files.col_by")))
+                .child(div().w(px(WHEN_COL)).child(t!("ui_files.col_when"))),
         );
     }
     let selection = files.selection();
@@ -276,6 +282,25 @@ fn table(view: &ClientView, narrow: bool, cx: &mut Context<ClientView>) -> AnyEl
         list = list.child(row(index, entry, &when, selected, &selection, narrow, cx));
     }
     list.into_any_element()
+}
+
+/// Was beim Ziehen an der Maus haengt: die Auswahl, wenn die Zeile
+/// dazugehoert, sonst nur sie.
+fn dragged_files(entry: &FileEntryDto, selected: bool, selection: &[FileEntryDto]) -> DraggedFiles {
+    let dragged: Vec<FileEntryDto> = if selected {
+        selection.to_vec()
+    } else {
+        vec![entry.clone()]
+    };
+    DraggedFiles {
+        ids: dragged.iter().map(|e| e.id.clone()).collect(),
+        label: if dragged.len() == 1 {
+            t!("ui_files.move_one")
+        } else {
+            t!("ui_files.move_many", n = dragged.len())
+        }
+        .into(),
+    }
 }
 
 #[allow(clippy::too_many_arguments)] // Eine Zeile braucht ihren ganzen Zusammenhang.
@@ -312,16 +337,7 @@ fn row(
                     .child(format!("{when} · {}", entry.uploaded_by_name)),
             )
         });
-    // Gezogen wird die Auswahl, wenn die Zeile dazugehoert, sonst nur sie.
-    let dragged: Vec<FileEntryDto> = if selected {
-        selection.to_vec()
-    } else {
-        vec![entry.clone()]
-    };
-    let drag = DraggedFiles {
-        ids: dragged.iter().map(|e| e.id.clone()).collect(),
-        label: count(dragged.len(), "Eintrag verschieben", "Einträge verschieben").into(),
-    };
+    let drag = dragged_files(entry, selected, selection);
     let opened = entry.clone();
     let line = h_flex()
         .id(("file", index))
@@ -441,19 +457,24 @@ fn file_menu(menu: PopupMenu, owner: &Entity<ClientView>, cx: &App) -> PopupMenu
     if let [entry] = selection.as_slice() {
         if !entry.is_folder && FileKind::of(&entry.name, false) == FileKind::Image {
             let shown = entry.clone();
-            menu = menu.item(act("Anzeigen", IconName::Eye, owner, move |c| {
+            menu = menu.item(act(&t!("ui_files.show"), IconName::Eye, owner, move |c| {
                 c.view_file(&shown);
             }));
         }
         if !entry.is_folder {
             let loaded = entry.clone();
-            menu = menu.item(act("Herunterladen", IconName::Download, owner, move |c| {
-                c.download(std::slice::from_ref(&loaded));
-            }));
+            menu = menu.item(act(
+                &t!("ui_files.download"),
+                IconName::Download,
+                owner,
+                move |c| {
+                    c.download(std::slice::from_ref(&loaded));
+                },
+            ));
         }
         let (id, name, view) = (entry.id.clone(), entry.name.clone(), owner.clone());
         menu = menu.item(
-            PopupMenuItem::new("Umbenennen …")
+            PopupMenuItem::new(t!("ui_files.rename_menu"))
                 .icon(IconName::Pencil)
                 .on_click(move |_, window, cx| {
                     ask_name(
@@ -467,17 +488,24 @@ fn file_menu(menu: PopupMenu, owner: &Entity<ClientView>, cx: &App) -> PopupMenu
                     );
                 }),
         );
-        return menu
-            .separator()
-            .item(act("Löschen", IconName::Trash, owner, move |c| {
+        return menu.separator().item(act(
+            &t!("ui_files.delete"),
+            IconName::Trash,
+            owner,
+            move |c| {
                 c.delete_files(&ids);
-            }));
+            },
+        ));
     }
     let files = selection.iter().filter(|e| !e.is_folder).count();
     let loaded = selection.clone();
     menu.item(
         act(
-            &format!("{} herunterladen", count(files, "Datei", "Dateien")),
+            &if files == 1 {
+                t!("ui_files.download_one")
+            } else {
+                t!("ui_files.download_many", n = files)
+            },
             IconName::Download,
             owner,
             move |c| c.download(&loaded),
@@ -486,7 +514,11 @@ fn file_menu(menu: PopupMenu, owner: &Entity<ClientView>, cx: &App) -> PopupMenu
     )
     .separator()
     .item(act(
-        &format!("{} löschen", count(ids.len(), "Eintrag", "Einträge")),
+        &if ids.len() == 1 {
+            t!("ui_files.delete_one")
+        } else {
+            t!("ui_files.delete_many", n = ids.len())
+        },
         IconName::Trash,
         owner,
         move |c| c.delete_files(&ids),
@@ -518,8 +550,18 @@ enum NameAsk {
 
 fn ask_name(view: Entity<ClientView>, ask: NameAsk, window: &mut Window, cx: &mut App) {
     let (title, label, confirm, value) = match &ask {
-        NameAsk::NewFolder => ("Neuer Ordner", "Name", "Anlegen", String::new()),
-        NameAsk::Rename { name, .. } => ("Umbenennen", "Neuer Name", "Umbenennen", name.clone()),
+        NameAsk::NewFolder => (
+            t!("ui_files.new_folder"),
+            t!("ui_files.col_name"),
+            t!("ui_files.create"),
+            String::new(),
+        ),
+        NameAsk::Rename { name, .. } => (
+            t!("ui_files.rename"),
+            t!("ui_files.new_name"),
+            t!("ui_files.rename"),
+            name.clone(),
+        ),
     };
     let input = cx.new(|cx| InputState::new(window, cx).default_value(value));
     input.update(cx, |s, cx| s.focus(window, cx));
@@ -527,22 +569,28 @@ fn ask_name(view: Entity<ClientView>, ask: NameAsk, window: &mut Window, cx: &mu
     window.open_dialog(cx, move |dialog, window, _| {
         let (owner, text, ask) = (view.clone(), input.clone(), ask.clone());
         dialog
-            .title(title)
+            .title(title.clone().into_owned())
             .w(super::dialog_w(DIALOG_W, window))
-            .child(Form::new().child(Field::new().label(label).child(Input::new(&input))))
+            .child(
+                Form::new().child(
+                    Field::new()
+                        .label(label.clone().into_owned())
+                        .child(Input::new(&input)),
+                ),
+            )
             .footer(
                 h_flex()
                     .gap_2()
                     .justify_end()
                     .child(
                         Button::new("name-cancel")
-                            .label("Abbrechen")
+                            .label(t!("ui_files.cancel"))
                             .on_click(|_, window, cx| window.close_dialog(cx)),
                     )
                     .child(
                         Button::new("name-confirm")
                             .primary()
-                            .label(confirm)
+                            .label(confirm.clone().into_owned())
                             .on_click(move |_, window, cx| {
                                 let value = text.read(cx).value().to_string();
                                 owner.update(cx, |v, cx| {
@@ -581,7 +629,7 @@ fn footer(view: &ClientView, narrow: bool, cx: &mut Context<ClientView>) -> AnyE
             (false, Direction::Down) => IconName::ArrowDown,
         };
         let status = if waiting {
-            "Wartet".to_owned()
+            t!("ui_files.waiting").into_owned()
         } else {
             format!("{} %", t.percent())
         };
@@ -620,14 +668,14 @@ fn footer(view: &ClientView, narrow: bool, cx: &mut Context<ClientView>) -> AnyE
                         .when(!waiting, |c| c.child(detail)),
                 )
                 .when(transfers.behind() > 0, |r| {
-                    r.child(format!("+{} wartet", transfers.behind()))
+                    r.child(t!("ui_files.waiting_behind", n = transfers.behind()))
                 })
                 .child(
                     Button::new("transfer-cancel")
                         .ghost()
                         .xsmall()
                         .icon(IconName::X)
-                        .tooltip("Abbrechen")
+                        .tooltip(t!("ui_files.cancel"))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.client.cancel_transfer(id);
                             cx.notify();
@@ -649,10 +697,10 @@ fn footer(view: &ClientView, narrow: bool, cx: &mut Context<ClientView>) -> AnyE
                 .when(narrow, |c| c.flex_1().min_w_0())
                 .when(!narrow, |c| c.w(px(QUOTA_W)))
                 .gap_1()
-                .child(div().truncate().child(format!(
-                    "{} von {} belegt",
-                    format_bytes(used),
-                    format_bytes(limit)
+                .child(div().truncate().child(t!(
+                    "ui_files.quota",
+                    used = format_bytes(used),
+                    limit = format_bytes(limit)
                 )))
                 .child(Progress::new("quota").value(share)),
         );

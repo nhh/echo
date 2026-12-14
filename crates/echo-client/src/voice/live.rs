@@ -30,6 +30,7 @@ use echo_media::voice::{
 };
 use echo_protocol::VoiceFrame;
 use parking_lot::Mutex;
+use rust_i18n::t;
 
 use super::{Voice, WakeCell};
 use crate::settings::{Settings, Transmit};
@@ -175,13 +176,14 @@ impl LiveVoice {
         match watcher {
             Ok(w) => voice.watcher = Some(w),
             // Ohne Wachposten bleiben Geraete stehen, bis man sie neu waehlt.
-            Err(e) => voice.report("Gerätewechsel", &e),
+            Err(e) => voice.report(&t!("voice_live.device_change"), &e),
         }
         voice
     }
 
     fn report(&mut self, context: &str, error: &DeviceError) {
-        self.pending.push_back(format!("{context}: {error}"));
+        self.pending
+            .push_back(t!("voice_live.error", context = context, error = error).into_owned());
     }
 
     fn start_capture(&mut self, wish: CaptureWish) {
@@ -210,7 +212,14 @@ impl LiveVoice {
         let errors = self.errors.clone();
         let wake = Arc::clone(&self.wake);
         let on_error = move |e: DeviceError| {
-            let _ = errors.send(format!("Aufnahme: {e}"));
+            let _ = errors.send(
+                t!(
+                    "voice_live.error",
+                    context = t!("voice_live.capture"),
+                    error = e
+                )
+                .into_owned(),
+            );
             wake.wake();
         };
         match CaptureStream::start(wish.device.as_deref(), make_sink, on_error) {
@@ -218,7 +227,7 @@ impl LiveVoice {
                 self.capture = Some(stream);
                 self.capture_controls = slot.lock().take();
             }
-            Err(e) => self.report("Aufnahme", &e),
+            Err(e) => self.report(&t!("voice_live.capture"), &e),
         }
         self.capture_wish = Some(wish);
     }
@@ -245,7 +254,14 @@ impl LiveVoice {
         let errors = self.errors.clone();
         let wake = Arc::clone(&self.wake);
         let on_error = move |e: DeviceError| {
-            let _ = errors.send(format!("Wiedergabe: {e}"));
+            let _ = errors.send(
+                t!(
+                    "voice_live.error",
+                    context = t!("voice_live.playback"),
+                    error = e
+                )
+                .into_owned(),
+            );
             wake.wake();
         };
         match RenderStream::start(device.as_deref(), make_source, on_error) {
@@ -253,7 +269,7 @@ impl LiveVoice {
                 self.render = Some(stream);
                 self.playback_controls = slot.lock().take();
             }
-            Err(e) => self.report("Wiedergabe", &e),
+            Err(e) => self.report(&t!("voice_live.playback"), &e),
         }
         self.render_wish = Some(RenderWish { device });
     }
@@ -278,7 +294,7 @@ impl LiveVoice {
         };
         match HotkeyPoller::start(key, SystemKeys, on_edge) {
             Ok(poller) => self.hotkey = Some((key, poller)),
-            Err(e) => self.report("Push-to-Talk", &e),
+            Err(e) => self.report(&t!("voice_live.push_to_talk"), &e),
         }
     }
 
@@ -338,7 +354,14 @@ fn receive(
         Ok(true) => wake.wake(),
         Ok(false) => {}
         Err(e) => {
-            let _ = errors.send(format!("Empfang: {e}"));
+            let _ = errors.send(
+                t!(
+                    "voice_live.error",
+                    context = t!("voice_live.receive"),
+                    error = e
+                )
+                .into_owned(),
+            );
             wake.wake();
         }
     }

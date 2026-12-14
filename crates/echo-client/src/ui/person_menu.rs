@@ -6,7 +6,8 @@ use echo_core::ClientInfo;
 use echo_protocol::Role;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
-use gpui_kit::{App, Entity, Window};
+use gpui_kit::{App, Entity, SharedString, Window};
+use rust_i18n::t;
 
 use super::ClientView;
 use super::people_dialog::{self, Ask};
@@ -25,7 +26,7 @@ pub(super) fn build(
     }
     if rights.fetch {
         menu = menu.item(act(
-            "In meinen Kanal holen",
+            t!("ui_person_menu.fetch"),
             IconName::ArrowDownToLine,
             client.id,
             owner,
@@ -46,7 +47,7 @@ pub(super) fn build(
 
 /// Ein Eintrag, der sofort etwas am Client tut.
 fn act(
-    label: &'static str,
+    label: impl Into<SharedString>,
     icon: IconName,
     id: u16,
     owner: &Entity<ClientView>,
@@ -65,7 +66,7 @@ fn act(
 
 /// Ein Eintrag, der erst nach einem Text fragt.
 fn ask(
-    label: &'static str,
+    label: impl Into<SharedString>,
     icon: IconName,
     id: u16,
     owner: &Entity<ClientView>,
@@ -81,21 +82,21 @@ fn ask(
 
 fn contact(menu: PopupMenu, client: &ClientInfo, owner: &Entity<ClientView>) -> PopupMenu {
     menu.item(act(
-        "Nachricht schreiben",
+        t!("ui_person_menu.message"),
         IconName::MessageSquare,
         client.id,
         owner,
         Client::open_private,
     ))
     .item(ask(
-        "Anstupsen …",
+        t!("ui_person_menu.poke_menu"),
         IconName::Bell,
         client.id,
         owner,
         Ask {
-            title: format!("{} anstupsen", client.name),
-            label: "Nachricht",
-            confirm: "Anstupsen",
+            title: t!("ui_person_menu.poke_title", name = client.name).into_owned(),
+            label: t!("ui_person_menu.poke_label").into(),
+            confirm: t!("ui_person_menu.poke").into(),
             run: Client::poke,
         },
     ))
@@ -117,12 +118,12 @@ fn moderation(menu: PopupMenu, client: &ClientInfo, owner: &Entity<ClientView>) 
     let (id, name) = (client.id, client.name.clone());
     let kick = |from_server: bool| Ask {
         title: if from_server {
-            format!("{name} vom Server werfen")
+            t!("ui_person_menu.kick_server_title", name = name).into_owned()
         } else {
-            format!("{name} aus dem Kanal werfen")
+            t!("ui_person_menu.kick_channel_title", name = name).into_owned()
         },
-        label: "Grund",
-        confirm: "Werfen",
+        label: t!("ui_person_menu.reason").into(),
+        confirm: t!("ui_person_menu.kick").into(),
         run: if from_server {
             |c, id, reason| c.kick(id, true, reason)
         } else {
@@ -132,7 +133,7 @@ fn moderation(menu: PopupMenu, client: &ClientInfo, owner: &Entity<ClientView>) 
     let ban = owner.clone();
     menu.item(
         ask(
-            "Aus dem Kanal werfen …",
+            t!("ui_person_menu.kick_channel_menu"),
             IconName::LogOut,
             id,
             owner,
@@ -142,7 +143,7 @@ fn moderation(menu: PopupMenu, client: &ClientInfo, owner: &Entity<ClientView>) 
     )
     .item(
         ask(
-            "Vom Server werfen …",
+            t!("ui_person_menu.kick_server_menu"),
             IconName::UserX,
             id,
             owner,
@@ -151,7 +152,7 @@ fn moderation(menu: PopupMenu, client: &ClientInfo, owner: &Entity<ClientView>) 
         .danger(),
     )
     .item(
-        PopupMenuItem::new("Bannen …")
+        PopupMenuItem::new(t!("ui_person_menu.ban_menu"))
             .icon(IconName::Ban)
             .danger()
             .on_click(move |_, window, cx| {

@@ -1,0 +1,333 @@
+# Texte der Oberflaeche (echo-320). Deutsch ist die Referenz.
+# Platzhalter: %{name}. Abschnitte nach Datei bzw. Ansicht.
+chat_images:
+  folder: Ordner lassen sich nicht in den Chat schicken.
+  missing: Die Datei gibt es nicht mehr.
+  too_large: Bilder dürfen höchstens 16 MB groß sein.
+  not_an_image: Das ist kein Bild (erlaubt sind PNG, JPEG, GIF, WebP und BMP).
+  refusal_line: "„%{name}“: %{refusal}"
+welcome:
+  intro_empty: Verbinde dich mit einem Server, um zu sprechen und zu schreiben.
+  intro_favorites: Wähle einen Favoriten oder verbinde dich mit einem neuen Server.
+  title: Willkommen bei echo
+  connect: Mit Server verbinden …
+chat:
+  channel: Kanal
+  not_connected: Nicht verbunden
+  sending_one: Bild wird gesendet …
+  sending_many: "%{n} Bilder werden gesendet …"
+  to_channel: Nachricht an den Kanal
+  to_person: Nachricht an %{name}
+ui_chat:
+  unseen_one: 1 neue Nachricht
+  unseen_many: "%{count} neue Nachrichten"
+  write: Nachricht schreiben …
+  send_image: Bild senden
+  new: Neu
+  react: Reagieren
+  close_conversation: Gespräch schließen
+  copy_text: Text kopieren
+  send: Senden
+ui_emoji_dialog:
+  add_as_emoji: Als Emoji hinzufügen
+  empty: Noch keine eigenen Emojis.
+  add: Hinzufügen …
+  hint: PNG, JPEG, GIF, WebP – bis %{mb} MB und %{side} × %{side} px. Der Name kommt aus dem Dateinamen; Dateien lassen sich auch hierher ziehen.
+  delete: Löschen
+  title: Eigene Emojis
+ui_emoji_picker:
+  search: Emoji suchen …
+  server: Server
+  standard: Standard
+  none_found: Kein Emoji gefunden.
+ui_posts:
+  delete: Löschen
+  react: Reagieren
+ui_timeline:
+  whats_new: Was gibt es Neues?
+  attach_images: Bilder anhängen
+  thread: Thread
+  loading: Lädt …
+  older_posts: Ältere Posts
+  no_posts_in_channel: Keine Posts in diesem Kanal.
+  no_posts: Noch keine Posts. Schreib den ersten!
+  no_channel: Kein Kanal
+  assign_channel: Kanal zuordnen
+  all_posts: Alle Posts
+  filter_by_channel: Nach Kanal filtern
+  remove: Entfernen
+  post: Posten
+  show_all_comments: Alle %{total} Kommentare anzeigen
+  comment: Kommentieren
+  comment_placeholder: Kommentieren …
+  post_deleted: Der Post wurde gelöscht.
+  comments_none: Noch keine Kommentare.
+  comments_one: 1 Kommentar
+  comments_many: "%{n} Kommentare"
+ui_viewer:
+  open_external: Im Bildbetrachter öffnen
+  close: Schließen (Esc)
+  previous: Vorheriges (←)
+  next: Nächstes (→)
+client_file_area:
+  title: Dateien
+  no_space: Kein Platz für die Ansicht.
+  unreadable: "Ordner nicht lesbar: %{error}"
+files:
+  root: Dateien
+  unnamed_folder: Ordner ohne Namen.
+  upload_failed: "Hochladen von %{name} fehlgeschlagen: %{error}"
+  download_failed: "Herunterladen von %{name} fehlgeschlagen: %{error}"
+people:
+  ban_hour: 1 Stunde
+  ban_day: 1 Tag
+  ban_week: 1 Woche
+  ban_forever: Für immer
+  make_owner: Zum Besitzer machen
+  make_admin: Zum Admin machen
+  make_member: Zum Mitglied machen
+  make_guest: Zum Gast machen
+ui_channel_dialog:
+  name_placeholder: Name des Kanals
+  optional: Optional
+  password_keep_empty: Leer lassen entfernt das Passwort
+  seats_unlimited: Plätze · unbegrenzt
+  seats: "Plätze · %{seats}"
+  change_password: Passwort ändern
+  set_password: Passwort setzen
+  has_password: Dieser Kanal hat ein Passwort.
+  name: Name
+  topic: Thema
+  password: Passwort
+  talk_power: "Nötige Sprechberechtigung · %{power}"
+  permanent: "Dauerhaft: bleibt, wenn alle gegangen sind"
+  new_channel: Neuer Kanal
+  new_subchannel: Neuer Unterkanal
+  create: Anlegen
+  edit_title: Kanal bearbeiten
+  save: Speichern
+  cancel: Abbrechen
+  delete_title: "„%{name}“ löschen?"
+  delete_body: Der Kanal verschwindet mit allen Unterkanälen. Wer darin ist, landet im Standardkanal.
+  delete: Löschen
+ui_dialogs:
+  name_placeholder: Mein Server
+  nickname: Dein Name
+  optional: Optional
+  favorites: Favoriten
+  no_favorites: Noch keine Favoriten.
+  remove: Entfernen
+  name: Name
+  address: Adresse
+  server_password: Serverpasswort
+  connect_title: Mit Server verbinden
+  save_favorite: Als Favorit speichern
+  connect: Verbinden
+  key_changed_title: Serverschlüssel geändert
+  key_changed_body: "%{host} zeigt einen anderen Schlüssel als beim letzten Mal. Das kann ein neuer Server sein – oder jemand gibt sich als dieser Server aus."
+  key_known: Bekannt
+  key_now: Jetzt
+  key_changed_hint: Nur vertrauen, wenn du weißt, warum sich der Schlüssel geändert hat.
+  cancel: Abbrechen
+  trust: Vertrauen und verbinden
+  password: Passwort
+  join_title: "„%{name}“ betreten"
+  join: Betreten
+ui_files:
+  no_channel: Kein Kanal.
+  empty: Dieser Ordner ist leer.
+  empty_drop: Dateien hierher ziehen oder
+  empty_upload: hochladen
+  upload: Hochladen …
+  new_folder: Neuer Ordner
+  upload_prompt: Dateien hochladen
+  col_name: Name
+  col_size: Größe
+  col_by: Von
+  col_when: Wann
+  move_one: 1 Eintrag verschieben
+  move_many: "%{n} Einträge verschieben"
+  show: Anzeigen
+  download: Herunterladen
+  rename_menu: Umbenennen …
+  delete: Löschen
+  download_one: 1 Datei herunterladen
+  download_many: "%{n} Dateien herunterladen"
+  delete_one: 1 Eintrag löschen
+  delete_many: "%{n} Einträge löschen"
+  create: Anlegen
+  rename: Umbenennen
+  new_name: Neuer Name
+  cancel: Abbrechen
+  waiting: Wartet
+  waiting_behind: "+%{n} wartet"
+  quota: "%{used} von %{limit} belegt"
+ui_people_dialog:
+  optional: Optional
+  cancel: Abbrechen
+  reason: Grund
+  duration: Dauer
+  ban_title: "%{name} bannen"
+  ban: Bannen
+ui_person_menu:
+  fetch: In meinen Kanal holen
+  message: Nachricht schreiben
+  poke_menu: Anstupsen …
+  poke_title: "%{name} anstupsen"
+  poke_label: Nachricht
+  poke: Anstupsen
+  kick_server_title: "%{name} vom Server werfen"
+  kick_channel_title: "%{name} aus dem Kanal werfen"
+  reason: Grund
+  kick: Werfen
+  kick_channel_menu: Aus dem Kanal werfen …
+  kick_server_menu: Vom Server werfen …
+  ban_menu: Bannen …
+client:
+  connecting: Verbinde …
+  status_ping: Verbunden · %{online} online · %{ms} ms
+  status_online: Verbunden · %{online} online
+  disconnected: Nicht verbunden
+  image_unavailable: Bild nicht verfügbar.
+  title_sound: Ton
+  title_screen: Bildschirm
+  title_left: Getrennt
+  title_connected: Verbunden
+  connected_to: Verbunden mit %{server}.
+  moved: "%{invoker} hat dich nach „%{to}“ verschoben."
+  poked_by: "%{from} stupst dich an"
+  message_from: Nachricht von %{from}
+  title_error: Fehler
+  title_settings: Einstellungen
+  title_favorites: Favoriten
+  favorite_saved: Favorit gespeichert
+  title_create_channel: Kanal anlegen
+  title_edit_channel: Kanal bearbeiten
+  missing_name: Der Kanal braucht einen Namen.
+  title_emojis: Emojis
+  bad_emoji_name: "„%{stem}“ ergibt keinen Emoji-Namen."
+  partner_offline: Der Gesprächspartner ist nicht mehr online.
+  poke: stupst dich an
+  poke_text: "stupst dich an: „%{text}“"
+link:
+  post_failed: Post nicht angelegt.
+  comment_failed: Kommentar nicht angelegt.
+  remember_key_failed: "Serverschlüssel merken: %{error}"
+dock:
+  right: Rechts
+  left: Links
+  disconnected: Nicht verbunden
+settings:
+  voice_activation: Sprachaktivierung
+  push_to_talk: Push-to-Talk
+  continuous: Dauersenden
+  error: "Einstellungen: %{error}"
+tree:
+  admin: Admin
+  guest: Gast
+ui_settings:
+  default_device: Standard des Systems
+  appearance_system: Wie das System
+  appearance_light: Hell
+  appearance_dark: Dunkel
+  nickname: Dein Name
+  transmit: Senden
+  ptt_key: Taste für Push-to-Talk
+  microphone: Mikrofon
+  speaker: Lautsprecher
+  gain: Mikrofon verstärken · %{percent} %
+  volume: Lautstärke · %{percent} %
+  threshold: Schwelle der Sprachaktivierung · %{db} dB
+  noise: Rauschen unterdrücken
+  appearance: Darstellung
+  join_sounds: Töne beim Betreten und Verlassen
+  chat_sounds: Ton bei neuen Nachrichten
+  hint: "Änderungen gelten sofort; gespeichert wird mit „Übernehmen“."
+  sound: Ton
+  general: Allgemein
+  title: Einstellungen
+  cancel: Abbrechen
+  apply: Übernehmen
+ui_sidebar:
+  channels: Kanäle
+  chat: Chat
+  unpin: Nicht mehr anheften
+  pin: "Anheften: bleibt offen"
+  fold: Einklappen
+  undock: Leiste lösen
+  menu: Menü
+  connect: Verbinden …
+  settings_dots: Einstellungen …
+  dock: Leiste am Bildschirmrand …
+  create_channel: Kanal anlegen …
+  emojis: Eigene Emojis …
+  disconnect: Trennen
+  offline: Nicht verbunden
+  away: Abwesend
+  mic_on: Mikrofon an
+  mic_off: Mikrofon aus
+  sound_on: Ton an
+  sound_off: Ton aus
+  settings: Einstellungen
+ui_tree:
+  no_server: Wähle rechts einen Server, um seine Kanäle zu sehen.
+  join: Kanal beitreten
+  edit: Kanal bearbeiten …
+  create_sub: Unterkanal anlegen …
+  delete: Kanal löschen
+ui_mod:
+  timeline: Timeline
+  chat: Chat
+  files: Dateien
+ui_dock_dialog:
+  docked: "Leiste zeigen: immer oben, Klicks gehen durch"
+  monitor: Bildschirm
+  edge: Kante
+  title: Leiste am Bildschirmrand
+  done: Fertig
+ui_docking:
+  tray: Tray
+  panel: Panel
+  bar: Leiste
+ui_screen:
+  stop: Teilen beenden
+  share: Bildschirm teilen
+  unavailable: Auf diesem System nicht verfügbar
+  watch: Bildschirm von %{owner} ansehen
+  screen_of: Bildschirm von %{owner}
+  stop_watching: Nicht mehr zuschauen
+  waiting: Warte auf das erste Bild …
+cli:
+  expected_one_of: "eins von %{names} erwartet"
+  expected_size: "BxH erwartet, nicht „%{value}“"
+  not_writable: "%{path} nicht schreibbar"
+  no_profile: Profilordner nicht gefunden
+selftest:
+  microphone: Mikrofon
+  speaker: Lautsprecher
+  screen: Bildschirm
+  line: "%{name}: %{result}"
+  passed: "ok (%{detail})"
+  skipped: "übersprungen (%{detail})"
+  failed: "FEHLER (%{detail})"
+start:
+  folder: "Datenordner: %{error}"
+  identity: "Identität: %{error}"
+  database: "Einstellungen: %{error}"
+shot:
+  window: "Fenster: %{error}"
+  png: "PNG: %{error}"
+  file: "Datei: %{error}"
+  not_drawn: GPUI hat nicht gezeichnet
+screen_sender:
+  title: Bildschirm
+  no_encoder: Kein Encoder.
+  window_closed: Das geteilte Fenster wurde geschlossen.
+  connection_lost: Die Verbindung für den Bildschirm brach ab.
+voice_live:
+  error: "%{context}: %{error}"
+  device_change: Gerätewechsel
+  capture: Aufnahme
+  playback: Wiedergabe
+  push_to_talk: Push-to-Talk
+  receive: Empfang

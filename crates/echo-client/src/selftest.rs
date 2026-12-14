@@ -1,26 +1,27 @@
 //! `--selftest`: der Geraetetest aus echo-devices, als Text fuer die Konsole.
 
 use echo_devices::selftest::{Probe, SelftestReport};
+use rust_i18n::t;
 
 /// Eine Zeile je Teil, etwa "Mikrofon: ok (Headset, 48000 Hz)".
 #[must_use]
 pub fn describe(report: &SelftestReport) -> String {
     [
-        ("Mikrofon", &report.input),
-        ("Lautsprecher", &report.output),
-        ("Bildschirm", &report.screen),
+        (t!("selftest.microphone"), &report.input),
+        (t!("selftest.speaker"), &report.output),
+        (t!("selftest.screen"), &report.screen),
     ]
     .iter()
-    .map(|(name, probe)| format!("{name}: {}", probe_text(probe)))
+    .map(|(name, probe)| t!("selftest.line", name = name, result = probe_text(probe)).into_owned())
     .collect::<Vec<_>>()
     .join("\n")
 }
 
 fn probe_text(probe: &Probe) -> String {
     match probe {
-        Probe::Passed(detail) => format!("ok ({detail})"),
-        Probe::Skipped(detail) => format!("uebersprungen ({detail})"),
-        Probe::Failed(detail) => format!("FEHLER ({detail})"),
+        Probe::Passed(detail) => t!("selftest.passed", detail = detail).into_owned(),
+        Probe::Skipped(detail) => t!("selftest.skipped", detail = detail).into_owned(),
+        Probe::Failed(detail) => t!("selftest.failed", detail = detail).into_owned(),
     }
 }
 
@@ -38,7 +39,7 @@ mod tests {
         assert_eq!(
             describe(&report),
             "Mikrofon: ok (Headset)\n\
-             Lautsprecher: uebersprungen (kein Geraet)\n\
+             Lautsprecher: übersprungen (kein Geraet)\n\
              Bildschirm: FEHLER (Zugriff verweigert)"
         );
     }

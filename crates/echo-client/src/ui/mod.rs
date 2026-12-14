@@ -29,6 +29,7 @@ mod sidebar;
 mod tree;
 mod welcome;
 
+use std::borrow::Cow;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
@@ -46,6 +47,7 @@ use gpui_kit::{
     ParentElement as _, Render, Styled as _, Subscription, WeakEntity, Window, WindowAppearance,
     div, prelude::FluentBuilder as _, px, relative,
 };
+use rust_i18n::t;
 use tokio::sync::Notify;
 
 use self::chat::ChatPane;
@@ -114,10 +116,19 @@ enum Feature {
 
 /// Die Apps in der Leiste, von oben nach unten.
 const APPS: [(Feature, IconName, &str); 3] = [
-    (Feature::Timeline, IconName::LayoutDashboard, "Timeline"),
-    (Feature::Chat, IconName::MessageSquare, "Chat"),
-    (Feature::Files, IconName::Folder, "Dateien"),
+    (Feature::Timeline, IconName::LayoutDashboard, "app-timeline"),
+    (Feature::Chat, IconName::MessageSquare, "app-chat"),
+    (Feature::Files, IconName::Folder, "app-files"),
 ];
+
+/// So heisst die App im Tooltip der Leiste.
+fn feature_label(feature: Feature) -> Cow<'static, str> {
+    match feature {
+        Feature::Timeline => t!("ui_mod.timeline"),
+        Feature::Chat => t!("ui_mod.chat"),
+        Feature::Files => t!("ui_mod.files"),
+    }
+}
 /// Breite der senkrechten App-Leiste (Hoehe der waagerechten).
 const APP_BAR_W: f32 = 60.0;
 /// Kantenlaenge eines App-Knopfs und seines Icons.
@@ -437,16 +448,16 @@ impl ClientView {
             .gap_1()
             .border_color(cx.theme().border)
             .bg(cx.theme().sidebar);
-        for (feature, icon, label) in APPS {
+        for (feature, icon, id) in APPS {
             let selected = self.feature == feature;
             bar = bar.child(
-                Button::new(label)
+                Button::new(id)
                     .icon(Icon::new(icon).size(px(APP_ICON)))
                     .w(px(APP_BUTTON))
                     .h(px(APP_BUTTON))
                     .when(selected, ButtonVariants::primary)
                     .when(!selected, ButtonVariants::ghost)
-                    .tooltip(label)
+                    .tooltip(feature_label(feature))
                     .on_click(cx.listener(move |this, _, _, cx| this.show_feature(feature, cx))),
             );
         }
