@@ -1,0 +1,8 @@
+# Nur Quelltext in den Build-Kontext; Bauordner und Bilder sind gross.
+target
+dist
+coverage
+.git
+docs/screenshots
+*.png
+!assets/**/*.png

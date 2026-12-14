@@ -1,7 +1,9 @@
-# Baut die Windows-MSI des Clients (echo-314). Bei einem Tag v* haengen sie
-# und die nackte exe (echo-334) samt SHA256 am GitHub-Release (als Entwurf,
-# falls es noch keins gibt); von Hand gestartet bleiben sie Artefakte des
-# Laufs. Wird das Release veroeffentlicht, baut pages.yml die Download-Seite.
+# Baut, was zu einer Version gehoert: Windows-MSI und exe des Clients
+# (echo-314, echo-334), den Linux-Server als Datei und als Container auf
+# ghcr.io (echo-336). Bei einem Tag v* haengt alles samt SHA256 am
+# GitHub-Release (als Entwurf, falls es noch keins gibt) und das Image
+# bekommt die Version und `latest`. Von Hand gestartet wird nur gebaut:
+# die Dateien bleiben Artefakte des Laufs, das Image wird nicht hochgeladen.
 name: Release
 
 on:
@@ -14,10 +16,29 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: always
+  IMAGE: ghcr.io/${{ github.repository_owner }}/echo-server
 
 jobs:
+  # Legt den Entwurf einmal an, bevor die Builds parallel anhaengen; sonst
+  # koennten zwei Jobs ihn gleichzeitig anlegen wollen.
+  draft:
+    name: Release-Entwurf
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Entwurf anlegen
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 ||
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --draft --title "$TAG" --notes ""
+
   msi:
     name: Windows-MSI
+    needs: draft
     runs-on: windows-latest
     permissions:
       contents: write
@@ -34,7 +55,7 @@ jobs:
         run: installer/windows/build-msi.ps1
       - uses: actions/upload-artifact@v4
         with:
-          name: echo-msi
+          name: echo-windows
           path: |
             target/msi/echo.msi
             target/msi/echo.msi.sha256
@@ -55,10 +76,66 @@ jobs:
             $hash = (Get-FileHash $asset -Algorithm SHA256).Hash.ToLower()
             "$hash  $(Split-Path $asset -Leaf)" | Out-File -Encoding ascii "$asset.sha256"
           }
-          gh release view $env:TAG *> $null
-          if ($LASTEXITCODE -ne 0) {
-            gh release create $env:TAG --draft --title $env:TAG --notes ""
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          }
           gh release upload $env:TAG $msi "$msi.sha256" $exe "$exe.sha256" --clobber
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+  server:
+    name: Linux-Server und Image
+    needs: draft
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        if: startsWith(github.ref, 'refs/tags/v')
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Version
+        id: version
+        run: echo "value=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+      # Erst lokal laden, damit die Datei fuer das Release aus genau diesem
+      # Image kommt; hochgeladen wird es danach.
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          load: true
+          tags: ${{ env.IMAGE }}:${{ steps.version.outputs.value }},${{ env.IMAGE }}:latest
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.version=${{ steps.version.outputs.value }}
+            org.opencontainers.image.licenses=MIT
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Datei aus dem Image holen
+        env:
+          VERSION: ${{ steps.version.outputs.value }}
+        run: |
+          set -euo pipefail
+          id=$(docker create "$IMAGE:$VERSION")
+          mkdir -p dist
+          asset="echo-server-${VERSION}-linux-x64"
+          docker cp "$id:/usr/local/bin/echo-server" "dist/$asset"
+          docker rm "$id"
+          (cd dist && sha256sum "$asset" > "$asset.sha256")
+      - uses: actions/upload-artifact@v4
+        with:
+          name: echo-server-linux
+          path: dist/
+      - name: Image hochladen
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          VERSION: ${{ steps.version.outputs.value }}
+        run: |
+          docker push "$IMAGE:$VERSION"
+          docker push "$IMAGE:latest"
+      - name: Am Release anhaengen
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: gh release upload "$TAG" dist/* --clobber --repo "$GITHUB_REPOSITORY"

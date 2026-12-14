@@ -27,11 +27,19 @@ Windows und Linux.
 
 ## Herunterladen
 
-Den Windows-Client gibt es auf der
-[Download-Seite](https://nhh.github.io/echo/) als Installer (`.msi`) oder als
-einzelne Datei (`.exe`), alle Versionen unter
-[Releases](https://github.com/nhh/echo/releases). Linux und macOS baust du
-vorerst selbst, siehe [Bauen](#bauen).
+Die neueste Version liegt unter
+[Releases](https://github.com/nhh/echo/releases/latest):
+
+- **Windows-Client** als Installer (`.msi`) oder als einzelne Datei (`.exe`).
+- **Server für Linux** als einzelne Datei (`echo-server-…-linux-x64`) oder
+  als Container:
+
+  ```
+  docker run -d -p 9988:9988/udp -v echo-data:/data ghcr.io/nhh/echo-server
+  ```
+
+Zu jeder Datei gibt es eine `.sha256`. Den Client für Linux und macOS baust
+du vorerst selbst, siehe [Bauen](#bauen).
 
 echo spricht **Deutsch, Englisch, Spanisch, Französisch, Italienisch,
 Niederländisch und Portugiesisch (Brasilien)** und richtet sich nach der
@@ -111,10 +119,16 @@ cargo build --release -p echo-client
 pwsh installer/windows/build-msi.ps1
 ```
 
-Das Ergebnis liegt in `target/msi/`. Bei einem Tag `v*` baut der Workflow
-`Release` die MSI und haengt sie mit der exe und ihren SHA256 an das
-GitHub-Release (als Entwurf). Sobald es veroeffentlicht ist, baut `Pages`
-die Download-Seite aus `site/index.html` neu.
+Das Ergebnis liegt in `target/msi/`.
+
+### Release
+
+Ein Tag `v*` startet den Workflow `Release`. Er legt einen Release-Entwurf an,
+haengt MSI, exe und den Linux-Server samt SHA256 an und laedt das Image
+`ghcr.io/nhh/echo-server` mit der Version und `latest` hoch. Der Server wird
+dafuer im `Dockerfile` auf Debian 12 gebaut; die Datei am Release ist
+dieselbe wie im Image und laeuft auf jedem Linux mit glibc ab 2.36.
+Veroeffentlicht wird der Entwurf von Hand.
 
 ### Uebersetzungen
 
