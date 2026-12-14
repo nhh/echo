@@ -155,6 +155,10 @@ ui_files:
   download_many: "%{n} Dateien herunterladen"
   delete_one: 1 Eintrag löschen
   delete_many: "%{n} Einträge löschen"
+  confirm_delete_one: "„%{name}“ löschen?"
+  confirm_delete_many: "%{n} Einträge löschen?"
+  confirm_delete_files: Gelöschte Dateien lassen sich nicht wiederherstellen.
+  confirm_delete_folders: Ordner werden mit ihrem ganzen Inhalt gelöscht. Das lässt sich nicht rückgängig machen.
   create: Anlegen
   rename: Umbenennen
   new_name: Neuer Name

@@ -155,6 +155,10 @@ ui_files:
   download_many: "Baixar %{n} arquivos"
   delete_one: Excluir 1 item
   delete_many: "Excluir %{n} itens"
+  confirm_delete_one: "Excluir “%{name}”?"
+  confirm_delete_many: "Excluir %{n} itens?"
+  confirm_delete_files: Arquivos excluídos não podem ser recuperados.
+  confirm_delete_folders: As pastas são excluídas com todo o conteúdo. Não é possível desfazer.
   create: Criar
   rename: Renomear
   new_name: Novo nome

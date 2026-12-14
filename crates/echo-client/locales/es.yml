@@ -155,6 +155,10 @@ ui_files:
   download_many: "Descargar %{n} archivos"
   delete_one: Eliminar 1 elemento
   delete_many: "Eliminar %{n} elementos"
+  confirm_delete_one: "¿Eliminar «%{name}»?"
+  confirm_delete_many: "¿Eliminar %{n} elementos?"
+  confirm_delete_files: Los archivos eliminados no se pueden recuperar.
+  confirm_delete_folders: Las carpetas se eliminan con todo su contenido. No se puede deshacer.
   create: Crear
   rename: Renombrar
   new_name: Nuevo nombre

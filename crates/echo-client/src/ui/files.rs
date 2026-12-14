@@ -38,6 +38,9 @@ const BY_COL: f32 = 140.0;
 const WHEN_COL: f32 = 120.0;
 const DIALOG_W: f32 = 420.0;
 const FOOTER_H: f32 = 56.0;
+/// Die alte Liste unter dem Spinner einer eigenen Aktion: noch lesbar,
+/// aber erkennbar nicht aktuell.
+const BUSY_OPACITY: f32 = 0.4;
 const QUOTA_W: f32 = 180.0;
 
 /// Gezogene Eintraege des Dateibereichs.
@@ -68,6 +71,8 @@ pub(super) fn render(view: &ClientView, narrow: bool, cx: &mut Context<ClientVie
         loading()
     } else if files.entries().is_empty() {
         empty(cx)
+    } else if files.is_acting() {
+        busy(table(view, narrow, cx))
     } else {
         table(view, narrow, cx)
     };
@@ -94,6 +99,27 @@ fn note(text: &str, cx: &Context<ClientView>) -> AnyElement {
         .justify_center()
         .text_color(cx.theme().muted_foreground)
         .child(text.to_owned())
+        .into_any_element()
+}
+
+/// Die Liste waehrend einer eigenen Aktion: abgeblendet, der Spinner
+/// darueber faengt die Klicks ab, bis die neue Liste da ist.
+fn busy(table: AnyElement) -> AnyElement {
+    div()
+        .relative()
+        .size_full()
+        .child(div().size_full().opacity(BUSY_OPACITY).child(table))
+        .child(
+            div()
+                .id("files-busy")
+                .absolute()
+                .inset_0()
+                .flex()
+                .items_center()
+                .justify_center()
+                .occlude()
+                .child(Spinner::new()),
+        )
         .into_any_element()
 }
 
@@ -488,14 +514,9 @@ fn file_menu(menu: PopupMenu, owner: &Entity<ClientView>, cx: &App) -> PopupMenu
                     );
                 }),
         );
-        return menu.separator().item(act(
-            &t!("ui_files.delete"),
-            IconName::Trash,
-            owner,
-            move |c| {
-                c.delete_files(&ids);
-            },
-        ));
+        return menu
+            .separator()
+            .item(delete_item(t!("ui_files.delete").into(), owner, &selection));
     }
     let files = selection.iter().filter(|e| !e.is_folder).count();
     let loaded = selection.clone();
@@ -513,16 +534,82 @@ fn file_menu(menu: PopupMenu, owner: &Entity<ClientView>, cx: &App) -> PopupMenu
         .disabled(files == 0),
     )
     .separator()
-    .item(act(
-        &if ids.len() == 1 {
+    .item(delete_item(
+        if ids.len() == 1 {
             t!("ui_files.delete_one")
         } else {
             t!("ui_files.delete_many", n = ids.len())
-        },
-        IconName::Trash,
+        }
+        .into(),
         owner,
-        move |c| c.delete_files(&ids),
+        &selection,
     ))
+}
+
+/// Loeschen fragt erst nach; geloeschte Dateien kommen nicht zurueck.
+fn delete_item(
+    label: SharedString,
+    owner: &Entity<ClientView>,
+    selection: &[FileEntryDto],
+) -> PopupMenuItem {
+    let (owner, selection) = (owner.clone(), selection.to_vec());
+    PopupMenuItem::new(label)
+        .icon(IconName::Trash)
+        .on_click(move |_, window, cx| {
+            confirm_delete(owner.clone(), &selection, window, cx);
+        })
+}
+
+fn confirm_delete(
+    view: Entity<ClientView>,
+    entries: &[FileEntryDto],
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let title = if let [entry] = entries {
+        t!("ui_files.confirm_delete_one", name = entry.name)
+    } else {
+        t!("ui_files.confirm_delete_many", n = entries.len())
+    };
+    let body = if entries.iter().any(|e| e.is_folder) {
+        t!("ui_files.confirm_delete_folders")
+    } else {
+        t!("ui_files.confirm_delete_files")
+    };
+    let ids: Vec<String> = entries.iter().map(|e| e.id.clone()).collect();
+    window.open_dialog(cx, move |dialog, window, cx| {
+        let (view, ids) = (view.clone(), ids.clone());
+        dialog
+            .title(title.clone())
+            .w(super::dialog_w(DIALOG_W, window))
+            .child(
+                div()
+                    .text_color(cx.theme().muted_foreground)
+                    .child(body.clone()),
+            )
+            .footer(
+                h_flex()
+                    .gap_2()
+                    .justify_end()
+                    .child(
+                        Button::new("files-delete-cancel")
+                            .label(t!("ui_files.cancel"))
+                            .on_click(|_, window, cx| window.close_dialog(cx)),
+                    )
+                    .child(
+                        Button::new("files-delete-confirm")
+                            .danger()
+                            .label(t!("ui_files.delete"))
+                            .on_click(move |_, window, cx| {
+                                view.update(cx, |v, cx| {
+                                    v.client.delete_files(&ids);
+                                    v.after_change(window, cx);
+                                });
+                                window.close_dialog(cx);
+                            }),
+                    ),
+            )
+    });
 }
 
 fn act(

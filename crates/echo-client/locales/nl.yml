@@ -155,6 +155,10 @@ ui_files:
   download_many: "%{n} bestanden downloaden"
   delete_one: 1 item verwijderen
   delete_many: "%{n} items verwijderen"
+  confirm_delete_one: "“%{name}” verwijderen?"
+  confirm_delete_many: "%{n} items verwijderen?"
+  confirm_delete_files: Verwijderde bestanden zijn niet terug te halen.
+  confirm_delete_folders: Mappen worden met hun volledige inhoud verwijderd. Dit kan niet ongedaan worden.
   create: Aanmaken
   rename: Hernoemen
   new_name: Nieuwe naam

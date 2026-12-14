@@ -33,6 +33,9 @@ pub struct FilesModel {
     /// (echo-290).
     pending: MinDelay<Result<FileListing, String>>,
     error: Option<String>,
+    /// Eine eigene Aktion (Loeschen, Umbenennen, …) wartet auf die neue
+    /// Liste; nur dann zeigt die Ansicht den Spinner ueber der alten.
+    acting: bool,
     selected: BTreeSet<String>,
     /// Wo Umschalt+Klick die Spanne beginnt.
     anchor: Option<usize>,
@@ -70,6 +73,20 @@ impl FilesModel {
     #[must_use]
     pub fn is_holding(&self) -> bool {
         self.pending.is_parked()
+    }
+
+    /// Laeuft eine eigene Aktion, deren Ergebnis noch nicht in der Liste steht?
+    #[must_use]
+    pub fn is_acting(&self) -> bool {
+        self.acting
+    }
+
+    /// Eine eigene Aktion ist unterwegs. Der Server meldet danach die
+    /// Aenderung, die neue Liste beendet den Zustand; frueher als nach der
+    /// Mindestzeit endet er nicht (echo-290).
+    pub fn begin_action(&mut self, start: Start) {
+        self.acting = true;
+        self.pending.start(start);
     }
 
     #[must_use]
@@ -139,6 +156,7 @@ impl FilesModel {
     }
 
     fn apply(&mut self, outcome: Result<FileListing, String>) {
+        self.acting = false;
         match outcome {
             Ok(listing) => self.show(listing),
             Err(error) => self.error = Some(error),
@@ -520,6 +538,49 @@ mod tests {
         assert_eq!(files.open(1, start), None);
         assert!(files.release(now + Duration::from_millis(500)));
         assert_eq!(files.entries().len(), 1);
+    }
+
+    #[test]
+    fn an_own_action_shows_busy_until_the_new_listing_after_the_minimum() {
+        let now = Instant::now();
+        let min = Duration::from_millis(500);
+        let mut files = FilesModel::default();
+        files.open(
+            1,
+            Start {
+                now,
+                min: Duration::ZERO,
+            },
+        );
+        files.received(listing(1, "", &["a", "b"]), now);
+        assert!(!files.is_acting());
+
+        files.begin_action(Start { now, min });
+        assert!(files.is_acting() && files.is_loading());
+        // Der Server meldet die Aenderung, die neue Liste kommt zu frueh.
+        files.received(listing(1, "", &["b"]), now + min / 2);
+        assert!(files.is_acting(), "steht mindestens die Mindestzeit");
+        assert_eq!(files.entries().len(), 2, "die alte Liste bleibt sichtbar");
+
+        assert!(files.release(now + min));
+        assert!(!files.is_acting());
+        assert_eq!(files.entries().len(), 1);
+    }
+
+    #[test]
+    fn a_failed_action_ends_busy_with_the_error() {
+        let now = Instant::now();
+        let mut files = FilesModel::default();
+        let immediate = Start {
+            now,
+            min: Duration::ZERO,
+        };
+        files.open(1, immediate);
+        files.received(listing(1, "", &["a"]), now);
+        files.begin_action(immediate);
+        files.failed("kein Recht", now);
+        assert!(!files.is_acting());
+        assert_eq!(files.error(), Some("kein Recht"));
     }
 
     #[test]

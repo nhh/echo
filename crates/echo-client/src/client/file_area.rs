@@ -236,6 +236,7 @@ impl Client {
             folder: self.files.folder().to_owned(),
             name: name.to_owned(),
         });
+        self.files.begin_action(self.load_start());
     }
 
     pub fn rename_file(&mut self, file_id: &str, name: &str) {
@@ -247,11 +248,15 @@ impl Client {
             file_id: file_id.to_owned(),
             name: name.to_owned(),
         });
+        self.files.begin_action(self.load_start());
     }
 
     pub fn delete_files(&mut self, ids: &[String]) {
         for id in ids {
             self.link.perform(Action::DeleteFile(id.clone()));
+        }
+        if !ids.is_empty() {
+            self.files.begin_action(self.load_start());
         }
     }
 
@@ -267,11 +272,15 @@ impl Client {
                 folder: String::new(),
             });
         }
+        if !ids.is_empty() {
+            self.files.begin_action(self.load_start());
+        }
     }
 
     /// Verschiebt in einen Ordner desselben Kanals; nie in sich selbst.
     pub fn move_files(&mut self, ids: &[String], folder: &str) {
         let channel = self.files.channel();
+        let mut moved = false;
         for id in ids {
             let target_is_self = self
                 .files
@@ -286,6 +295,10 @@ impl Client {
                 channel,
                 folder: folder.to_owned(),
             });
+            moved = true;
+        }
+        if moved {
+            self.files.begin_action(self.load_start());
         }
     }
 }

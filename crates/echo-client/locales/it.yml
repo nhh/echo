@@ -155,6 +155,10 @@ ui_files:
   download_many: "Scarica %{n} file"
   delete_one: Elimina 1 elemento
   delete_many: "Elimina %{n} elementi"
+  confirm_delete_one: "Eliminare «%{name}»?"
+  confirm_delete_many: "Eliminare %{n} elementi?"
+  confirm_delete_files: I file eliminati non si possono recuperare.
+  confirm_delete_folders: Le cartelle vengono eliminate con tutto il contenuto. Non si può annullare.
   create: Crea
   rename: Rinomina
   new_name: Nuovo nome

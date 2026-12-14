@@ -155,6 +155,10 @@ ui_files:
   download_many: "Download %{n} files"
   delete_one: Delete 1 item
   delete_many: "Delete %{n} items"
+  confirm_delete_one: "Delete “%{name}”?"
+  confirm_delete_many: "Delete %{n} items?"
+  confirm_delete_files: Deleted files cannot be restored.
+  confirm_delete_folders: Folders are deleted with everything in them. This cannot be undone.
   create: Create
   rename: Rename
   new_name: New name
