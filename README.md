@@ -25,10 +25,22 @@ Windows und Linux.
 
 ![Sprachkanal mit Chat, Reaktionen und Bildern im dunklen Theme](docs/screenshots/chat-dark.png)
 
-> **Stand:** echo gibt es bereits als .NET-Anwendung; dieses Repository
-> bringt sie nach Rust. Fertig sind QUIC mit eigenem TLS-Provider
-> (`echo-quic`), das Protokoll (`echo-protocol`) und der Speicher
-> (`echo-storage`); der Client wächst Ansicht für Ansicht. Was als Nächstes
+## Herunterladen
+
+Den Windows-Client gibt es auf der
+[Download-Seite](https://nhh.github.io/echo/) als Installer (`.msi`) oder als
+einzelne Datei (`.exe`), alle Versionen unter
+[Releases](https://github.com/nhh/echo/releases). Linux und macOS baust du
+vorerst selbst, siehe [Bauen](#bauen).
+
+echo spricht **Deutsch, Englisch, Spanisch, Französisch, Italienisch,
+Niederländisch und Portugiesisch (Brasilien)** und richtet sich nach der
+Sprache des Systems.
+
+> **Stand:** Version 0.1. echo gibt es bereits als .NET-Anwendung; dieses
+> Repository bringt sie nach Rust. Server, Protokoll, QUIC und Speicher
+> stehen und bleiben mit den Archiven des .NET-Servers kompatibel; der
+> Client wächst Ansicht für Ansicht. Was als Nächstes
 > kommt, steht in [docs/techstack.md](docs/techstack.md).
 
 ## Ein Rundgang
@@ -45,7 +57,8 @@ Windows und Linux.
 <img src="docs/screenshots/schmal-dark.png" alt="echo als schmales Fenster" width="240" align="right">
 
 **Passt neben alles.** Schon ab 400 px Breite bleibt echo voll bedienbar:
-Kanäle und Chat rücken dann in Reiter, nichts wird abgeschnitten.
+Kanäle und Chat rücken dann in Reiter, nichts wird abgeschnitten. Mikrofon,
+Ton, Bildschirm und Einstellungen stehen immer direkt unter dem Server.
 
 <br clear="right">
 
@@ -99,7 +112,18 @@ pwsh installer/windows/build-msi.ps1
 ```
 
 Das Ergebnis liegt in `target/msi/`. Bei einem Tag `v*` baut der Workflow
-`Release` die MSI und haengt sie an das GitHub-Release.
+`Release` die MSI und haengt sie mit der exe und ihren SHA256 an das
+GitHub-Release (als Entwurf). Sobald es veroeffentlicht ist, baut `Pages`
+die Download-Seite aus `site/index.html` neu.
+
+### Uebersetzungen
+
+Alle Texte der Oberflaeche stehen in `crates/echo-client/locales/`; `de.yml`
+ist die Referenz. Eine neue Sprache ist eine weitere Datei mit denselben
+Schluesseln und ein Eintrag in `locale::SUPPORTED`; ein Test prueft, dass
+keine Datei einen Schluessel zu viel oder zu wenig hat. Bibliotheken liefern
+Werte statt Text, uebersetzt wird nur im Client. Mit `--lang` laesst sich
+eine Sprache fuer `--shot` erzwingen.
 
 ## Aufbau
 
@@ -108,10 +132,10 @@ Das Ergebnis liegt in `target/msi/`. Bei einem Tag `v*` baut der Workflow
 | `echo-storage` | SQLite ueber turso: sqlar-Archive und Kanalarchiv kompatibel zum .NET-Server, `client.sqlite` | steht |
 | `echo-quic` | QUIC mit Datagrammen ueber quinn, TLS-Provider in reinem Rust, Zertifikat des Servers | steht |
 | `echo-protocol` | Nachrichten, Framing, Sprachframe, Identitaet, Rechte. Keine IO | steht |
-| `echo-core` | Session zum Server, Serverbaum als Schnappschuss, Chat mit Spiegel und Verlauf, Dateien und Chatbilder ueber die Datenverbindung, Streams anmelden und zuschauen, Medienverbindung fuer Bilder, Tafel (Dokument, Geometrie, Rueckgaengig), Texte der Oberflaeche | Session, Chat, Dateien, Chatbilder, Tafel, Streams, Bilder senden und empfangen und Texte stehen |
+| `echo-core` | Session zum Server, Serverbaum als Schnappschuss, Chat mit Spiegel und Verlauf, Dateien und Chatbilder ueber die Datenverbindung, Streams anmelden und zuschauen, Medienverbindung fuer Bilder, Tafel (Dokument, Geometrie, Rueckgaengig); Fehler, Hinweise und Zeitangaben als Werte, nicht als Text | steht |
 | `echo-media` | Ton und Bild ohne Geraet: Opus, Jitter-Puffer, Mixer fuer Sprache und Musik, Sprachaktivierung, RNNoise, Pipelines fuer Aufnahme und Wiedergabe, H.264 fuer den Bildschirm (rusty_h264); spaeter Filmton | Sprache und Bildschirm stehen; Filmton folgt |
 | `echo-devices` | Geraete, das einzige Crate mit `unsafe`: Mikrofon und Lautsprecher ueber cpal auf allen Plattformen (echo-262), Geraetewahl und -wechsel; unter Windows Process Loopback fuer ein Programm oder den Systemton ohne echo, Push-to-Talk, Bildschirm und Fenster ueber Windows Graphics Capture als BGRA, Fensterstile und Tray fuers Andocken, Geraetetest fuer `--selftest`. Loopback, Push-to-Talk und Bildschirm anderswo `Unsupported` | steht |
-| `echo-client` | Der Client auf GPUI und gpui-kit (echo-260): Kern ohne Oberflaeche (`client`), Ansichten in `ui`, Begruessung mit Favoriten, Verbinden, Serverschluessel, Serverbaum, Chat mit Kanal und Privatem, Timeline statt Serverchat (echo-287), Eigenleiste, Sprache ueber Mikrofon und Lautsprecher mit Sprechanzeige, Push-to-Talk und Toenen, Einstellungen mit Geraeten, Sendemodus, Pegeln und Darstellung, Bildschirm teilen und zuschauen (echo-264), Leiste am Bildschirmrand mit Panel, schmaler Ansicht und Tray (echo-267, nur Windows); `--shot` mit erfundenem Server, `--selftest` | Fenster, Baum, Chat, Sprache, Bildschirm, Andocken und Einstellungen stehen; der Rest des Chats (echo-255) folgt |
+| `echo-client` | Der Client auf GPUI und gpui-kit (echo-260): Kern ohne Oberflaeche (`client`), Ansichten in `ui`, Begruessung mit Favoriten, Verbinden, Serverschluessel, Serverbaum, Chat mit Kanal und Privatem, Timeline statt Serverchat (echo-287), Eigenleiste, Sprache ueber Mikrofon und Lautsprecher mit Sprechanzeige, Push-to-Talk und Toenen, Einstellungen mit Geraeten, Sendemodus, Pegeln und Darstellung, Bildschirm teilen und zuschauen (echo-264), Leiste am Bildschirmrand mit Panel, schmaler Ansicht und Tray (echo-267, nur Windows), Dateiablage, sieben Sprachen nach Systemsprache (echo-320); `--shot` mit erfundenem Server, `--lang`, `--selftest` | Fenster, Baum, Chat, Sprache, Bildschirm, Andocken und Einstellungen stehen; der Rest des Chats (echo-255) folgt |
 | `echo-server` | QUIC, Serverzustand, Chat mit Bildern, Dateibereich, Tafeln, Moderation, Sprache als Datagramm (SFU), Streams für Radio, Kino und Bildschirm, Archive des .NET-Servers | steht |
 
 Mehr dazu:
