@@ -6,7 +6,7 @@ use echo_storage::Favorite;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::avatar::Avatar;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _};
+use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _};
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::{
     AnyElement, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
@@ -16,6 +16,7 @@ use gpui_kit::{
 use rust_i18n::t;
 
 use super::ClientView;
+use super::typography::Typography as _;
 
 const WELCOME_W: f32 = 520.0;
 const CARD_H: f32 = 64.0;
@@ -52,11 +53,10 @@ pub(super) fn render(favorites: &[Favorite], cx: &mut Context<ClientView>) -> im
                     v_flex()
                         .flex_1()
                         .min_w_0()
-                        .child(div().font_semibold().truncate().child(f.name.clone()))
+                        .child(div().strong().truncate().child(f.name.clone()))
                         .child(
                             div()
-                                .text_xs()
-                                .text_color(cx.theme().muted_foreground)
+                                .meta(cx)
                                 .truncate()
                                 .child(format!("{} · {}", f.address, f.nickname)),
                         ),
@@ -84,7 +84,7 @@ pub(super) fn render(favorites: &[Favorite], cx: &mut Context<ClientView>) -> im
                 .max_w(px(WELCOME_W))
                 .px_4()
                 .gap_4()
-                .child(div().text_2xl().font_semibold().child(t!("welcome.title")))
+                .child(div().headline().child(t!("welcome.title")))
                 .child(div().text_color(cx.theme().muted_foreground).child(intro))
                 .child(cards)
                 .child(
@@ -122,8 +122,7 @@ pub(super) fn channel_header(
     if members.len() > STACK_MAX {
         stack = stack.child(
             div()
-                .text_xs()
-                .text_color(cx.theme().muted_foreground)
+                .meta(cx)
                 .child(format!("+{}", members.len() - STACK_MAX)),
         );
     }
@@ -138,14 +137,8 @@ pub(super) fn channel_header(
             v_flex()
                 .flex_1()
                 .min_w_0()
-                .child(div().font_semibold().truncate().child(name))
-                .child(
-                    div()
-                        .text_xs()
-                        .text_color(cx.theme().muted_foreground)
-                        .truncate()
-                        .child(path),
-                ),
+                .child(div().strong().truncate().child(name))
+                .child(div().meta(cx).truncate().child(path)),
         )
         .child(streams)
         // Schmal verdraengen Aktionen den Stapel, damit der Kanalname lesbar bleibt.

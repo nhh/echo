@@ -27,6 +27,7 @@ mod screen;
 mod settings;
 mod sidebar;
 mod tree;
+mod typography;
 mod welcome;
 
 use std::borrow::Cow;

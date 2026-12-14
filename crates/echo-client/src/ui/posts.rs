@@ -24,6 +24,7 @@ use time::{OffsetDateTime, UtcOffset};
 
 use super::chat::linked_text;
 use super::emoji_picker::EmojiPicker;
+use super::typography::Typography as _;
 use crate::client::Client;
 
 /// Breite der Spalte, in der Posts stehen; breiter liest sich schlecht.
@@ -139,14 +140,8 @@ fn head(
                 .items_baseline()
                 .gap(px(NAME_GAP))
                 .min_w_0()
-                .child(div().font_semibold().truncate().child(author.to_owned()))
-                .child(
-                    div()
-                        .flex_none()
-                        .text_xs()
-                        .text_color(cx.theme().muted_foreground)
-                        .child(when),
-                )
+                .child(div().strong().truncate().child(author.to_owned()))
+                .child(div().flex_none().meta(cx).child(when))
                 .when(!tag.is_empty(), |row| row.child(channel_tag(tag, cx))),
         )
         .child(div().flex_1())
@@ -230,7 +225,7 @@ pub(super) fn comment(
         .child(
             div()
                 .text_sm()
-                .font_semibold()
+                .strong()
                 .truncate()
                 .child(comment.author.clone()),
         )
@@ -245,8 +240,7 @@ pub(super) fn comment(
         .items_center()
         .gap(px(NAME_GAP))
         .pl(px(COMMENT_PAD_X))
-        .text_xs()
-        .text_color(cx.theme().muted_foreground)
+        .meta(cx)
         .child(look.when(comment.time))
         .when(comment.own || look.may_moderate, |row| {
             row.child(

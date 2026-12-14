@@ -16,6 +16,7 @@ use gpui_kit::{
 use rust_i18n::t;
 
 use super::ClientView;
+use super::typography::Typography as _;
 
 const DIALOG_W: f32 = 480.0;
 const LIST_MAX_H: f32 = 360.0;
@@ -58,7 +59,6 @@ fn upload(
 
 impl Render for EmojiList {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let muted = cx.theme().muted_foreground;
         let client = self.view.read(cx).client();
         let rows: Vec<_> = client
             .emojis()
@@ -67,12 +67,7 @@ impl Render for EmojiList {
             .collect();
         let mut list = v_flex().gap_1();
         if rows.is_empty() {
-            list = list.child(
-                div()
-                    .text_sm()
-                    .text_color(muted)
-                    .child(t!("ui_emoji_dialog.empty")),
-            );
+            list = list.child(div().note(cx).child(t!("ui_emoji_dialog.empty")));
         }
         for (name, state) in rows {
             list = list.child(emoji_row(&self.view, &name, state, cx));
@@ -94,7 +89,7 @@ impl Render for EmojiList {
                         .on_click(cx.listener(|this, _, window, cx| this.add(window, cx))),
                 ),
             )
-            .child(div().w_full().text_xs().text_color(muted).child(t!(
+            .child(div().w_full().note(cx).child(t!(
                 "ui_emoji_dialog.hint",
                 mb = Wire::MAX_EMOJI_BYTES / (1024 * 1024),
                 side = Wire::MAX_EMOJI_SIDE

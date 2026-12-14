@@ -14,7 +14,7 @@ use gpui_kit::component::form::{Field, Form};
 use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::component::slider::{Slider, SliderEvent, SliderState};
 use gpui_kit::component::switch::Switch;
-use gpui_kit::component::{ActiveTheme as _, WindowExt as _, h_flex, v_flex};
+use gpui_kit::component::{WindowExt as _, h_flex, v_flex};
 use gpui_kit::{
     App, AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render, SharedString,
     Styled as _, Subscription, Window, div,
@@ -22,6 +22,7 @@ use gpui_kit::{
 use rust_i18n::t;
 
 use super::ClientView;
+use super::typography::Typography as _;
 use crate::channels::ChannelRights;
 use crate::client::{ChannelEdit, UNLIMITED};
 
@@ -222,12 +223,7 @@ impl ChannelForm {
         if self.change_password {
             field = field.child(Input::new(&self.password).mask_toggle());
         } else if had_password {
-            field = field.child(
-                div()
-                    .text_xs()
-                    .text_color(cx.theme().muted_foreground)
-                    .child(t!("ui_channel_dialog.has_password")),
-            );
+            field = field.child(div().note(cx).child(t!("ui_channel_dialog.has_password")));
         }
         field
     }
@@ -389,12 +385,7 @@ pub(super) fn open_delete(
         dialog
             .title(t!("ui_channel_dialog.delete_title", name = name))
             .w(super::dialog_w(DIALOG_W, window))
-            .child(
-                div()
-                    .text_sm()
-                    .text_color(cx.theme().muted_foreground)
-                    .child(t!("ui_channel_dialog.delete_body")),
-            )
+            .child(div().note(cx).child(t!("ui_channel_dialog.delete_body")))
             .footer(
                 h_flex()
                     .gap_2()

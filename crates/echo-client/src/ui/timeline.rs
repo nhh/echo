@@ -22,6 +22,7 @@ use gpui_kit::{
 use super::ClientView;
 use super::emoji_picker::{EmojiPicker, Picked};
 use super::posts::{COLUMN_W, Look, PostActions, Target, comment, post_body};
+use super::typography::Typography as _;
 use crate::timeline::{ChannelFilter, SHOWN_COMMENTS};
 
 /// Breite des Drawers mit dem Thread; schmaler, wenn das Fenster es ist.
@@ -170,11 +171,9 @@ pub(super) fn render(
     for post in timeline.filtered(view.timeline_ui.filter.as_ref()) {
         column = column.child(card(post, &look, &actions, cx));
     }
-    let muted = cx.theme().muted_foreground;
     column = column.child(if !timeline.loaded() {
         div()
-            .text_sm()
-            .text_color(muted)
+            .note(cx)
             .child(t!("ui_timeline.loading"))
             .into_any_element()
     } else if timeline.has_more() {
@@ -193,14 +192,12 @@ pub(super) fn render(
             .is_none()
     {
         div()
-            .text_sm()
-            .text_color(muted)
+            .note(cx)
             .child(t!("ui_timeline.no_posts_in_channel"))
             .into_any_element()
     } else if timeline.posts().is_empty() {
         div()
-            .text_sm()
-            .text_color(muted)
+            .note(cx)
             .child(t!("ui_timeline.no_posts"))
             .into_any_element()
     } else {
@@ -618,8 +615,7 @@ impl Render for ThreadPane {
         let view = self.view.read(cx);
         let Some(post) = view.client.timeline().post(self.post).cloned() else {
             return v_flex()
-                .text_sm()
-                .text_color(cx.theme().muted_foreground)
+                .note(cx)
                 .child(t!("ui_timeline.post_deleted"))
                 .into_any_element();
         };
@@ -641,16 +637,11 @@ impl Render for ThreadPane {
             .size_full()
             .gap_4()
             .child(body)
-            .child(
-                div()
-                    .text_sm()
-                    .text_color(cx.theme().muted_foreground)
-                    .child(match post.comments.len() {
-                        0 => t!("ui_timeline.comments_none").into_owned(),
-                        1 => t!("ui_timeline.comments_one").into_owned(),
-                        n => t!("ui_timeline.comments_many", n = n).into_owned(),
-                    }),
-            )
+            .child(div().section(cx).child(match post.comments.len() {
+                0 => t!("ui_timeline.comments_none").into_owned(),
+                1 => t!("ui_timeline.comments_one").into_owned(),
+                n => t!("ui_timeline.comments_many", n = n).into_owned(),
+            }))
             .child(comments)
             .child(composer)
             .into_any_element()

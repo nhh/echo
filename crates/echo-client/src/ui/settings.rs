@@ -12,7 +12,7 @@ use gpui_kit::component::radio::RadioGroup;
 use gpui_kit::component::select::{Select, SelectEvent, SelectState};
 use gpui_kit::component::slider::{Slider, SliderEvent, SliderState};
 use gpui_kit::component::switch::Switch;
-use gpui_kit::component::{ActiveTheme as _, IndexPath, StyledExt as _, WindowExt as _};
+use gpui_kit::component::{IndexPath, WindowExt as _};
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::{
     App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
@@ -20,11 +20,10 @@ use gpui_kit::{
     Subscription, Window, div, px,
 };
 
-use std::borrow::Cow;
-
 use rust_i18n::t;
 
 use super::ClientView;
+use super::typography::Typography as _;
 use crate::settings::{Appearance, Settings, Transmit};
 use crate::voice::{AudioDevice, Direction};
 
@@ -416,12 +415,9 @@ impl SettingsForm {
                 ),
             )
             .child(
-                Field::new().label_indent(false).child(
-                    div()
-                        .text_xs()
-                        .text_color(cx.theme().muted_foreground)
-                        .child(t!("ui_settings.hint").into_owned()),
-                ),
+                Field::new()
+                    .label_indent(false)
+                    .child(div().note(cx).child(t!("ui_settings.hint").into_owned())),
             )
     }
 }
@@ -430,15 +426,9 @@ impl Render for SettingsForm {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let viewport = window.viewport_size();
         let narrow = crate::dock::is_narrow(f32::from(viewport.width));
-        // Kleiner als der Dialogtitel, damit die Rangfolge stimmt.
-        let muted = cx.theme().muted_foreground;
-        let heading = move |text: Cow<'static, str>| {
-            div()
-                .text_sm()
-                .font_semibold()
-                .text_color(muted)
-                .child(text)
-        };
+        // Abschnitte ordnen leise unter dem Dialogtitel (echo-323).
+        let sound_heading = div().section(cx).child(t!("ui_settings.sound"));
+        let general_heading = div().section(cx).child(t!("ui_settings.general"));
         let sound = self.sound(cx);
         let general = self.general(cx);
         // Schmal untereinander und scrollbar, sonst passt der Dialog nicht
@@ -453,18 +443,12 @@ impl Render for SettingsForm {
         };
         layout
             .gap_8()
+            .child(v_flex().flex_1().gap_3().child(sound_heading).child(sound))
             .child(
                 v_flex()
                     .flex_1()
                     .gap_3()
-                    .child(heading(t!("ui_settings.sound")))
-                    .child(sound),
-            )
-            .child(
-                v_flex()
-                    .flex_1()
-                    .gap_3()
-                    .child(heading(t!("ui_settings.general")))
+                    .child(general_heading)
                     .child(general),
             )
     }

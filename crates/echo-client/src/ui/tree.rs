@@ -23,6 +23,7 @@ use gpui_kit::{
 use rust_i18n::t;
 
 use super::files::DraggedFiles;
+use super::typography::Typography as _;
 use super::{ClientView, channel_dialog, person_menu};
 use crate::channels::{ChannelRights, Zone, rights, zone};
 use crate::people::{PersonRights, person_rights};
@@ -369,12 +370,7 @@ fn channel_row(
         .when(channel.has_password, |row| {
             row.child(Icon::new(IconName::Lock).xsmall().text_color(muted))
         })
-        .child(
-            div()
-                .text_xs()
-                .text_color(muted)
-                .child(occupancy(channel, clients)),
-        )
+        .child(div().meta(cx).child(occupancy(channel, clients)))
         .into_any_element()
 }
 

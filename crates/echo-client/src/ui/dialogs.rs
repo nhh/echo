@@ -8,7 +8,7 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::form::{Field, Form};
 use gpui_kit::component::input::{Input, InputState};
-use gpui_kit::component::{ActiveTheme as _, Sizable as _, StyledExt as _, WindowExt as _};
+use gpui_kit::component::{ActiveTheme as _, Sizable as _, WindowExt as _};
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::{
     App, AppContext as _, Context, ElementId, Entity, InteractiveElement as _, IntoElement,
@@ -18,6 +18,7 @@ use gpui_kit::{
 use rust_i18n::t;
 
 use super::ClientView;
+use super::typography::Typography as _;
 use crate::client::{HostKeyPrompt, Prompt};
 
 const CONNECT_W: f32 = 720.0;
@@ -152,19 +153,12 @@ impl Render for ConnectForm {
             div()
                 .px_2()
                 .pb_1()
-                .text_xs()
-                .font_semibold()
-                .text_color(cx.theme().muted_foreground)
+                .section(cx)
                 .child(t!("ui_dialogs.favorites")),
         )
         .overflow_y_scroll();
         if favorites.is_empty() {
-            list = list.child(
-                div()
-                    .text_sm()
-                    .text_color(cx.theme().muted_foreground)
-                    .child(t!("ui_dialogs.no_favorites")),
-            );
+            list = list.child(div().note(cx).child(t!("ui_dialogs.no_favorites")));
         }
         for f in favorites {
             let (fill, remove) = (f.clone(), f.address.clone());
@@ -297,12 +291,11 @@ fn open_host_key(
     cx: &mut App,
 ) {
     window.open_dialog(cx, move |dialog, window, cx| {
-        let muted = cx.theme().muted_foreground;
         let mono = cx.theme().mono_font_family.clone();
         let (accept, prompt) = (view.clone(), prompt.clone());
         let fingerprint = |label: &str, value: &str| {
             v_flex()
-                .child(div().text_xs().text_color(muted).child(label.to_owned()))
+                .child(div().section(cx).child(label.to_owned()))
                 .child(
                     div()
                         .font_family(mono.clone())

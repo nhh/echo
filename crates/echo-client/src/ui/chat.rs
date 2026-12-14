@@ -32,6 +32,7 @@ use gpui_kit::{
 use time::{Date, OffsetDateTime, UtcOffset};
 
 use super::emoji_picker::{EmojiPicker, Picked};
+use super::typography::Typography as _;
 use crate::chat::ChatModel;
 use crate::chat_images::viewable_copy;
 use crate::client::Client;
@@ -548,8 +549,7 @@ impl ChatPane {
             Entry::System(line) => h_flex()
                 .gap_2()
                 .pl(px(AVATAR_W + AVATAR_GAP))
-                .text_xs()
-                .text_color(muted)
+                .meta(cx)
                 .child(Icon::new(system_icon(line.kind)).xsmall())
                 .child(format!("{} · {}", line.text, clock(line, self.offset)))
                 .into_any_element(),
@@ -569,12 +569,7 @@ impl ChatPane {
                         .min_w_0()
                         .child(format!("{} {}", line.from, line.text)),
                 )
-                .child(
-                    div()
-                        .text_xs()
-                        .text_color(muted)
-                        .child(clock(line, self.offset)),
-                )
+                .child(div().meta(cx).child(clock(line, self.offset)))
                 .into_any_element(),
             Entry::Message { line, head, image } => {
                 let body = match image {
@@ -783,16 +778,11 @@ impl ChatPane {
                     .child(Avatar::new().name(line.from.clone()).small())
                     .child(
                         div()
-                            .font_semibold()
+                            .strong()
                             .text_color(name_color)
                             .child(line.from.clone()),
                     )
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(cx.theme().muted_foreground)
-                            .child(clock(line, self.offset)),
-                    ),
+                    .child(div().meta(cx).child(clock(line, self.offset))),
             )
             .child(body)
             .into_any_element()

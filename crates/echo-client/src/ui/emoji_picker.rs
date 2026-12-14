@@ -13,6 +13,7 @@ use rust_i18n::t;
 
 use std::path::PathBuf;
 
+use super::typography::Typography as _;
 use crate::emoji::{QUICK, search};
 
 const PICKER_W: f32 = 296.0;
@@ -133,7 +134,6 @@ impl Render for EmojiPicker {
                     .on_click(cx.listener(move |_, _, _, cx| cx.emit(Picked(pick.clone())))),
             );
         }
-        let muted = cx.theme().muted_foreground;
         let has_custom = !custom.is_empty();
         let mut quick = h_flex().gap_1();
         for (i, emoji) in QUICK.into_iter().enumerate() {
@@ -156,29 +156,18 @@ impl Render for EmojiPicker {
                     .h(px(LIST_H))
                     .overflow_y_scroll()
                     .when(has_custom, |d| {
-                        d.child(
-                            div()
-                                .text_xs()
-                                .text_color(muted)
-                                .child(t!("ui_emoji_picker.server")),
-                        )
-                        .child(own)
-                        .child(
-                            div()
-                                .mt_1()
-                                .text_xs()
-                                .text_color(muted)
-                                .child(t!("ui_emoji_picker.standard")),
-                        )
+                        d.child(div().section(cx).child(t!("ui_emoji_picker.server")))
+                            .child(own)
+                            .child(
+                                div()
+                                    .mt_1()
+                                    .section(cx)
+                                    .child(t!("ui_emoji_picker.standard")),
+                            )
                     })
                     .child(list)
                     .when(empty && !has_custom, |d| {
-                        d.child(
-                            div()
-                                .text_sm()
-                                .text_color(cx.theme().muted_foreground)
-                                .child(t!("ui_emoji_picker.none_found")),
-                        )
+                        d.child(div().note(cx).child(t!("ui_emoji_picker.none_found")))
                     }),
             )
     }
