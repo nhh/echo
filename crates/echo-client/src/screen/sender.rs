@@ -266,7 +266,7 @@ impl Drop for Sharing {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::Release);
         // Erst die Aufnahme: dann kommen keine Bilder mehr nach.
-        drop(self.capture.take());
+        self.capture = None;
         if let Some(thread) = self.thread.take() {
             // Ein Thread, der in Panik endete, hat nichts mehr zu melden.
             let _ = thread.join();
