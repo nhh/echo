@@ -12,7 +12,6 @@ use std::path::PathBuf;
 use echo_core::text::{day_label, find_links};
 use echo_core::{ChatArchive, ChatImageState, ChatLine, ChatScope, SystemKind, starts_group};
 use gpui_kit::assets::IconName;
-use gpui_kit::component::avatar::Avatar;
 use gpui_kit::component::badge::Badge;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::input::{Input, InputEvent, InputState, Paste};
@@ -33,6 +32,7 @@ use time::{Date, OffsetDateTime, UtcOffset};
 
 use super::emoji_picker::{EmojiPicker, Picked};
 use super::typography::Typography as _;
+use super::user_avatar::{self, user_avatar};
 use crate::chat::ChatModel;
 use crate::chat_images::viewable_copy;
 use crate::client::Client;
@@ -775,7 +775,7 @@ impl ChatPane {
             .child(
                 h_flex()
                     .gap(px(AVATAR_GAP))
-                    .child(Avatar::new().name(line.from.clone()).small())
+                    .child(user_avatar(&line.from, user_avatar::SMALL, cx))
                     .child(
                         div()
                             .strong()

@@ -17,6 +17,7 @@ use rust_i18n::t;
 
 use super::ClientView;
 use super::typography::Typography as _;
+use super::user_avatar::{self, user_avatar};
 
 const WELCOME_W: f32 = 520.0;
 const CARD_H: f32 = 64.0;
@@ -117,7 +118,7 @@ pub(super) fn channel_header(
     let members = channel.map_or_else(Vec::new, |c| clients_in(&snapshot.clients, c.id));
     let mut stack = h_flex().gap_1();
     for member in members.iter().take(STACK_MAX) {
-        stack = stack.child(Avatar::new().name(member.name.clone()).xsmall());
+        stack = stack.child(user_avatar(&member.name, user_avatar::XSMALL, cx));
     }
     if members.len() > STACK_MAX {
         stack = stack.child(

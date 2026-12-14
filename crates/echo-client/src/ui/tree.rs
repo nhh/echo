@@ -7,7 +7,6 @@ use std::borrow::Cow;
 use echo_core::{ChannelInfo, ClientInfo, ServerSnapshot};
 use echo_protocol::StreamKind;
 use gpui_kit::assets::IconName;
-use gpui_kit::component::avatar::Avatar;
 use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenu, PopupMenuItem};
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::tag::Tag;
@@ -24,6 +23,7 @@ use rust_i18n::t;
 
 use super::files::DraggedFiles;
 use super::typography::Typography as _;
+use super::user_avatar::{self, user_avatar};
 use super::{ClientView, channel_dialog, person_menu};
 use crate::channels::{ChannelRights, Zone, rights, zone};
 use crate::people::{PersonRights, person_rights};
@@ -399,7 +399,7 @@ fn client_row(
                 .rounded_full()
                 .border(px(RING))
                 .border_color(ring)
-                .child(Avatar::new().name(client.name.clone()).xsmall()),
+                .child(user_avatar(&client.name, user_avatar::XSMALL, cx)),
         )
         .child(
             div()

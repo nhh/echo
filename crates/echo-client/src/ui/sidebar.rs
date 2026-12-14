@@ -22,6 +22,7 @@ use gpui_kit::{
 use rust_i18n::t;
 
 use super::ClientView;
+use super::user_avatar::{self, user_avatar};
 use crate::channels::{ChannelRights, top_level_rights};
 use crate::client::{Me, Presence, ServerInfo};
 use crate::dock::Edge;
@@ -380,6 +381,6 @@ fn self_bar(me: &Me, cx: &mut Context<ClientView>) -> impl IntoElement {
         .gap_2()
         .border_t_1()
         .border_color(cx.theme().sidebar_border)
-        .child(Avatar::new().name(me.name.clone()).small())
+        .child(user_avatar(&me.name, user_avatar::SMALL, cx))
         .child(identity(me, cx))
 }

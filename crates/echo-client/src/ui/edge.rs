@@ -6,7 +6,6 @@
 //! durchlaesst, entscheidet `ClientView` mit `crate::dock`.
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::avatar::Avatar;
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::{
     AnyElement, Context, InteractiveElement as _, IntoElement, MouseButton, ParentElement as _,
@@ -14,6 +13,7 @@ use gpui_kit::{
 };
 
 use super::ClientView;
+use super::user_avatar::user_avatar;
 use crate::dock::{
     AVATAR_SLOT, BUBBLE_SPACE, BUTTON, BarInfo, DIVIDER, Edge, Hot, LABEL_H, MAX_PEOPLE, MuteLevel,
     PAD, Person, RAIL_W, SECTION_GAP, bar_height, overflow, rail_left,
@@ -235,7 +235,7 @@ fn person(p: &Person, edge: Edge, cx: &mut Context<EdgeBar>) -> impl IntoElement
             .rounded_full()
             .border(px(RING))
             .border_color(ring)
-            .child(Avatar::new().name(p.name.clone()).with_size(px(AVATAR)))
+            .child(user_avatar(&p.name, px(AVATAR), cx))
             .when(p.muted, |d| d.child(badge)),
     )
 }

@@ -10,7 +10,6 @@ use std::time::SystemTime;
 use echo_core::timeline::{Comment, Post};
 use echo_core::{ChatArchive, ChatImage, ChatImageState, Reaction};
 use gpui_kit::assets::IconName;
-use gpui_kit::component::avatar::Avatar;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::popover::Popover;
 use gpui_kit::component::tooltip::Tooltip;
@@ -25,6 +24,7 @@ use time::{OffsetDateTime, UtcOffset};
 use super::chat::linked_text;
 use super::emoji_picker::EmojiPicker;
 use super::typography::Typography as _;
+use super::user_avatar::{self, user_avatar};
 use crate::client::Client;
 
 /// Breite der Spalte, in der Posts stehen; breiter liest sich schlecht.
@@ -134,7 +134,7 @@ fn head(
     h_flex()
         .items_center()
         .gap(px(HEAD_GAP))
-        .child(Avatar::new().name(author.to_owned()).small())
+        .child(user_avatar(author, user_avatar::SMALL, cx))
         .child(
             h_flex()
                 .items_baseline()
@@ -259,7 +259,7 @@ pub(super) fn comment(
     h_flex()
         .items_start()
         .gap(px(COMMENT_AVATAR_GAP))
-        .child(Avatar::new().name(comment.author.clone()).small())
+        .child(user_avatar(&comment.author, user_avatar::SMALL, cx))
         .child(
             v_flex()
                 .flex_1()
