@@ -1,0 +1,67 @@
+# Download-Seite auf GitHub Pages (echo-334): bei jedem veroeffentlichten
+# Release (Entwuerfe zaehlen nicht) oder von Hand. Die Vorlage site/index.html
+# bekommt Version, Links und Pruefsummen des neuesten Releases.
+name: Pages
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# Nie zwei Veroeffentlichungen gleichzeitig; eine laufende wird nicht
+# abgebrochen, damit die Seite nie halb steht.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Seite bauen
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Vorlage fuellen
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          tag=$(gh release view --json tagName --jq .tagName)
+          version=${tag#v}
+          base="https://github.com/${GITHUB_REPOSITORY}/releases/download/${tag}"
+          msi="echo-${version}-windows-x64.msi"
+          exe="echo-${version}-windows-x64.exe"
+          mkdir -p dist
+          gh release download "$tag" --pattern '*.sha256' --dir sums
+          sum() { cut -d' ' -f1 "sums/$1.sha256"; }
+          sed -e "s|{{VERSION}}|${version}|g" \
+              -e "s|{{MSI_URL}}|${base}/${msi}|g" \
+              -e "s|{{EXE_URL}}|${base}/${exe}|g" \
+              -e "s|{{MSI_NAME}}|${msi}|g" \
+              -e "s|{{EXE_NAME}}|${exe}|g" \
+              -e "s|{{MSI_SHA}}|$(sum "$msi")|g" \
+              -e "s|{{EXE_SHA}}|$(sum "$exe")|g" \
+              site/index.html > dist/index.html
+          if grep -q '{{' dist/index.html; then
+            echo "Platzhalter uebrig" >&2
+            exit 1
+          fi
+          cp assets/brand/echo-64.png assets/brand/echo-128.png docs/screenshots/chat-dark.png dist/
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+
+  deploy:
+    name: Veroeffentlichen
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

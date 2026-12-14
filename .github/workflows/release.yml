@@ -1,6 +1,7 @@
-# Baut die Windows-MSI des Clients (echo-314). Bei einem Tag v* haengt sie
-# samt SHA256 am GitHub-Release (als Entwurf, falls es noch keins gibt);
-# von Hand gestartet bleibt sie ein Artefakt des Laufs.
+# Baut die Windows-MSI des Clients (echo-314). Bei einem Tag v* haengen sie
+# und die nackte exe (echo-334) samt SHA256 am GitHub-Release (als Entwurf,
+# falls es noch keins gibt); von Hand gestartet bleiben sie Artefakte des
+# Laufs. Wird das Release veroeffentlicht, baut pages.yml die Download-Seite.
 name: Release
 
 on:
@@ -37,6 +38,7 @@ jobs:
           path: |
             target/msi/echo.msi
             target/msi/echo.msi.sha256
+            target/release/echo-client.exe
       - name: Am Release anhaengen
         if: startsWith(github.ref, 'refs/tags/v')
         shell: pwsh
@@ -45,14 +47,18 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: |
           $version = $env:TAG -replace '^v', ''
-          $asset = "target/msi/echo-$version-windows-x64.msi"
-          Copy-Item target/msi/echo.msi $asset
-          $hash = (Get-FileHash $asset -Algorithm SHA256).Hash.ToLower()
-          "$hash  $(Split-Path $asset -Leaf)" | Out-File -Encoding ascii "$asset.sha256"
+          $msi = "target/msi/echo-$version-windows-x64.msi"
+          $exe = "target/msi/echo-$version-windows-x64.exe"
+          Copy-Item target/msi/echo.msi $msi
+          Copy-Item target/release/echo-client.exe $exe
+          foreach ($asset in @($msi, $exe)) {
+            $hash = (Get-FileHash $asset -Algorithm SHA256).Hash.ToLower()
+            "$hash  $(Split-Path $asset -Leaf)" | Out-File -Encoding ascii "$asset.sha256"
+          }
           gh release view $env:TAG *> $null
           if ($LASTEXITCODE -ne 0) {
             gh release create $env:TAG --draft --title $env:TAG --notes ""
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
-          gh release upload $env:TAG $asset "$asset.sha256" --clobber
+          gh release upload $env:TAG $msi "$msi.sha256" $exe "$exe.sha256" --clobber
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
