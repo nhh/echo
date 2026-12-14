@@ -1,6 +1,6 @@
 //! Die Seitenleiste: oben der Server mit Status und Menue, direkt darunter
-//! die Eigenleiste mit Pegel und den Knoepfen fuer Mikrofon, Ton, Abwesend
-//! und Einstellungen (echo-286), darunter der Baum.
+//! die Knoepfe fuer Mikrofon, Ton, Bildschirm, Abwesend und Einstellungen
+//! (echo-321), dann der Baum und ganz unten, wer man ist, mit Pegel.
 
 use echo_core::{ConnectionState, ServerSnapshot};
 use gpui_kit::assets::IconName;
@@ -65,9 +65,10 @@ pub(super) fn render(
             manages_emojis(view, snapshot),
             cx,
         ))
+        .child(action_bar(&me, view.client.sharing(), cx))
         .children(narrow_tabs)
         .child(div().flex_1().min_h_0().child(middle))
-        .child(self_bar(&me, view.client.sharing(), cx))
+        .child(self_bar(&me, cx))
         .into_any_element()
 }
 
@@ -292,12 +293,16 @@ fn identity(me: &Me, cx: &mut Context<ClientView>) -> impl IntoElement {
         })
 }
 
-fn self_bar(me: &Me, sharing: bool, cx: &mut Context<ClientView>) -> impl IntoElement {
-    // Unten unter dem Baum, wie man es aus Sprachchats kennt: oben die
-    // Knoepfe, darunter wer man ist. In einer Zeile wurden Name und
-    // Sendemodus bei schmaler Seitenleiste abgeschnitten.
-    let tools = h_flex()
+/// Die Knoepfe direkt unter dem Server-Kopf (echo-321): griffbereit oben,
+/// waehrend unten nur steht, wer man ist. Eigene Zeile, damit Name und
+/// Sendemodus bei schmaler Seitenleiste nicht abgeschnitten werden.
+fn action_bar(me: &Me, sharing: bool, cx: &mut Context<ClientView>) -> impl IntoElement {
+    h_flex()
+        .px_3()
+        .py_1()
         .justify_between()
+        .border_b_1()
+        .border_color(cx.theme().sidebar_border)
         .child(
             Button::new("mic")
                 .ghost()
@@ -363,19 +368,18 @@ fn self_bar(me: &Me, sharing: bool, cx: &mut Context<ClientView>) -> impl IntoEl
                 .icon(IconName::Settings)
                 .tooltip(t!("ui_sidebar.settings"))
                 .on_click(cx.listener(|v, _, window, cx| v.open_settings(window, cx))),
-        );
-    v_flex()
+        )
+}
+
+/// Unten unter dem Baum, wie man es aus Sprachchats kennt: wer man ist,
+/// mit Zustand und Pegel.
+fn self_bar(me: &Me, cx: &mut Context<ClientView>) -> impl IntoElement {
+    h_flex()
         .px_3()
-        .pt_2()
-        .pb_3()
-        .gap_3()
+        .py_3()
+        .gap_2()
         .border_t_1()
         .border_color(cx.theme().sidebar_border)
-        .child(tools)
-        .child(
-            h_flex()
-                .gap_2()
-                .child(Avatar::new().name(me.name.clone()).small())
-                .child(identity(me, cx)),
-        )
+        .child(Avatar::new().name(me.name.clone()).small())
+        .child(identity(me, cx))
 }
