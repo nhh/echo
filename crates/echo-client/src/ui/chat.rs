@@ -1137,13 +1137,15 @@ fn system_icon(kind: Option<SystemKind>) -> IconName {
 impl Render for ChatPane {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let has_text = !self.input.read(cx).value().trim().is_empty();
-        let tabs = self.tabs(cx);
+        // Ein einziger Tab ist immer der Kanal und sagt nichts (echo-322);
+        // die Leiste erscheint erst mit dem ersten privaten Gespraech.
+        let tabs = (self.tabs.len() > 1).then(|| self.tabs(cx));
         let history = self.history(window, cx);
         let inset = super::app_inset(narrow(window));
         v_flex()
             .flex_1()
             .min_h_0()
-            .child(div().px(inset).child(tabs))
+            .children(tabs.map(|tabs| div().px(inset).child(tabs)))
             .child(history)
             .child(
                 h_flex()
