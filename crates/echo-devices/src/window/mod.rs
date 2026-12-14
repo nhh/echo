@@ -30,12 +30,20 @@ pub struct SavedFrame {
     pub maximized: bool,
 }
 
+/// Die Eintraege im Menue des Trays, in der Sprache des Nutzers; die
+/// Bibliothek kennt keine Texte (echo-326).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TrayMenu {
+    pub undock: String,
+    pub quit: String,
+}
+
 /// Was im Tray geklickt wurde.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TrayEvent {
     /// Linksklick auf das Symbol.
     Open,
-    /// "Leiste lösen" im Menue.
+    /// "Leiste loesen" im Menue.
     Undock,
     /// "Beenden" im Menue.
     Quit,

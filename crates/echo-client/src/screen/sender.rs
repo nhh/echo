@@ -84,7 +84,7 @@ impl Encoding {
         };
         if self.source != Some(source) {
             let size = self.quality.fit(source);
-            self.encoder = Some(VideoEncoder::new(size, self.fps).map_err(|e| e.to_string())?);
+            self.encoder = Some(VideoEncoder::new(size, self.fps).map_err(|e| encoder_failed(&e))?);
             self.picture = Some(I420::black(size.width as usize, size.height as usize));
             self.source = Some(source);
         }
@@ -107,7 +107,7 @@ impl Encoding {
         if keyframe {
             encoder.request_keyframe();
         }
-        Some(encoder.encode(picture).map_err(|e| e.to_string()))
+        Some(encoder.encode(picture).map_err(|e| encoder_failed(&e)))
     }
 
     pub(super) fn size(&self) -> Option<VideoSize> {
@@ -206,7 +206,8 @@ impl Sharing {
             frames,
             closed: Arc::clone(&closed),
         };
-        let capture = ScreenCapture::start(source, options, slot).map_err(|e| e.to_string())?;
+        let capture = ScreenCapture::start(source, options, slot)
+            .map_err(|e| crate::texts::device_error(&e))?;
         let (uplink_ready, uplink) = mpsc::channel();
         let opening = session.clone();
         runtime.spawn(async move {
@@ -237,7 +238,7 @@ impl Sharing {
                 pump.run();
                 done.store(true, Ordering::Release);
             })
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| t!("screen_sender.thread", detail = e).into_owned())?;
         Ok(Self {
             capture: Some(capture),
             thread: Some(thread),
@@ -279,6 +280,11 @@ impl std::fmt::Debug for Sharing {
             .field("stream_id", &self.stream_id.load(Ordering::Relaxed))
             .finish_non_exhaustive()
     }
+}
+
+/// Der Kodierer scheiterte; sein Grund ist technisch und bleibt Detail.
+fn encoder_failed(error: &impl std::fmt::Display) -> String {
+    t!("screen_sender.encoder", detail = error).into_owned()
 }
 
 #[cfg(test)]

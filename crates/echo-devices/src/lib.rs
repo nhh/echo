@@ -18,4 +18,4 @@ pub mod selftest;
 pub mod video;
 pub mod window;
 
-pub use error::DeviceError;
+pub use error::{DeviceError, OsContext};

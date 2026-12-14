@@ -26,12 +26,12 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::{PCWSTR, w};
 
-use super::{NativeWindow, SavedFrame, TrayEvent};
+use super::{NativeWindow, SavedFrame, TrayEvent, TrayMenu};
 use crate::DeviceError;
 use crate::video::Rect;
 
 fn os(error: impl std::fmt::Display) -> DeviceError {
-    DeviceError::os("Fenster", error)
+    DeviceError::os(crate::OsContext::Window, error)
 }
 
 fn hwnd(window: NativeWindow) -> HWND {
@@ -67,7 +67,7 @@ pub fn make_overlay(window: NativeWindow, bounds: Rect) -> Result<(), DeviceErro
         // hebelt damit WS_EX_NOACTIVATE aus: ein Klick auf den
         // Stummschalter naehme dem Spiel den Fokus.
         if !SetWindowSubclass(h, Some(no_activate), OVERLAY_SUBCLASS, 0).as_bool() {
-            return Err(os("Leiste ohne Fokus"));
+            return Err(os("overlay without focus"));
         }
     }
     position(h, Some(HWND_TOPMOST), bounds, SWP_FRAMECHANGED)
@@ -370,9 +370,12 @@ thread_local! {
     /// Was im Tray geklickt wurde; die Fensterprozedur laeuft auf dem
     /// Thread, der das Fenster angelegt hat, und `poll` auch.
     static EVENTS: RefCell<VecDeque<TrayEvent>> = const { RefCell::new(VecDeque::new()) };
+    /// Die Eintraege des Menues als nullterminiertes UTF-16, gesetzt von
+    /// `Tray::new` in der Sprache des Nutzers.
+    static MENU: RefCell<(Vec<u16>, Vec<u16>)> = const { RefCell::new((Vec::new(), Vec::new())) };
 }
 
-/// Das Symbol im Tray mit Menue "Leiste lösen" und "Beenden". Gehoert dem
+/// Das Symbol im Tray mit Menue "Leiste loesen" und "Beenden". Gehoert dem
 /// UI-Thread: dessen Nachrichtenschleife (die von GPUI) stellt die Klicks
 /// zu. Weg mit dem Wert.
 #[derive(Debug)]
@@ -382,7 +385,8 @@ pub struct Tray {
 
 impl Tray {
     #[allow(unsafe_code)]
-    pub fn new(tooltip: &str) -> Result<Self, DeviceError> {
+    pub fn new(tooltip: &str, menu: &TrayMenu) -> Result<Self, DeviceError> {
+        MENU.with(|labels| *labels.borrow_mut() = (wide(&menu.undock), wide(&menu.quit)));
         // SAFETY: Klasse und Fenster werden mit statischen Namen und der
         // Prozedur unten angelegt; das Fenster bleibt unsichtbar und lebt,
         // bis `Drop` es zerstoert. `data` lebt ueber `Shell_NotifyIconW`.
@@ -420,7 +424,7 @@ impl Tray {
             }
             if !Shell_NotifyIconW(NIM_ADD, &raw const data).as_bool() {
                 let _ = DestroyWindow(window);
-                return Err(os("Tray-Symbol"));
+                return Err(os("tray icon"));
             }
             Ok(Self { window })
         }
@@ -444,6 +448,11 @@ impl Drop for Tray {
             let _ = DestroyWindow(self.window);
         }
     }
+}
+
+/// Nullterminiert fuer die Menue-API.
+fn wide(text: &str) -> Vec<u16> {
+    text.encode_utf16().chain(std::iter::once(0)).collect()
 }
 
 fn notify_data(window: HWND) -> NOTIFYICONDATAW {
@@ -490,9 +499,10 @@ fn menu(window: HWND) -> Option<TrayEvent> {
     unsafe {
         GetCursorPos(&raw mut point).ok()?;
         let menu = CreatePopupMenu().ok()?;
-        let _ = AppendMenuW(menu, MF_STRING, MENU_UNDOCK, w!("Leiste lösen"));
+        let (undock, quit) = MENU.with(|labels| labels.borrow().clone());
+        let _ = AppendMenuW(menu, MF_STRING, MENU_UNDOCK, PCWSTR(undock.as_ptr()));
         let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
-        let _ = AppendMenuW(menu, MF_STRING, MENU_QUIT, w!("Beenden"));
+        let _ = AppendMenuW(menu, MF_STRING, MENU_QUIT, PCWSTR(quit.as_ptr()));
         let _ = SetForegroundWindow(window);
         let chosen = TrackPopupMenu(
             menu,

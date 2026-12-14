@@ -151,7 +151,10 @@ impl SettingsForm {
             window,
             cx,
         );
-        let keys = CHOICES.iter().map(|k| SharedString::from(k.name)).collect();
+        let keys = CHOICES
+            .iter()
+            .map(|k| SharedString::from(crate::texts::key_name(k.key)))
+            .collect();
         let key_at = CHOICES
             .iter()
             .position(|k| k.virtual_key == draft.push_to_talk_key)
@@ -226,7 +229,10 @@ impl SettingsForm {
                 let SelectEvent::Confirm(Some(name)) = event else {
                     return;
                 };
-                if let Some(k) = CHOICES.iter().find(|k| k.name == name.as_ref()) {
+                if let Some(k) = CHOICES
+                    .iter()
+                    .find(|k| crate::texts::key_name(k.key) == name.as_ref())
+                {
                     this.draft.push_to_talk_key = k.virtual_key;
                     this.preview(cx);
                 }

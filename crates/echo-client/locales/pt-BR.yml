@@ -293,6 +293,8 @@ ui_docking:
   tray: Bandeja
   panel: Painel
   bar: Barra
+  tray_undock: "Desacoplar barra"
+  tray_quit: "Sair"
 ui_screen:
   stop: Parar de compartilhar
   share: Compartilhar tela
@@ -314,6 +316,13 @@ selftest:
   passed: "ok (%{detail})"
   skipped: "ignorado (%{detail})"
   failed: "FALHOU (%{detail})"
+  device: "%{device} (%{rate} Hz, %{channels} canais)"
+  silent: "%{device}: nenhum dado em %{ms} ms"
+  audio: "%{device}: %{bytes} bytes em %{ms} ms"
+  screen_lit: "Tela principal %{width} x %{height}, com conteúdo"
+  screen_dark: "Tela principal %{width} x %{height}, preta"
+  bad_frame: "Imagem %{width} x %{height} com %{bytes} bytes"
+  no_frame: "nenhuma imagem em %{ms} ms"
 start:
   folder: "Pasta de dados: %{error}"
   identity: "Identidade: %{error}"
@@ -328,6 +337,8 @@ screen_sender:
   no_encoder: Sem codificador.
   window_closed: A janela compartilhada foi fechada.
   connection_lost: A conexão da tela caiu.
+  encoder: "Codificação: %{detail}"
+  thread: "Thread: %{detail}"
 voice_live:
   error: "%{context}: %{error}"
   device_change: Troca de dispositivo
@@ -364,3 +375,39 @@ file_time:
   today: "Hoje, %{time}"
   yesterday: "Ontem, %{time}"
   date: "%{day}/%{month}/%{year}"
+keys:
+  caps_lock: "Caps Lock"
+  left_ctrl: "Ctrl esquerdo"
+  right_ctrl: "Ctrl direito"
+  left_alt: "Alt esquerdo"
+  right_alt: "Alt direito"
+  left_shift: "Shift esquerdo"
+  right_shift: "Shift direito"
+  mouse_4: "Botão 4 do mouse"
+  mouse_5: "Botão 5 do mouse"
+  numpad_0: "Num 0"
+  insert: "Insert"
+  home: "Home"
+  page_up: "Page Up"
+  page_down: "Page Down"
+  f10: "F10"
+  f12: "F12"
+devices:
+  unsupported: "Não disponível neste sistema."
+  no_capture: "Nenhum dispositivo de gravação encontrado."
+  no_playback: "Nenhum dispositivo de reprodução encontrado."
+  unknown_format: "O dispositivo fornece um formato desconhecido (%{format})."
+  program_ended: "O programa foi encerrado."
+  no_screen: "Nenhuma tela ou janela para capturar."
+  timeout: "O Windows não respondeu a tempo."
+  thread: "Thread do dispositivo: %{detail}"
+  os: "%{context}: %{detail}"
+  ctx_devices: "Dispositivos"
+  ctx_capture: "Gravação"
+  ctx_playback: "Reprodução"
+  ctx_com: "COM"
+  ctx_programs: "Programas"
+  ctx_system_sound: "Som do sistema"
+  ctx_screen_capture: "Captura de tela"
+  ctx_window: "Janela"
+  ctx_codec: "Codec de voz"

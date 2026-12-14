@@ -293,6 +293,8 @@ ui_docking:
   tray: Tray
   panel: Panel
   bar: Bar
+  tray_undock: "Undock bar"
+  tray_quit: "Quit"
 ui_screen:
   stop: Stop sharing
   share: Share screen
@@ -314,6 +316,13 @@ selftest:
   passed: "ok (%{detail})"
   skipped: "skipped (%{detail})"
   failed: "FAILED (%{detail})"
+  device: "%{device} (%{rate} Hz, %{channels} channels)"
+  silent: "%{device}: no data in %{ms} ms"
+  audio: "%{device}: %{bytes} bytes in %{ms} ms"
+  screen_lit: "Main screen %{width} x %{height}, with content"
+  screen_dark: "Main screen %{width} x %{height}, black"
+  bad_frame: "Frame %{width} x %{height} with %{bytes} bytes"
+  no_frame: "no frame in %{ms} ms"
 start:
   folder: "Data folder: %{error}"
   identity: "Identity: %{error}"
@@ -328,6 +337,8 @@ screen_sender:
   no_encoder: No encoder.
   window_closed: The shared window was closed.
   connection_lost: The screen connection dropped.
+  encoder: "Encoding: %{detail}"
+  thread: "Thread: %{detail}"
 voice_live:
   error: "%{context}: %{error}"
   device_change: Device change
@@ -364,3 +375,39 @@ file_time:
   today: "Today, %{time}"
   yesterday: "Yesterday, %{time}"
   date: "%{month}/%{day}/%{year}"
+keys:
+  caps_lock: "Caps Lock"
+  left_ctrl: "Left Ctrl"
+  right_ctrl: "Right Ctrl"
+  left_alt: "Left Alt"
+  right_alt: "Right Alt"
+  left_shift: "Left Shift"
+  right_shift: "Right Shift"
+  mouse_4: "Mouse button 4"
+  mouse_5: "Mouse button 5"
+  numpad_0: "Numpad 0"
+  insert: "Insert"
+  home: "Home"
+  page_up: "Page Up"
+  page_down: "Page Down"
+  f10: "F10"
+  f12: "F12"
+devices:
+  unsupported: "Not available on this system."
+  no_capture: "No recording device found."
+  no_playback: "No playback device found."
+  unknown_format: "The device delivers an unknown format (%{format})."
+  program_ended: "The program has ended."
+  no_screen: "No screen or window to capture."
+  timeout: "Windows did not respond in time."
+  thread: "Device thread: %{detail}"
+  os: "%{context}: %{detail}"
+  ctx_devices: "Devices"
+  ctx_capture: "Recording"
+  ctx_playback: "Playback"
+  ctx_com: "COM"
+  ctx_programs: "Programs"
+  ctx_system_sound: "System sound"
+  ctx_screen_capture: "Screen capture"
+  ctx_window: "Window"
+  ctx_codec: "Voice codec"

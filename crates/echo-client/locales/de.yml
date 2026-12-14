@@ -293,6 +293,8 @@ ui_docking:
   tray: Tray
   panel: Panel
   bar: Leiste
+  tray_undock: "Leiste lösen"
+  tray_quit: "Beenden"
 ui_screen:
   stop: Teilen beenden
   share: Bildschirm teilen
@@ -314,6 +316,13 @@ selftest:
   passed: "ok (%{detail})"
   skipped: "übersprungen (%{detail})"
   failed: "FEHLER (%{detail})"
+  device: "%{device} (%{rate} Hz, %{channels} Kanäle)"
+  silent: "%{device}: keine Daten in %{ms} ms"
+  audio: "%{device}: %{bytes} Bytes in %{ms} ms"
+  screen_lit: "Hauptbildschirm %{width} x %{height}, mit Inhalt"
+  screen_dark: "Hauptbildschirm %{width} x %{height}, schwarz"
+  bad_frame: "Bild %{width} x %{height} mit %{bytes} Bytes"
+  no_frame: "kein Bild in %{ms} ms"
 start:
   folder: "Datenordner: %{error}"
   identity: "Identität: %{error}"
@@ -328,6 +337,8 @@ screen_sender:
   no_encoder: Kein Encoder.
   window_closed: Das geteilte Fenster wurde geschlossen.
   connection_lost: Die Verbindung für den Bildschirm brach ab.
+  encoder: "Kodieren: %{detail}"
+  thread: "Thread: %{detail}"
 voice_live:
   error: "%{context}: %{error}"
   device_change: Gerätewechsel
@@ -364,3 +375,39 @@ file_time:
   today: "Heute, %{time}"
   yesterday: "Gestern, %{time}"
   date: "%{day}.%{month}.%{year}"
+keys:
+  caps_lock: "Feststelltaste"
+  left_ctrl: "Strg links"
+  right_ctrl: "Strg rechts"
+  left_alt: "Alt links"
+  right_alt: "Alt rechts"
+  left_shift: "Umschalt links"
+  right_shift: "Umschalt rechts"
+  mouse_4: "Maustaste 4"
+  mouse_5: "Maustaste 5"
+  numpad_0: "Num 0"
+  insert: "Einfg"
+  home: "Pos1"
+  page_up: "Bild auf"
+  page_down: "Bild ab"
+  f10: "F10"
+  f12: "F12"
+devices:
+  unsupported: "Auf diesem System nicht verfügbar."
+  no_capture: "Kein Aufnahmegerät gefunden."
+  no_playback: "Kein Wiedergabegerät gefunden."
+  unknown_format: "Das Gerät liefert ein unbekanntes Format (%{format})."
+  program_ended: "Das Programm wurde beendet."
+  no_screen: "Kein Bildschirm oder Fenster zum Aufnehmen gefunden."
+  timeout: "Windows hat nicht rechtzeitig geantwortet."
+  thread: "Gerätethread: %{detail}"
+  os: "%{context}: %{detail}"
+  ctx_devices: "Geräte"
+  ctx_capture: "Aufnahme"
+  ctx_playback: "Wiedergabe"
+  ctx_com: "COM"
+  ctx_programs: "Programme"
+  ctx_system_sound: "Systemton"
+  ctx_screen_capture: "Bildschirmaufnahme"
+  ctx_window: "Fenster"
+  ctx_codec: "Sprachcodec"

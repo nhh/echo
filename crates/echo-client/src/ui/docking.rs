@@ -34,6 +34,14 @@ use crate::dock::{
 const REFRESH_TICKS: u32 = 40;
 const TRAY_TIP: &str = "echo";
 
+/// Das Menue am Tray-Symbol in der Sprache des Nutzers.
+fn tray_menu() -> echo_devices::window::TrayMenu {
+    echo_devices::window::TrayMenu {
+        undock: t!("ui_docking.tray_undock").into_owned(),
+        quit: t!("ui_docking.tray_quit").into_owned(),
+    }
+}
+
 /// Die Leiste, solange sie steht.
 struct Bar {
     handle: WindowHandle<EdgeBar>,
@@ -126,11 +134,11 @@ impl ClientView {
         }
         if self.docking.state.shows_tray_icon() {
             if self.docking.tray.is_none() {
-                match Tray::new(TRAY_TIP) {
+                match Tray::new(TRAY_TIP, &tray_menu()) {
                     Ok(tray) => self.docking.tray = Some(tray),
                     Err(error) => self
                         .client
-                        .error(&t!("ui_docking.tray"), &error.to_string()),
+                        .error(&t!("ui_docking.tray"), &crate::texts::device_error(&error)),
                 }
             }
         } else {
@@ -154,9 +162,10 @@ impl ClientView {
                     if d.panel.is_none() {
                         match make_panel(main, want) {
                             Ok(saved) => d.panel = Some(saved),
-                            Err(error) => self
-                                .client
-                                .error(&t!("ui_docking.panel"), &error.to_string()),
+                            Err(error) => self.client.error(
+                                &t!("ui_docking.panel"),
+                                &crate::texts::device_error(&error),
+                            ),
                         }
                     } else if window_bounds(main) != Some(want) {
                         // Windows hat es beim Wechsel der Skalierung
@@ -284,7 +293,8 @@ impl ClientView {
         match (handle, native) {
             (Ok(handle), Some(native)) if self.docking.state.shows_bar() => {
                 if let Err(error) = make_overlay(native, bounds) {
-                    self.client.error(&t!("ui_docking.bar"), &error.to_string());
+                    self.client
+                        .error(&t!("ui_docking.bar"), &crate::texts::device_error(&error));
                 }
                 self.docking.bar = Some(Bar {
                     handle,

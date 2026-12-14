@@ -20,41 +20,55 @@ pub const POLL_INTERVAL: Duration = Duration::from_millis(10);
 pub struct NamedKey {
     /// Virtual-Key-Code von Windows.
     pub virtual_key: u16,
-    pub name: &'static str,
+    /// Welche Taste das ist; den Namen setzt der Client in der Sprache des
+    /// Nutzers ein (echo-326).
+    pub key: Key,
 }
 
-const fn key(virtual_key: u16, name: &'static str) -> NamedKey {
-    NamedKey { virtual_key, name }
+/// Die Tasten, die Push-to-Talk kennt.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Key {
+    CapsLock,
+    LeftCtrl,
+    RightCtrl,
+    LeftAlt,
+    RightAlt,
+    LeftShift,
+    RightShift,
+    Mouse4,
+    Mouse5,
+    Numpad0,
+    Insert,
+    Home,
+    PageUp,
+    PageDown,
+    F10,
+    F12,
+}
+
+const fn key(virtual_key: u16, key: Key) -> NamedKey {
+    NamedKey { virtual_key, key }
 }
 
 /// Die Tasten, die der Einstellungsdialog anbietet; wie im Originalclient.
 pub const CHOICES: [NamedKey; 16] = [
-    key(0x14, "Feststelltaste"),
-    key(0xA2, "Strg links"),
-    key(0xA3, "Strg rechts"),
-    key(0xA4, "Alt links"),
-    key(0xA5, "Alt rechts"),
-    key(0xA0, "Umschalt links"),
-    key(0xA1, "Umschalt rechts"),
-    key(0x05, "Maustaste 4"),
-    key(0x06, "Maustaste 5"),
-    key(0x60, "Num 0"),
-    key(0x2D, "Einfg"),
-    key(0x24, "Pos1"),
-    key(0x21, "Bild auf"),
-    key(0x22, "Bild ab"),
-    key(0x79, "F10"),
-    key(0x7B, "F12"),
+    key(0x14, Key::CapsLock),
+    key(0xA2, Key::LeftCtrl),
+    key(0xA3, Key::RightCtrl),
+    key(0xA4, Key::LeftAlt),
+    key(0xA5, Key::RightAlt),
+    key(0xA0, Key::LeftShift),
+    key(0xA1, Key::RightShift),
+    key(0x05, Key::Mouse4),
+    key(0x06, Key::Mouse5),
+    key(0x60, Key::Numpad0),
+    key(0x2D, Key::Insert),
+    key(0x24, Key::Home),
+    key(0x21, Key::PageUp),
+    key(0x22, Key::PageDown),
+    key(0x79, Key::F10),
+    key(0x7B, Key::F12),
 ];
-
-/// Der Name einer Taste fuer die Anzeige.
-#[must_use]
-pub fn name_of(virtual_key: u16) -> String {
-    CHOICES
-        .iter()
-        .find(|k| k.virtual_key == virtual_key)
-        .map_or_else(|| format!("VK 0x{virtual_key:02X}"), |k| k.name.to_owned())
-}
 
 /// Woher der Zustand einer Taste kommt; in Tests eine Attrappe.
 pub trait KeyState: Send + Sync {
@@ -195,10 +209,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn keys_have_names() {
-        assert_eq!(name_of(0xA2), "Strg links");
-        assert_eq!(name_of(0x07), "VK 0x07");
-        assert_eq!(CHOICES.len(), 16);
+    fn every_key_is_offered_once() {
+        let codes: std::collections::BTreeSet<_> = CHOICES.iter().map(|k| k.virtual_key).collect();
+        assert_eq!(codes.len(), CHOICES.len());
+        assert_eq!(CHOICES[1].key, Key::LeftCtrl);
     }
 
     #[test]

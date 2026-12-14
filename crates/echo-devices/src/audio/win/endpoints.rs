@@ -7,7 +7,7 @@ use super::process::program_name;
 use crate::DeviceError;
 use crate::audio::{AudioProgram, SessionInfo, collect_programs};
 
-fn os(context: &'static str) -> impl Fn(wasapi::WasapiError) -> DeviceError {
+fn os(context: crate::OsContext) -> impl Fn(wasapi::WasapiError) -> DeviceError {
     move |e| DeviceError::os(context, e)
 }
 
@@ -15,10 +15,10 @@ fn os(context: &'static str) -> impl Fn(wasapi::WasapiError) -> DeviceError {
 /// Dauert einige Millisekunden; nicht im Frame aufrufen.
 pub fn list_programs() -> Result<Vec<AudioProgram>, DeviceError> {
     on_com_thread(|| {
-        let enumerator = DeviceEnumerator::new().map_err(os("Programme"))?;
+        let enumerator = DeviceEnumerator::new().map_err(os(crate::OsContext::Programs))?;
         let collection = enumerator
             .get_device_collection(&wasapi::Direction::Render)
-            .map_err(os("Programme"))?;
+            .map_err(os(crate::OsContext::Programs))?;
         let mut sessions = Vec::new();
         for device in collection.into_iter().flatten() {
             collect_sessions(&device, &mut sessions);

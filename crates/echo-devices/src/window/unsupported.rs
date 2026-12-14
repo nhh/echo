@@ -49,7 +49,7 @@ pub fn maximize(_window: NativeWindow) {}
 pub struct Tray;
 
 impl Tray {
-    pub fn new(_tooltip: &str) -> Result<Self, DeviceError> {
+    pub fn new(_tooltip: &str, _menu: &super::TrayMenu) -> Result<Self, DeviceError> {
         Err(DeviceError::Unsupported)
     }
 

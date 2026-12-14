@@ -14,7 +14,7 @@ impl Com {
     pub(super) fn mta() -> Result<Self, DeviceError> {
         wasapi::initialize_mta()
             .ok()
-            .map_err(|e| DeviceError::os("COM", e))?;
+            .map_err(|e| DeviceError::os(crate::OsContext::Com, e))?;
         Ok(Self)
     }
 }
@@ -38,5 +38,5 @@ pub(super) fn on_com_thread<T: Send + 'static>(
         .map_err(|e| DeviceError::Thread(e.to_string()))?;
     handle
         .join()
-        .map_err(|_| DeviceError::Thread("Abfrage abgebrochen".to_owned()))?
+        .map_err(|_| DeviceError::Thread("query aborted".to_owned()))?
 }

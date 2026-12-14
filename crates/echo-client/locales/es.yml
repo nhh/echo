@@ -293,6 +293,8 @@ ui_docking:
   tray: Bandeja
   panel: Panel
   bar: Barra
+  tray_undock: "Desacoplar barra"
+  tray_quit: "Salir"
 ui_screen:
   stop: Dejar de compartir
   share: Compartir pantalla
@@ -314,6 +316,13 @@ selftest:
   passed: "ok (%{detail})"
   skipped: "omitido (%{detail})"
   failed: "ERROR (%{detail})"
+  device: "%{device} (%{rate} Hz, %{channels} canales)"
+  silent: "%{device}: sin datos en %{ms} ms"
+  audio: "%{device}: %{bytes} bytes en %{ms} ms"
+  screen_lit: "Pantalla principal %{width} x %{height}, con contenido"
+  screen_dark: "Pantalla principal %{width} x %{height}, negra"
+  bad_frame: "Imagen %{width} x %{height} con %{bytes} bytes"
+  no_frame: "ninguna imagen en %{ms} ms"
 start:
   folder: "Carpeta de datos: %{error}"
   identity: "Identidad: %{error}"
@@ -328,6 +337,8 @@ screen_sender:
   no_encoder: No hay codificador.
   window_closed: Se cerró la ventana compartida.
   connection_lost: Se cortó la conexión de la pantalla.
+  encoder: "Codificación: %{detail}"
+  thread: "Hilo: %{detail}"
 voice_live:
   error: "%{context}: %{error}"
   device_change: Cambio de dispositivo
@@ -364,3 +375,39 @@ file_time:
   today: "Hoy, %{time}"
   yesterday: "Ayer, %{time}"
   date: "%{day}/%{month}/%{year}"
+keys:
+  caps_lock: "Bloq Mayús"
+  left_ctrl: "Ctrl izquierdo"
+  right_ctrl: "Ctrl derecho"
+  left_alt: "Alt izquierdo"
+  right_alt: "Alt derecho"
+  left_shift: "Mayús izquierdo"
+  right_shift: "Mayús derecho"
+  mouse_4: "Botón 4 del ratón"
+  mouse_5: "Botón 5 del ratón"
+  numpad_0: "Núm 0"
+  insert: "Insert"
+  home: "Inicio"
+  page_up: "Re Pág"
+  page_down: "Av Pág"
+  f10: "F10"
+  f12: "F12"
+devices:
+  unsupported: "No disponible en este sistema."
+  no_capture: "No se encontró ningún dispositivo de grabación."
+  no_playback: "No se encontró ningún dispositivo de reproducción."
+  unknown_format: "El dispositivo entrega un formato desconocido (%{format})."
+  program_ended: "El programa se ha cerrado."
+  no_screen: "No hay pantalla ni ventana para capturar."
+  timeout: "Windows no respondió a tiempo."
+  thread: "Hilo del dispositivo: %{detail}"
+  os: "%{context}: %{detail}"
+  ctx_devices: "Dispositivos"
+  ctx_capture: "Grabación"
+  ctx_playback: "Reproducción"
+  ctx_com: "COM"
+  ctx_programs: "Programas"
+  ctx_system_sound: "Sonido del sistema"
+  ctx_screen_capture: "Captura de pantalla"
+  ctx_window: "Ventana"
+  ctx_codec: "Códec de voz"

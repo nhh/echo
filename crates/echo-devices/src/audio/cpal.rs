@@ -17,20 +17,20 @@ use super::{
     AudioDevice, CaptureSink, DeviceEvent, Direction, OpenedDevice, RenderSource, WAKE_UP,
     choose_device,
 };
-use crate::DeviceError;
+use crate::{DeviceError, OsContext};
 
 /// So oft schaut der Waechter nach den Geraeten. cpal meldet Wechsel nicht
 /// auf allen Plattformen; Nachsehen geht ueberall.
 const WATCH_INTERVAL: Duration = Duration::from_secs(2);
 
-fn os(context: &'static str) -> impl Fn(cpal::Error) -> DeviceError {
+fn os(context: OsContext) -> impl Fn(cpal::Error) -> DeviceError {
     move |e| DeviceError::os(context, e)
 }
 
-fn context(flow: Direction) -> &'static str {
+fn context(flow: Direction) -> OsContext {
     match flow {
-        Direction::Capture => "Aufnahme",
-        Direction::Render => "Wiedergabe",
+        Direction::Capture => OsContext::Capture,
+        Direction::Render => OsContext::Playback,
     }
 }
 
@@ -64,7 +64,7 @@ fn enumerate(flow: Direction) -> Result<Vec<(Device, AudioDevice)>, DeviceError>
             host.output_devices().map(Iterator::collect::<Vec<_>>),
         ),
     };
-    let devices = devices.map_err(os("Geräte"))?;
+    let devices = devices.map_err(os(OsContext::Devices))?;
     let default_id = default.and_then(|d| d.id().ok()).map(|id| id.to_string());
     Ok(devices
         .into_iter()
@@ -282,13 +282,13 @@ impl CaptureStream {
                             if fatal(error.kind())
                                 && let Ok(mut r) = reporter.lock()
                             {
-                                r.report(DeviceError::os("Aufnahme", error));
+                                r.report(DeviceError::os(OsContext::Capture, error));
                             }
                         },
                         None,
                     )
-                    .map_err(os("Aufnahme"))?;
-                stream.play().map_err(os("Aufnahme"))?;
+                    .map_err(os(OsContext::Capture))?;
+                stream.play().map_err(os(OsContext::Capture))?;
                 Ok((opened.opened(), stream))
             });
             match built {
@@ -350,13 +350,13 @@ impl RenderStream {
                         },
                         move |error: cpal::Error| {
                             if fatal(error.kind()) {
-                                reporter.report(DeviceError::os("Wiedergabe", error));
+                                reporter.report(DeviceError::os(OsContext::Playback, error));
                             }
                         },
                         None,
                     )
-                    .map_err(os("Wiedergabe"))?;
-                stream.play().map_err(os("Wiedergabe"))?;
+                    .map_err(os(OsContext::Playback))?;
+                stream.play().map_err(os(OsContext::Playback))?;
                 Ok((opened.opened(), stream))
             });
             match built {

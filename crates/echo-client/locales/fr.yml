@@ -293,6 +293,8 @@ ui_docking:
   tray: Zone de notification
   panel: Panneau
   bar: Barre
+  tray_undock: "Détacher la barre"
+  tray_quit: "Quitter"
 ui_screen:
   stop: Arrêter le partage
   share: Partager l’écran
@@ -314,6 +316,13 @@ selftest:
   passed: "ok (%{detail})"
   skipped: "ignoré (%{detail})"
   failed: "ÉCHEC (%{detail})"
+  device: "%{device} (%{rate} Hz, %{channels} canaux)"
+  silent: "%{device} : aucune donnée en %{ms} ms"
+  audio: "%{device} : %{bytes} octets en %{ms} ms"
+  screen_lit: "Écran principal %{width} x %{height}, avec contenu"
+  screen_dark: "Écran principal %{width} x %{height}, noir"
+  bad_frame: "Image %{width} x %{height} avec %{bytes} octets"
+  no_frame: "aucune image en %{ms} ms"
 start:
   folder: "Dossier de données : %{error}"
   identity: "Identité : %{error}"
@@ -328,6 +337,8 @@ screen_sender:
   no_encoder: Aucun encodeur.
   window_closed: La fenêtre partagée a été fermée.
   connection_lost: La connexion pour l’écran a été interrompue.
+  encoder: "Encodage : %{detail}"
+  thread: "Thread : %{detail}"
 voice_live:
   error: "%{context} : %{error}"
   device_change: Changement de périphérique
@@ -364,3 +375,39 @@ file_time:
   today: "Aujourd’hui, %{time}"
   yesterday: "Hier, %{time}"
   date: "%{day}/%{month}/%{year}"
+keys:
+  caps_lock: "Verr. Maj"
+  left_ctrl: "Ctrl gauche"
+  right_ctrl: "Ctrl droit"
+  left_alt: "Alt gauche"
+  right_alt: "Alt droit"
+  left_shift: "Maj gauche"
+  right_shift: "Maj droit"
+  mouse_4: "Bouton 4 de la souris"
+  mouse_5: "Bouton 5 de la souris"
+  numpad_0: "Pavé num. 0"
+  insert: "Inser"
+  home: "Début"
+  page_up: "Page préc."
+  page_down: "Page suiv."
+  f10: "F10"
+  f12: "F12"
+devices:
+  unsupported: "Non disponible sur ce système."
+  no_capture: "Aucun périphérique d’enregistrement trouvé."
+  no_playback: "Aucun périphérique de lecture trouvé."
+  unknown_format: "Le périphérique fournit un format inconnu (%{format})."
+  program_ended: "Le programme s’est fermé."
+  no_screen: "Aucun écran ni fenêtre à capturer."
+  timeout: "Windows n’a pas répondu à temps."
+  thread: "Thread du périphérique : %{detail}"
+  os: "%{context} : %{detail}"
+  ctx_devices: "Périphériques"
+  ctx_capture: "Enregistrement"
+  ctx_playback: "Lecture"
+  ctx_com: "COM"
+  ctx_programs: "Programmes"
+  ctx_system_sound: "Son système"
+  ctx_screen_capture: "Capture d’écran"
+  ctx_window: "Fenêtre"
+  ctx_codec: "Codec vocal"

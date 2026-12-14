@@ -31,7 +31,7 @@ const FLOAT_BYTES: usize = 4;
 const SCRATCH_BUFFERS: usize = 2;
 
 fn os(e: impl std::fmt::Display) -> DeviceError {
-    DeviceError::os("Systemton", e)
+    DeviceError::os(crate::OsContext::SystemSound, e)
 }
 
 /// Nimmt den Ton auf, bis der Wert fallen gelassen wird, das Programm endet

@@ -10,6 +10,15 @@ pub enum Direction {
     Render,
 }
 
+impl std::fmt::Display for Direction {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Capture => "capture",
+            Self::Render => "playback",
+        })
+    }
+}
+
 /// Ein Endpunkt, wie ihn die Einstellungen anbieten.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AudioDevice {

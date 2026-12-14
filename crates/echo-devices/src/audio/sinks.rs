@@ -64,7 +64,7 @@ impl<H: CaptureHost + Send> CaptureSink for VoiceCapture<H> {
         let events = self
             .pipeline
             .push_device(bytes, &mut self.host)
-            .map_err(|e| DeviceError::os("Aufnahme", e))?;
+            .map_err(|e| DeviceError::os(crate::OsContext::Capture, e))?;
         if events.transmitting_changed
             && let Some(changed) = self.changed.as_mut()
         {

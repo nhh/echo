@@ -22,10 +22,41 @@ pub const SCREEN_PROBE: Duration = Duration::from_secs(3);
 /// Wie ein Teil des Tests ausging.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Probe {
-    Passed(String),
+    Passed(Finding),
     /// Kein Geraet da (CI, Server ohne Ton); kein Fehler.
-    Skipped(String),
-    Failed(String),
+    Skipped(Finding),
+    Failed(Finding),
+}
+
+/// Was ein Teil des Tests beobachtet hat; in Worte setzt es der Client
+/// (echo-326).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Finding {
+    /// Ein Tonstrom lief `millis` lang; `bytes` 0 heisst: keine Daten.
+    Audio {
+        device: String,
+        sample_rate: u32,
+        channels: usize,
+        bytes: usize,
+        millis: u128,
+    },
+    /// Das erste Bild des Hauptbildschirms; `lit`, wenn nicht alles schwarz ist.
+    Screen {
+        width: u32,
+        height: u32,
+        lit: bool,
+    },
+    /// Ein Bild, dessen Groesse nicht zu seinen Bytes passt.
+    BadFrame {
+        width: u32,
+        height: u32,
+        bytes: usize,
+    },
+    /// Kein Bild in `millis`.
+    NoFrame {
+        millis: u128,
+    },
+    Error(DeviceError),
 }
 
 impl Probe {
@@ -35,9 +66,9 @@ impl Probe {
     pub fn from_error(error: &DeviceError) -> Self {
         match error {
             DeviceError::Unsupported | DeviceError::NoDevice(_) | DeviceError::NoScreen => {
-                Self::Skipped(error.to_string())
+                Self::Skipped(Finding::Error(error.clone()))
             }
-            _ => Self::Failed(error.to_string()),
+            _ => Self::Failed(Finding::Error(error.clone())),
         }
     }
 
@@ -99,22 +130,19 @@ fn audio_result(
     errors: &mpsc::Receiver<DeviceError>,
 ) -> Probe {
     if let Ok(error) = errors.try_recv() {
-        return Probe::Failed(error.to_string());
+        return Probe::Failed(Finding::Error(error));
     }
-    let what = format!(
-        "{} ({} Hz, {} Kanäle)",
-        device.name, device.format.sample_rate, device.format.channels
-    );
+    let finding = Finding::Audio {
+        device: device.name.clone(),
+        sample_rate: device.format.sample_rate,
+        channels: device.format.channels,
+        bytes,
+        millis: AUDIO_PROBE.as_millis(),
+    };
     if bytes == 0 {
-        Probe::Failed(format!(
-            "{what}: keine Daten in {} ms",
-            AUDIO_PROBE.as_millis()
-        ))
+        Probe::Failed(finding)
     } else {
-        Probe::Passed(format!(
-            "{what}: {bytes} Bytes in {} ms",
-            AUDIO_PROBE.as_millis()
-        ))
+        Probe::Passed(finding)
     }
 }
 
@@ -184,14 +212,17 @@ pub fn probe_screen() -> Probe {
     let stopped = capture.stop();
     match (first, stopped) {
         (Ok((width, height, bytes, lit)), _) if bytes == width as usize * height as usize * 4 => {
-            let content = if lit { "mit Inhalt" } else { "schwarz" };
-            Probe::Passed(format!("Hauptbildschirm {width} x {height}, {content}"))
+            Probe::Passed(Finding::Screen { width, height, lit })
         }
-        (Ok((width, height, bytes, _)), _) => {
-            Probe::Failed(format!("Bild {width} x {height} mit {bytes} Bytes"))
-        }
-        (Err(_), Err(error)) => Probe::Failed(error.to_string()),
-        (Err(_), Ok(())) => Probe::Failed(format!("kein Bild in {} ms", SCREEN_PROBE.as_millis())),
+        (Ok((width, height, bytes, _)), _) => Probe::Failed(Finding::BadFrame {
+            width,
+            height,
+            bytes,
+        }),
+        (Err(_), Err(error)) => Probe::Failed(Finding::Error(error)),
+        (Err(_), Ok(())) => Probe::Failed(Finding::NoFrame {
+            millis: SCREEN_PROBE.as_millis(),
+        }),
     }
 }
 
@@ -214,14 +245,15 @@ mod tests {
         ));
         assert!(Probe::from_error(&DeviceError::Timeout).failed());
 
+        let none = Finding::NoFrame { millis: 0 };
         let report = SelftestReport {
-            input: Probe::Skipped(String::new()),
-            output: Probe::Passed(String::new()),
-            screen: Probe::Skipped(String::new()),
+            input: Probe::Skipped(none.clone()),
+            output: Probe::Passed(none.clone()),
+            screen: Probe::Skipped(none.clone()),
         };
         assert!(report.ok());
         let broken = SelftestReport {
-            screen: Probe::Failed(String::new()),
+            screen: Probe::Failed(none),
             ..report
         };
         assert!(!broken.ok());
@@ -240,7 +272,7 @@ mod tests {
         };
         let (sender, errors) = mpsc::channel();
         assert!(
-            matches!(audio_result(&device, 100, &errors), Probe::Passed(t) if t.contains("Mikrofon"))
+            matches!(audio_result(&device, 100, &errors), Probe::Passed(Finding::Audio { device, .. }) if device == "Mikrofon")
         );
         assert!(audio_result(&device, 0, &errors).failed());
         sender.send(DeviceError::Timeout).unwrap();

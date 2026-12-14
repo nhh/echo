@@ -293,6 +293,8 @@ ui_docking:
   tray: Systeemvak
   panel: Paneel
   bar: Balk
+  tray_undock: "Balk losmaken"
+  tray_quit: "Afsluiten"
 ui_screen:
   stop: Delen stoppen
   share: Scherm delen
@@ -314,6 +316,13 @@ selftest:
   passed: "ok (%{detail})"
   skipped: "overgeslagen (%{detail})"
   failed: "MISLUKT (%{detail})"
+  device: "%{device} (%{rate} Hz, %{channels} kanalen)"
+  silent: "%{device}: geen data in %{ms} ms"
+  audio: "%{device}: %{bytes} bytes in %{ms} ms"
+  screen_lit: "Hoofdscherm %{width} x %{height}, met inhoud"
+  screen_dark: "Hoofdscherm %{width} x %{height}, zwart"
+  bad_frame: "Beeld %{width} x %{height} met %{bytes} bytes"
+  no_frame: "geen beeld in %{ms} ms"
 start:
   folder: "Gegevensmap: %{error}"
   identity: "Identiteit: %{error}"
@@ -328,6 +337,8 @@ screen_sender:
   no_encoder: Geen encoder.
   window_closed: Het gedeelde venster is gesloten.
   connection_lost: De verbinding voor het scherm is weggevallen.
+  encoder: "Coderen: %{detail}"
+  thread: "Thread: %{detail}"
 voice_live:
   error: "%{context}: %{error}"
   device_change: Apparaatwissel
@@ -364,3 +375,39 @@ file_time:
   today: "Vandaag, %{time}"
   yesterday: "Gisteren, %{time}"
   date: "%{day}-%{month}-%{year}"
+keys:
+  caps_lock: "Caps Lock"
+  left_ctrl: "Ctrl links"
+  right_ctrl: "Ctrl rechts"
+  left_alt: "Alt links"
+  right_alt: "Alt rechts"
+  left_shift: "Shift links"
+  right_shift: "Shift rechts"
+  mouse_4: "Muisknop 4"
+  mouse_5: "Muisknop 5"
+  numpad_0: "Num 0"
+  insert: "Insert"
+  home: "Home"
+  page_up: "Page Up"
+  page_down: "Page Down"
+  f10: "F10"
+  f12: "F12"
+devices:
+  unsupported: "Niet beschikbaar op dit systeem."
+  no_capture: "Geen opnameapparaat gevonden."
+  no_playback: "Geen afspeelapparaat gevonden."
+  unknown_format: "Het apparaat levert een onbekend formaat (%{format})."
+  program_ended: "Het programma is afgesloten."
+  no_screen: "Geen scherm of venster om op te nemen."
+  timeout: "Windows reageerde niet op tijd."
+  thread: "Apparaatthread: %{detail}"
+  os: "%{context}: %{detail}"
+  ctx_devices: "Apparaten"
+  ctx_capture: "Opname"
+  ctx_playback: "Weergave"
+  ctx_com: "COM"
+  ctx_programs: "Programma’s"
+  ctx_system_sound: "Systeemgeluid"
+  ctx_screen_capture: "Schermopname"
+  ctx_window: "Venster"
+  ctx_codec: "Spraakcodec"

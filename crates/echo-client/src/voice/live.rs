@@ -17,12 +17,12 @@ use std::sync::mpsc;
 use std::time::Instant;
 
 use echo_core::{ConnectionState, ReceivedVoice, Session, VoiceSender};
-use echo_devices::DeviceError;
 use echo_devices::audio::{
     AudioDevice, CaptureStream, DeviceWatcher, Direction, RenderStream, VoiceCapture, list_devices,
     should_reopen,
 };
 use echo_devices::hotkey::{Edge, HotkeyPoller, SystemKeys};
+use echo_devices::{DeviceError, OsContext};
 use echo_media::voice::{
     CaptureControls, CaptureHost, CapturePipeline, CaptureSettings, Cue, CueTrigger, Opus,
     PlaybackControls, PlaybackPipeline, TalkingTracker, VoiceReceiver, cue_player, music_mixer,
@@ -182,8 +182,14 @@ impl LiveVoice {
     }
 
     fn report(&mut self, context: &str, error: &DeviceError) {
-        self.pending
-            .push_back(t!("voice_live.error", context = context, error = error).into_owned());
+        self.pending.push_back(
+            t!(
+                "voice_live.error",
+                context = context,
+                error = crate::texts::device_error(error)
+            )
+            .into_owned(),
+        );
     }
 
     fn start_capture(&mut self, wish: CaptureWish) {
@@ -200,11 +206,8 @@ impl LiveVoice {
             let wake = Arc::clone(&self.wake);
             let settings = wish.settings;
             move |format| {
-                let pipeline =
-                    CapturePipeline::new(&Opus, format, settings).map_err(|e| DeviceError::Os {
-                        context: "Opus",
-                        message: e.to_string(),
-                    })?;
+                let pipeline = CapturePipeline::new(&Opus, format, settings)
+                    .map_err(|e| DeviceError::os(OsContext::Codec, e))?;
                 *slot.lock() = Some(pipeline.controls());
                 Ok(VoiceCapture::new(pipeline, host).on_change(move || wake.wake()))
             }
@@ -216,7 +219,7 @@ impl LiveVoice {
                 t!(
                     "voice_live.error",
                     context = t!("voice_live.capture"),
-                    error = e
+                    error = crate::texts::device_error(&e)
                 )
                 .into_owned(),
             );
@@ -258,7 +261,7 @@ impl LiveVoice {
                 t!(
                     "voice_live.error",
                     context = t!("voice_live.playback"),
-                    error = e
+                    error = crate::texts::device_error(&e)
                 )
                 .into_owned(),
             );

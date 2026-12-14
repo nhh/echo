@@ -1,57 +1,84 @@
-//! Was beim Geraet schiefgehen kann. Die Texte sieht der Nutzer als Toast.
+//! Was beim Geraet schiefgehen kann. Der Text ist Englisch und fuer Logs;
+//! der Client zeigt die Variante in der Sprache des Nutzers (echo-326).
+
+use std::fmt;
 
 use crate::audio::Direction;
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum DeviceError {
     /// Auf diesem Betriebssystem gibt es das Geraet in echo nicht.
-    #[error("Auf diesem System nicht verfügbar.")]
+    #[error("not available on this system")]
     Unsupported,
 
-    #[error("{}", no_device_text(*.0))]
+    #[error("no {0} device found")]
     NoDevice(Direction),
 
     /// Das Geraet bietet ein Format, mit dem echo nicht rechnen kann, und
     /// laesst sich auch nicht umstellen.
-    #[error("Das Gerät liefert ein unbekanntes Format ({0}).")]
+    #[error("the device delivers an unknown format ({0})")]
     UnsupportedFormat(String),
 
     /// Das Programm, dessen Ton geteilt wird, wurde beendet.
-    #[error("Das Programm wurde beendet.")]
+    #[error("the program has ended")]
     ProgramEnded,
 
-    #[error("Kein Bildschirm oder Fenster zum Aufnehmen gefunden.")]
+    #[error("no screen or window to capture")]
     NoScreen,
 
-    #[error("Windows hat nicht rechtzeitig geantwortet.")]
+    #[error("Windows did not answer in time")]
     Timeout,
 
-    /// Ein eigener Thread liess sich nicht starten.
-    #[error("Gerätethread: {0}")]
+    /// Ein eigener Thread liess sich nicht starten oder endete ohne Antwort.
+    #[error("device thread: {0}")]
     Thread(String),
 
-    /// Ein Fehler des Betriebssystems; `context` sagt, wobei.
+    /// Ein Fehler des Betriebssystems; `context` sagt, wobei, `message` ist
+    /// der Text des Systems.
     #[error("{context}: {message}")]
-    Os {
-        context: &'static str,
-        message: String,
-    },
+    Os { context: OsContext, message: String },
+}
+
+/// Wobei das Betriebssystem einen Fehler meldete.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OsContext {
+    /// Geraete aufzaehlen.
+    Devices,
+    Capture,
+    Playback,
+    Com,
+    /// Programme mit Ton aufzaehlen.
+    Programs,
+    SystemSound,
+    ScreenCapture,
+    Window,
+    /// Der Sprachcodec im Aufnahmepfad.
+    Codec,
+}
+
+impl fmt::Display for OsContext {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Devices => "devices",
+            Self::Capture => "capture",
+            Self::Playback => "playback",
+            Self::Com => "COM",
+            Self::Programs => "programs",
+            Self::SystemSound => "system sound",
+            Self::ScreenCapture => "screen capture",
+            Self::Window => "window",
+            Self::Codec => "codec",
+        })
+    }
 }
 
 impl DeviceError {
     /// Ein Fehler des Betriebssystems mit seinem Text.
-    pub(crate) fn os(context: &'static str, error: impl std::fmt::Display) -> Self {
+    pub fn os(context: OsContext, error: impl fmt::Display) -> Self {
         Self::Os {
             context,
             message: error.to_string(),
         }
-    }
-}
-
-fn no_device_text(direction: Direction) -> &'static str {
-    match direction {
-        Direction::Capture => "Kein Aufnahmegerät gefunden.",
-        Direction::Render => "Kein Wiedergabegerät gefunden.",
     }
 }
 
@@ -63,18 +90,15 @@ mod tests {
     fn messages_are_readable() {
         assert_eq!(
             DeviceError::NoDevice(Direction::Capture).to_string(),
-            "Kein Aufnahmegerät gefunden."
+            "no capture device found"
         );
         assert_eq!(
-            DeviceError::NoDevice(Direction::Render).to_string(),
-            "Kein Wiedergabegerät gefunden."
-        );
-        assert_eq!(
-            DeviceError::os("Aufnahme", "kaputt").to_string(),
-            "Aufnahme: kaputt"
+            DeviceError::os(OsContext::Capture, "broken").to_string(),
+            "capture: broken"
         );
         for error in [
             DeviceError::Unsupported,
+            DeviceError::NoDevice(Direction::Render),
             DeviceError::UnsupportedFormat("x".into()),
             DeviceError::ProgramEnded,
             DeviceError::NoScreen,
@@ -82,6 +106,18 @@ mod tests {
             DeviceError::Thread("x".into()),
         ] {
             assert_ne!(error.to_string(), "");
+        }
+        for context in [
+            OsContext::Devices,
+            OsContext::Playback,
+            OsContext::Com,
+            OsContext::Programs,
+            OsContext::SystemSound,
+            OsContext::ScreenCapture,
+            OsContext::Window,
+            OsContext::Codec,
+        ] {
+            assert_ne!(context.to_string(), "");
         }
     }
 }

@@ -32,7 +32,7 @@ const DEFAULT_DPI: f32 = 96.0;
 const PRIMARY_FLAG: u32 = 1;
 
 fn os(error: impl std::fmt::Display) -> DeviceError {
-    DeviceError::os("Bildschirmaufnahme", error)
+    DeviceError::os(crate::OsContext::ScreenCapture, error)
 }
 
 /// Die Bildschirme in der Reihenfolge von Windows. Leer, wenn es keinen

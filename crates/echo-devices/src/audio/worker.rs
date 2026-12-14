@@ -85,7 +85,7 @@ pub(crate) fn launch<T: Send + 'static>(
             Err(DeviceError::Timeout)
         }
         Err(RecvTimeoutError::Disconnected) => {
-            Err(DeviceError::Thread("ohne Meldung beendet".to_owned()))
+            Err(DeviceError::Thread("ended without a report".to_owned()))
         }
     }
 }
