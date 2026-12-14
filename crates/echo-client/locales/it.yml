@@ -335,3 +335,32 @@ voice_live:
   playback: Riproduzione
   push_to_talk: Push-to-Talk
   receive: Ricezione
+days:
+  today: Oggi
+  yesterday: Ieri
+  monday: lunedì
+  tuesday: martedì
+  wednesday: mercoledì
+  thursday: giovedì
+  friday: venerdì
+  saturday: sabato
+  sunday: domenica
+  date: "%{day} %{month}"
+  date_year: "%{day} %{month} %{year}"
+months:
+  january: gennaio
+  february: febbraio
+  march: marzo
+  april: aprile
+  may: maggio
+  june: giugno
+  july: luglio
+  august: agosto
+  september: settembre
+  october: ottobre
+  november: novembre
+  december: dicembre
+file_time:
+  today: "Oggi, %{time}"
+  yesterday: "Ieri, %{time}"
+  date: "%{day}/%{month}/%{year}"

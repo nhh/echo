@@ -12,9 +12,9 @@ mod masked_text;
 mod text_wrap;
 
 pub use byte_sizes::{format_bytes, format_progress, format_rate};
-pub use chat_days::day_label;
+pub use chat_days::{DayLabel, day_label};
 pub use file_kinds::{FileKind, file_tag};
-pub use file_times::file_time_label;
+pub use file_times::{FileTime, file_time};
 pub use links::{LinkSpan, find_links};
 pub use masked_text::{MASK, apply_mask, mask_of};
 pub use text_wrap::{TextLine, TextMeasure, wrap_lines};

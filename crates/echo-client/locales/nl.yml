@@ -335,3 +335,32 @@ voice_live:
   playback: Weergave
   push_to_talk: Push-to-Talk
   receive: Ontvangen
+days:
+  today: Vandaag
+  yesterday: Gisteren
+  monday: maandag
+  tuesday: dinsdag
+  wednesday: woensdag
+  thursday: donderdag
+  friday: vrijdag
+  saturday: zaterdag
+  sunday: zondag
+  date: "%{day} %{month}"
+  date_year: "%{day} %{month} %{year}"
+months:
+  january: januari
+  february: februari
+  march: maart
+  april: april
+  may: mei
+  june: juni
+  july: juli
+  august: augustus
+  september: september
+  october: oktober
+  november: november
+  december: december
+file_time:
+  today: "Vandaag, %{time}"
+  yesterday: "Gisteren, %{time}"
+  date: "%{day}-%{month}-%{year}"

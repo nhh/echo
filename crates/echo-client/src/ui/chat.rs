@@ -127,7 +127,7 @@ pub(crate) fn entries(
         let day = local(line, offset).date();
         let mut divided = false;
         if previous.is_none_or(|p| local(p, offset).date() != day) {
-            out.push(Entry::Day(day_label(day, today)));
+            out.push(Entry::Day(crate::texts::day_label(day_label(day, today))));
             divided = true;
         }
         if chat.new_since() == Some(key) {

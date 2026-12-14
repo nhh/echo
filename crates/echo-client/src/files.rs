@@ -318,10 +318,10 @@ pub fn uploaded_label(unix_ms: i64, offset: time::UtcOffset, now: time::OffsetDa
         .unwrap_or(time::OffsetDateTime::UNIX_EPOCH)
         .to_offset(offset);
     let now = now.to_offset(offset);
-    echo_core::text::file_time_label(
+    crate::texts::file_time(echo_core::text::file_time(
         time::PrimitiveDateTime::new(at.date(), at.time()),
         time::PrimitiveDateTime::new(now.date(), now.time()),
-    )
+    ))
 }
 
 // --- Uebertragungen ------------------------------------------------------------
@@ -694,6 +694,7 @@ mod tests {
 
     #[test]
     fn upload_times_follow_the_offset() {
+        crate::locale::german_for_tests();
         let now = time::macros::datetime!(2026-12-12 20:00 UTC);
         let plus_one = time::UtcOffset::from_hms(1, 0, 0).unwrap();
         let today = now.unix_timestamp() * 1000 - 3_600_000;

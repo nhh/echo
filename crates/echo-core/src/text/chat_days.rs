@@ -1,63 +1,42 @@
-//! Die Tagestrenner im Chat (echo-109): "Heute", "Gestern", in dieser Woche
+//! Die Tagestrenner im Chat (echo-109): heute, gestern, in dieser Woche
 //! der Wochentag, sonst das Datum; im laufenden Jahr ohne Jahreszahl.
 //!
-//! Die Namen stehen hier fest, statt aus einer Locale zu kommen: die Exe
-//! bringt keine mit.
+//! Hier steht nur, welcher Fall gilt; die Worte setzt der Client in der
+//! Sprache des Nutzers ein (echo-326).
 
-use time::Date;
+use time::{Date, Month, Weekday};
 
 /// So viele Tage zurueck steht noch der Wochentag statt des Datums.
 const WEEKDAY_RANGE: i64 = 6;
 
-const WEEKDAYS: [&str; 7] = [
-    "Sonntag",
-    "Montag",
-    "Dienstag",
-    "Mittwoch",
-    "Donnerstag",
-    "Freitag",
-    "Samstag",
-];
+/// Was der Trenner vor einem Tag sagt.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DayLabel {
+    Today,
+    Yesterday,
+    Weekday(Weekday),
+    /// `year` nur, wenn der Tag nicht im laufenden Jahr liegt.
+    Date {
+        day: u8,
+        month: Month,
+        year: Option<i32>,
+    },
+}
 
-const MONTHS: [&str; 12] = [
-    "Januar",
-    "Februar",
-    "März",
-    "April",
-    "Mai",
-    "Juni",
-    "Juli",
-    "August",
-    "September",
-    "Oktober",
-    "November",
-    "Dezember",
-];
-
-/// Die Beschriftung des Trenners vor `day`, von `today` aus gesehen; beide
-/// in der Ortszeit des Nutzers. Ein Tag in der Zukunft (vorgestellte Uhr des
-/// Absenders) zeigt sein Datum, statt "Heute" zu luegen.
+/// Der Trenner vor `day`, von `today` aus gesehen; beide in der Ortszeit des
+/// Nutzers. Ein Tag in der Zukunft (vorgestellte Uhr des Absenders) zeigt
+/// sein Datum, statt "heute" zu luegen.
 #[must_use]
-pub fn day_label(day: Date, today: Date) -> String {
-    let ago = (today - day).whole_days();
-    match ago {
-        0 => "Heute".to_owned(),
-        1 => "Gestern".to_owned(),
-        2..=WEEKDAY_RANGE => {
-            WEEKDAYS[usize::from(day.weekday().number_days_from_sunday())].to_owned()
-        }
-        _ => {
-            let text = format!(
-                "{}. {}",
-                day.day(),
-                MONTHS[usize::from(u8::from(day.month())) - 1]
-            );
-            if day.year() == today.year() {
-                text
-            } else {
-                format!("{text} {}", day.year())
-            }
-        }
+pub fn day_label(day: Date, today: Date) -> DayLabel {
+    match (today - day).whole_days() {
+        0 => DayLabel::Today,
+        1 => DayLabel::Yesterday,
+        2..=WEEKDAY_RANGE => DayLabel::Weekday(day.weekday()),
+        _ => DayLabel::Date {
+            day: day.day(),
+            month: day.month(),
+            year: (day.year() != today.year()).then_some(day.year()),
+        },
     }
 }
 
@@ -70,13 +49,26 @@ mod tests {
     fn labels_follow_the_distance_to_today() {
         let today = date!(2026 - 09 - 23);
         for (day, expected) in [
-            (date!(2026 - 09 - 23), "Heute"),
-            (date!(2026 - 09 - 22), "Gestern"),
-            (date!(2026 - 09 - 21), "Montag"),
-            (date!(2026 - 09 - 17), "Donnerstag"),
-            (date!(2026 - 09 - 16), "16. September"),
-            (date!(2025 - 12 - 31), "31. Dezember 2025"),
-            (date!(2026 - 03 - 01), "1. März"),
+            (date!(2026 - 09 - 23), DayLabel::Today),
+            (date!(2026 - 09 - 22), DayLabel::Yesterday),
+            (date!(2026 - 09 - 21), DayLabel::Weekday(Weekday::Monday)),
+            (date!(2026 - 09 - 17), DayLabel::Weekday(Weekday::Thursday)),
+            (
+                date!(2026 - 09 - 16),
+                DayLabel::Date {
+                    day: 16,
+                    month: Month::September,
+                    year: None,
+                },
+            ),
+            (
+                date!(2025 - 12 - 31),
+                DayLabel::Date {
+                    day: 31,
+                    month: Month::December,
+                    year: Some(2025),
+                },
+            ),
         ] {
             assert_eq!(day_label(day, today), expected);
         }
@@ -86,7 +78,11 @@ mod tests {
     fn a_future_day_shows_its_date() {
         assert_eq!(
             day_label(date!(2026 - 09 - 25), date!(2026 - 09 - 23)),
-            "25. September"
+            DayLabel::Date {
+                day: 25,
+                month: Month::September,
+                year: None,
+            }
         );
     }
 }
