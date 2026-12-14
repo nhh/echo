@@ -108,12 +108,11 @@ impl Session {
         let ticket = self
             .request_stream(kind, title)
             .await
-            .map_err(TransferError::Refused)?;
+            .map_err(TransferError::Request)?;
         let hello = Message::StreamHello {
             token: ticket.token,
         };
-        let link =
-            DataLink::open_with(&target, hello, "Der Server nahm den Stream nicht an.").await?;
+        let link = DataLink::open_with(&target, hello).await?;
         let (frames, queue) = mpsc::channel(UPLINK_QUEUE);
         let stop = CancellationToken::new();
         tokio::spawn(pump(link, queue, stop.clone()));

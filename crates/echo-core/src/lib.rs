@@ -10,6 +10,7 @@ pub mod board;
 mod channel_tree;
 mod chat;
 mod events;
+mod failures;
 mod images;
 mod mirror;
 mod round_trip;
@@ -27,9 +28,10 @@ pub use chat::{
     custom_name, group, group_reactions, starts_group,
 };
 pub use events::{ConnectionState, EventKind, SessionEvent};
+pub use failures::{Command, DisconnectReason, Failure, Notice, RequestError};
 pub use images::{
-    CacheError, ChatImageCache, ChatImageLoader, ChatImageState, RETRY_AFTER, THUMB_SIDE,
-    full_path, is_gif, make_thumbnail, thumbnail_path,
+    CacheError, ChatImageCache, ChatImageLoader, ChatImageState, ImageFailure, RETRY_AFTER,
+    THUMB_SIDE, full_path, is_gif, make_thumbnail, thumbnail_path,
 };
 pub use round_trip::{RoundTripMeter, SMOOTHING};
 pub use session::{

@@ -43,34 +43,51 @@ const PACED_BLOCK_BYTES: usize = 64 * 1024;
 const STREAM_WINDOW_BYTES: u32 = 16 * 1024 * 1024;
 const CONNECTION_WINDOW_BYTES: u32 = 32 * 1024 * 1024;
 
-/// Was bei einer Uebertragung schiefgehen kann; der Text steht so im Toast.
-#[derive(Debug, thiserror::Error)]
+/// Was bei einer Uebertragung schiefgehen kann. Der Text ist Englisch und
+/// fuer Logs; die Oberflaeche setzt die Variante in Worte (echo-326).
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum TransferError {
-    #[error("Nicht verbunden.")]
+    #[error("not connected")]
     NotConnected,
-    /// Der Server lehnt ab, mit seinem Grund.
+    /// Die Anfrage nach dem Ticket scheiterte.
     #[error("{0}")]
-    Refused(String),
-    #[error("Abgebrochen.")]
+    Request(crate::RequestError),
+    /// Der Server lehnt die Datenverbindung ab, mit seinem Grund.
+    #[error("refused: {}", .0.as_deref().unwrap_or("no reason"))]
+    Refused(Option<String>),
+    /// Der Server antwortete auf die Datenverbindung nicht mit einer Quittung.
+    #[error("the server did not accept the transfer")]
+    NotAccepted,
+    /// Das Archiv hat keine Form, in der der Server es kennt.
+    #[error("no archive")]
+    NoArchive,
+    #[error("cancelled")]
     Cancelled,
-    #[error("Die Übertragung stockte zu lange.")]
+    #[error("the transfer stalled for too long")]
     Stalled,
-    #[error("Die Übertragung brach ab.")]
+    #[error("the transfer broke off")]
     Truncated,
     /// Die Datenleitung muss denselben Host-Schluessel zeigen wie der
     /// Steuerkanal, sonst redet da jemand anderes.
-    #[error("Die Datenverbindung zeigt einen anderen Host-Schlüssel.")]
+    #[error("the data connection shows another host key")]
     WrongHost,
-    #[error("Die Datei gibt es nicht mehr.")]
+    #[error("the file no longer exists")]
     MissingFile,
-    #[error("Das Bild gibt es nicht mehr.")]
+    #[error("the image no longer exists")]
     MissingImage,
-    #[error("Das ist kein Bild (erlaubt sind PNG, JPEG, GIF, WebP und BMP).")]
+    #[error("not an image (allowed are PNG, JPEG, GIF, WebP and BMP)")]
     NotAnImage,
+    /// Ein Fehler der Platte, mit dem Text des Systems.
     #[error("{0}")]
-    Io(#[from] std::io::Error),
+    Io(String),
     #[error("QUIC: {0}")]
     Quic(String),
+}
+
+impl From<std::io::Error> for TransferError {
+    fn from(error: std::io::Error) -> Self {
+        Self::Io(error.to_string())
+    }
 }
 
 impl From<tokio::time::error::Elapsed> for TransferError {
@@ -158,7 +175,7 @@ impl DataLink {
         let hello = Message::TransferHello {
             token: token.to_owned(),
         };
-        Self::open_with(target, hello, "Der Server nahm die Übertragung nicht an.").await
+        Self::open_with(target, hello).await
     }
 
     /// Verbindung aufbauen und mit `hello` anmelden; `refused` ist der
@@ -166,7 +183,6 @@ impl DataLink {
     pub(super) async fn open_with(
         target: &DataTarget,
         hello: Message,
-        refused: &str,
     ) -> Result<Self, TransferError> {
         let endpoint = data_endpoint(target.address)?;
         let connecting = endpoint
@@ -191,21 +207,19 @@ impl DataLink {
             send,
             recv,
         };
-        link.expect_ok(refused).await?;
+        link.expect_ok().await?;
         Ok(link)
     }
 
     /// Die Quittung des Servers; eine Ablehnung wird zum Fehler mit seinem Grund.
-    async fn expect_ok(&mut self, fallback: &str) -> Result<(), TransferError> {
+    async fn expect_ok(&mut self) -> Result<(), TransferError> {
         let answer = tokio::time::timeout(HANDSHAKE_TIMEOUT, read_message(&mut self.recv))
             .await??
             .ok_or(TransferError::Truncated)?;
         match answer.message {
             Message::Reply { ok: true, .. } => Ok(()),
-            Message::Reply { ok: false, error } => Err(TransferError::Refused(
-                error.unwrap_or_else(|| "Fehler.".into()),
-            )),
-            _ => Err(TransferError::Refused(fallback.to_owned())),
+            Message::Reply { ok: false, error } => Err(TransferError::Refused(error)),
+            _ => Err(TransferError::NotAccepted),
         }
     }
 
@@ -283,7 +297,7 @@ pub(super) async fn upload(
             cancellable(progress, tokio::time::sleep(wait)).await?;
         }
     }
-    let finished = cancellable(progress, link.expect_ok("Unerwartete Antwort.")).await?;
+    let finished = cancellable(progress, link.expect_ok()).await?;
     link.hang_up().await;
     finished
 }
@@ -565,10 +579,13 @@ mod tests {
 
     #[test]
     fn errors_read_like_the_server_meant_them() {
-        assert_eq!(TransferError::Refused("Voll.".into()).to_string(), "Voll.");
         assert_eq!(
-            TransferError::from(std::io::Error::other("Platte voll")).to_string(),
-            "Platte voll"
+            TransferError::Refused(Some("full".into())).to_string(),
+            "refused: full"
+        );
+        assert_eq!(
+            TransferError::from(std::io::Error::other("disk full")).to_string(),
+            "disk full"
         );
         assert!(TransferError::NotAnImage.to_string().contains("PNG"));
     }

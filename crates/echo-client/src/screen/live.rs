@@ -122,7 +122,7 @@ impl Screen for LiveScreen {
         let wake = Arc::clone(&self.wake);
         self.runtime.spawn(async move {
             if let Err(error) = watched.await {
-                let _ = errors.send(error);
+                let _ = errors.send(crate::texts::request_error(&error));
                 wake.wake();
             }
         });

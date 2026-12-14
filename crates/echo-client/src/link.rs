@@ -11,7 +11,7 @@ use std::sync::{Arc, mpsc};
 use std::time::Duration;
 
 use echo_core::{
-    ChannelDraft, ChatArchive, ChatLine, ConnectOptions, ConnectionState, EventKind,
+    ChannelDraft, ChatArchive, ChatLine, ConnectOptions, ConnectionState, EventKind, Failure,
     ServerSnapshot, Session,
 };
 use echo_protocol::{ChatScope, Role};
@@ -357,7 +357,7 @@ impl LiveLink {
                     session
                         .upload_emoji(&name, &path, size, &transfer.progress)
                         .await
-                        .map_err(|e| e.to_string())
+                        .map_err(|e| crate::texts::transfer_error(&e))
                 }
                 Ok(Err(refusal)) => Err(refusal.to_string()),
                 Err(e) => Err(e.to_string()),
@@ -366,7 +366,7 @@ impl LiveLink {
                 Ok(()) => transfer.set_state(TransferState::Done),
                 Err(e) => {
                     transfer.set_state(TransferState::Failed(e.clone()));
-                    let _ = failures.send(EventKind::Error(format!(":{name}: {e}")));
+                    let _ = failures.send(EventKind::Error(Failure::Text(format!(":{name}: {e}"))));
                 }
             }
         });
@@ -384,7 +384,9 @@ impl LiveLink {
                 Ok(Ok(size)) => size,
                 Ok(Err(refusal)) => {
                     transfer.set_state(TransferState::Failed(refusal.to_string()));
-                    let _ = failures.send(EventKind::Error(refusal_line(&path, &refusal)));
+                    let _ = failures.send(EventKind::Error(Failure::Text(refusal_line(
+                        &path, &refusal,
+                    ))));
                     return;
                 }
                 Err(e) => {
@@ -403,11 +405,8 @@ impl LiveLink {
             {
                 Ok(()) => transfer.set_state(TransferState::Done),
                 Err(e) => {
-                    transfer.set_state(TransferState::Failed(e.to_string()));
-                    let _ = failures.send(EventKind::Error(format!(
-                        "„{}“: {e}",
-                        path.file_name().unwrap_or_default().to_string_lossy()
-                    )));
+                    let reason = crate::texts::transfer_error(&e);
+                    report_failure(&failures, &path, &transfer, &reason);
                 }
             }
         });
@@ -416,9 +415,9 @@ impl LiveLink {
     /// Faehrt eine Anfrage im Hintergrund. Ihr Fehler steht schon als
     /// `EventKind::Error` in der Queue der Session; das `Result` hier ist
     /// nur fuer Aufrufer, die warten.
-    fn spawn<F>(&self, task: impl FnOnce(Session) -> F)
+    fn spawn<F, E>(&self, task: impl FnOnce(Session) -> F)
     where
-        F: Future<Output = Result<(), String>> + Send + 'static,
+        F: Future<Output = Result<(), E>> + Send + 'static,
     {
         let future = task(self.session.clone());
         self.runtime.spawn(async move {
@@ -548,7 +547,7 @@ impl Link for LiveLink {
             Action::Connect(options) => self.spawn(|s| async move { s.connect(options).await }),
             Action::Disconnect => self.spawn(|s| async move {
                 s.disconnect().await;
-                Ok(())
+                Ok::<(), ()>(())
             }),
             Action::JoinChannel { channel, password } => {
                 self.spawn(|s| async move { s.join_channel(channel, password).await });
@@ -624,9 +623,9 @@ impl Link for LiveLink {
                 options,
             } => match self.session.trust_host_key(&host, &offered) {
                 Ok(()) => self.spawn(|s| async move { s.connect(options).await }),
-                Err(e) => self.local.push_back(EventKind::Error(
+                Err(e) => self.local.push_back(EventKind::Error(Failure::Text(
                     t!("link.remember_key_failed", error = e).into_owned(),
-                )),
+                ))),
             },
             // Alles Uebrige ist Inhalt; `is_content` haelt die Liste.
             content => {
@@ -657,7 +656,7 @@ async fn queued<F>(
     let outcome = run(session, transfer.clone()).await;
     transfer.set_state(match outcome {
         Ok(()) => TransferState::Done,
-        Err(e) => TransferState::Failed(e.to_string()),
+        Err(e) => TransferState::Failed(crate::texts::transfer_error(&e)),
     });
 }
 
@@ -711,15 +710,20 @@ async fn upload_post_images(
             .await
         {
             Ok(()) => transfer.set_state(TransferState::Done),
-            Err(e) => report_failure(failures, &path, &transfer, &e.to_string()),
+            Err(e) => report_failure(
+                failures,
+                &path,
+                &transfer,
+                &crate::texts::transfer_error(&e),
+            ),
         }
     }
 }
 
 fn report_failure(failures: &mpsc::Sender<EventKind>, path: &Path, transfer: &Transfer, e: &str) {
     transfer.set_state(TransferState::Failed(e.to_owned()));
-    let _ = failures.send(EventKind::Error(format!(
+    let _ = failures.send(EventKind::Error(Failure::Text(format!(
         "„{}“: {e}",
         path.file_name().unwrap_or_default().to_string_lossy()
-    )));
+    ))));
 }

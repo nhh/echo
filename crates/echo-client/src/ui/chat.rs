@@ -978,7 +978,7 @@ fn picture(line: &ChatLine, state: &ChatImageState, cx: &Context<ChatPane>) -> A
             .text_sm()
             .text_color(cx.theme().muted_foreground)
             .child(Icon::new(IconName::ImageOff).small())
-            .child(reason.clone())
+            .child(crate::texts::image_failure(reason))
             .into_any_element(),
     }
 }

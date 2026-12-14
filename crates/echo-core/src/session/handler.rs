@@ -13,6 +13,7 @@ use crate::chat::{
 use crate::events::EventKind;
 use crate::mirror::Entry;
 use crate::timeline::Post;
+use crate::{DisconnectReason, Notice};
 
 /// So viele Seiten holt ein Nachholen hoechstens; wer laenger weg war,
 /// bekommt nur die neueste Seite, der Rest kommt beim Hochscrollen.
@@ -221,17 +222,11 @@ impl Session {
         self.mutate(|m| {
             m.clients.remove(&client_id);
         });
-        let detail = detail.unwrap_or_default();
-        let reason = match reason {
-            LeaveReason::Kicked => format!("wurde vom Server geworfen ({detail})"),
-            LeaveReason::Banned => format!("wurde gebannt ({detail})"),
-            LeaveReason::Timeout => "hat die Verbindung verloren".to_owned(),
-            LeaveReason::Left | LeaveReason::ServerStopped => "hat den Server verlassen".to_owned(),
-        };
         self.publish(EventKind::ClientLeft {
             client_id,
             name,
             reason,
+            detail: detail.unwrap_or_default().to_owned(),
         });
     }
 
@@ -279,16 +274,17 @@ impl Session {
     }
 
     fn kicked(&self, from_server: bool, reason: &str, invoker: Option<&str>) {
-        let invoker = invoker.unwrap_or("Server");
+        let invoker = invoker.map(str::to_owned);
+        let reason = reason.to_owned();
         if from_server {
             if let Some(live) = self.live() {
-                *live.kicked.lock() =
-                    Some(format!("{invoker} hat dich vom Server geworfen: {reason}"));
+                *live.kicked.lock() = Some(DisconnectReason::Kicked { invoker, reason });
             }
         } else {
-            self.publish(EventKind::Info(format!(
-                "{invoker} hat dich aus dem Kanal geworfen: {reason}"
-            )));
+            self.publish(EventKind::Info(Notice::KickedFromChannel {
+                invoker,
+                reason,
+            }));
         }
     }
 

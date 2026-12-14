@@ -331,19 +331,25 @@ fn server_events_become_chat_lines_and_toasts() {
         from_id: 2,
         text: "Raid!".into(),
     });
-    h.event(EventKind::Error("Senden: zu lang".into()));
-    h.event(EventKind::Info("Willkommen".into()));
+    h.event(EventKind::Error(echo_core::Failure::Command {
+        command: echo_core::Command::SendMessage,
+        error: echo_core::RequestError::TooLarge,
+    }));
+    h.event(EventKind::Info(echo_core::Notice::Connecting {
+        host: "azeroth".into(),
+        port: 1,
+    }));
     let toasts = h.client.take_notices();
     assert_eq!(toasts.len(), 2);
     assert_eq!(toasts[0].title, "Jaina stupst dich an");
     assert_eq!(toasts[1].intent, Intent::Error);
     let texts: Vec<_> = texts(&h);
     assert!(texts.contains(&"stupst dich an: „Raid!“".to_owned()));
-    assert!(texts.contains(&"Senden: zu lang".to_owned()));
-    assert!(texts.contains(&"Willkommen".to_owned()));
+    assert!(texts.contains(&"Nachricht senden: Nachricht zu groß.".to_owned()));
+    assert!(texts.contains(&"Verbinde mit azeroth:1 …".to_owned()));
 
     h.event(EventKind::Disconnected {
-        reason: "Server beendet".into(),
+        reason: echo_core::DisconnectReason::HungUp,
         was_error: true,
     });
     let last = h.client.take_notices().pop().unwrap();
@@ -448,7 +454,7 @@ fn connection_changes_reset_the_voice_and_errors_become_toasts() {
         server_name: "Azeroth Voice".into(),
     });
     h.event(EventKind::Disconnected {
-        reason: "weg".into(),
+        reason: echo_core::DisconnectReason::Closed,
         was_error: false,
     });
     assert_eq!(h.voice.resets.get(), 2);
@@ -641,7 +647,7 @@ fn sharing_needs_a_connection_and_stops_on_disconnect() {
     h.client.share_screen(&choice);
     assert!(h.client.sharing());
     h.event(EventKind::Disconnected {
-        reason: "weg".into(),
+        reason: echo_core::DisconnectReason::Closed,
         was_error: false,
     });
     assert!(!h.client.sharing());
@@ -947,7 +953,7 @@ fn private_conversations_close_and_name_the_input() {
     );
     assert_eq!(
         shown,
-        echo_core::ChatImageState::Failed("Bild nicht verfügbar.".into())
+        echo_core::ChatImageState::Failed(echo_core::ImageFailure::Unavailable)
     );
 }
 
@@ -989,7 +995,10 @@ fn the_file_area_follows_the_own_channel_and_reloads_on_change() {
     assert_eq!(file_actions(&h).len(), 1, "fremder Kanal");
     h.event(EventKind::FilesChanged { channel });
     assert_eq!(file_actions(&h).len(), 2);
-    h.event(EventKind::Error("Dateien: Kein Zugriff.".into()));
+    h.event(EventKind::Error(echo_core::Failure::Command {
+        command: echo_core::Command::Files,
+        error: echo_core::RequestError::Refused(Some("Kein Zugriff.".into())),
+    }));
     assert_eq!(h.client.files().error(), Some("Kein Zugriff."));
     h.client.hide_files();
     h.event(EventKind::FilesChanged { channel });

@@ -12,8 +12,8 @@ use std::time::{Duration, Instant};
 
 use echo_core::{
     ChannelDraft, ChatArchive, ChatImage, ChatImageLoader, ChatImageState, ChatLine, ChatScope,
-    ConnectOptions, ConnectionState, CustomEmoji, EventKind, ServerSnapshot, SystemKind,
-    custom_name,
+    Command, ConnectOptions, ConnectionState, CustomEmoji, EventKind, Failure, ServerSnapshot,
+    SystemKind, custom_name,
 };
 use echo_protocol::{Role, StreamKind};
 use echo_storage::{ClientDatabase, Favorite};
@@ -33,8 +33,6 @@ use crate::voice::{AudioDevice, ChannelCues, Cue, Direction, Voice};
 
 /// Wie lange Meldungen stehen (wie im C#-Client).
 const ERROR_NOTICE: Duration = Duration::from_secs(6);
-/// So beginnt ein Fehler von `Session::load_files`.
-const FILES_ERROR: &str = "Dateien: ";
 const POKE_NOTICE: Duration = Duration::from_secs(8);
 const LEAVE_NOTICE: Duration = Duration::from_secs(4);
 const INFO_NOTICE: Duration = Duration::from_secs(4);
@@ -300,7 +298,7 @@ impl Client {
     #[must_use]
     pub fn image_state(&self, archive: &ChatArchive, image: &ChatImage) -> ChatImageState {
         self.images.as_ref().map_or_else(
-            || ChatImageState::Failed(t!("client.image_unavailable").into()),
+            || ChatImageState::Failed(echo_core::ImageFailure::Unavailable),
             |l| l.request(archive, image),
         )
     }
@@ -643,7 +641,9 @@ impl Client {
                 ));
                 self.away = false;
             }
-            EventKind::Disconnected { reason, was_error } => self.disconnected(&reason, was_error),
+            EventKind::Disconnected { reason, was_error } => {
+                self.disconnected(&crate::texts::disconnect_reason(&reason), was_error);
+            }
             EventKind::HostKeyChanged {
                 host,
                 known,
@@ -704,8 +704,11 @@ impl Client {
                     POKE_NOTICE,
                 ));
             }
-            EventKind::Error(message) => self.server_error(&message),
-            EventKind::Info(message) => self.chat.system(SystemKind::Info, &message),
+            EventKind::Error(failure) => self.server_error(&failure),
+            EventKind::Info(notice) => {
+                self.chat
+                    .system(SystemKind::Info, &crate::texts::notice(&notice));
+            }
         }
     }
 
@@ -731,12 +734,18 @@ impl Client {
 
     /// Ein Fehler der Session: in den Chat und als Meldung; scheiterte der
     /// Dateibereich, steht der Grund auch dort.
-    fn server_error(&mut self, message: &str) {
-        if let Some(reason) = message.strip_prefix(FILES_ERROR) {
-            self.files.failed(reason, Instant::now());
+    fn server_error(&mut self, failure: &Failure) {
+        if let Failure::Command {
+            command: Command::Files,
+            error,
+        } = failure
+        {
+            self.files
+                .failed(&crate::texts::request_error(error), Instant::now());
         }
-        self.chat.system(SystemKind::Error, message);
-        self.error(&t!("client.title_error"), message);
+        let message = crate::texts::failure(failure);
+        self.chat.system(SystemKind::Error, &message);
+        self.error(&t!("client.title_error"), &message);
     }
 
     pub(crate) fn error(&mut self, title: &str, body: &str) {

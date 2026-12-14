@@ -88,7 +88,7 @@ impl VoiceOutbox {
         started: Instant,
         mut sequence: impl FnMut() -> u16,
         mut send: impl FnMut(Vec<u8>),
-    ) -> String {
+    ) -> crate::DisconnectReason {
         let mut ring = Held {
             outbox: self,
             ring: None,

@@ -402,7 +402,7 @@ fn a_refused_chat_image_reports_its_file() {
         transfer: sending.clone(),
     });
     let error = event(&mut link, |k| match k {
-        EventKind::Error(e) => Some(e.clone()),
+        EventKind::Error(e) => Some(echo_client::texts::failure(e)),
         _ => None,
     });
     assert!(

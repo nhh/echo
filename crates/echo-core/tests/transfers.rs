@@ -85,7 +85,7 @@ async fn files_go_up_and_come_back_whole_or_from_any_offset() {
     let error = bob.session.open_file(&entry.id, 300_001).await.unwrap_err();
     assert_eq!(
         error.to_string(),
-        "Diese Stelle gibt es in der Datei nicht."
+        "refused: Diese Stelle gibt es in der Datei nicht."
     );
 
     // Blockierend mit Springen, wie ein Demuxer liest.
@@ -138,7 +138,12 @@ async fn transfers_fail_with_reasons() {
         .download("kein-eintrag", &alice.dir.path().join("x"), &progress)
         .await
         .unwrap_err();
-    assert_eq!(error.to_string(), "Der Eintrag existiert nicht mehr.");
+    assert_eq!(
+        error,
+        TransferError::Request(echo_core::RequestError::Refused(Some(
+            "Der Eintrag existiert nicht mehr.".into()
+        )))
+    );
 
     // Abbrechen mitten im Hochladen: nichts kommt an.
     let source = alice.dir.path().join("gross.bin");
@@ -163,7 +168,9 @@ async fn transfers_fail_with_reasons() {
     alice.session.disconnect().await;
     assert!(matches!(
         alice.session.upload(channel, "", &source, &progress).await,
-        Err(TransferError::Refused(reason)) if reason == "Nicht verbunden."
+        Err(TransferError::Request(
+            echo_core::RequestError::NotConnected
+        ))
     ));
     assert!(matches!(
         alice.session.remote_file("x", 1),
@@ -296,7 +303,10 @@ async fn admins_add_custom_emojis_that_everyone_sees() {
         .upload_emoji("nope", &gif, (64, 64), &progress)
         .await;
     assert!(
-        matches!(refused, Err(TransferError::Refused(_))),
+        matches!(
+            refused,
+            Err(TransferError::Refused(_) | TransferError::Request(_))
+        ),
         "{refused:?}"
     );
     let too_big = alice
@@ -304,7 +314,7 @@ async fn admins_add_custom_emojis_that_everyone_sees() {
         .upload_emoji("riesig", &gif, (2048, 64), &progress)
         .await;
     assert!(
-        matches!(too_big, Err(TransferError::Refused(_))),
+        matches!(too_big, Err(TransferError::Request(_))),
         "{too_big:?}"
     );
     assert!(bob.session.delete_emoji("party_parrot").await.is_err());
@@ -413,7 +423,10 @@ async fn posts_carry_images_comments_and_reactions_to_everyone() {
         .upload_post_image((id, 0), &gif, (64, 64), &progress)
         .await;
     assert!(
-        matches!(foreign, Err(TransferError::Refused(_))),
+        matches!(
+            foreign,
+            Err(TransferError::Refused(_) | TransferError::Request(_))
+        ),
         "{foreign:?}"
     );
 
@@ -438,7 +451,10 @@ async fn posts_carry_images_comments_and_reactions_to_everyone() {
         .upload_post_image((id, comment), &gif, (64, 64), &progress)
         .await;
     assert!(
-        matches!(foreign, Err(TransferError::Refused(_))),
+        matches!(
+            foreign,
+            Err(TransferError::Refused(_) | TransferError::Request(_))
+        ),
         "{foreign:?}"
     );
     bob.session

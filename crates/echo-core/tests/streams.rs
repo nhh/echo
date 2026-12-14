@@ -12,7 +12,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use common::{TIMEOUT, TestClient, TestServer, event, settings, until};
-use echo_core::{EventKind, Session, StreamTicket};
+use echo_core::{EventKind, RequestError, Session, StreamTicket};
 use echo_protocol::{Envelope, Message, StreamKind, Wire, read_message, write_message};
 
 /// So oft fragt der Test nach einem Keyframe, bis eines ankommt; der Server
@@ -162,7 +162,10 @@ async fn a_stream_starts_is_watched_nudged_and_ends() {
 /// Zuschauen gemerkt; Wechsel kommen in der Reihenfolge der Aufrufe an.
 async fn refusals_are_forgotten_and_order_holds(bob: &Session, stream_id: u16) {
     let missing = bob.watch(StreamKind::Screen, 999).await;
-    assert_eq!(missing.unwrap_err(), "Diesen Stream gibt es nicht.");
+    assert_eq!(
+        missing.unwrap_err(),
+        RequestError::Refused(Some("Diesen Stream gibt es nicht.".into()))
+    );
     // Nicht gemerkt: derselbe Aufruf fragt wieder.
     assert!(bob.watch(StreamKind::Screen, 999).await.is_err());
     let (wrong, off, on) = tokio::join!(
@@ -188,7 +191,7 @@ async fn without_a_connection_nothing_is_asked() {
             .watch(StreamKind::Screen, 9)
             .await
             .unwrap_err(),
-        "Nicht verbunden."
+        RequestError::NotConnected
     );
     assert!(
         alice

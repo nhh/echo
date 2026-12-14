@@ -231,9 +231,7 @@ impl Session {
         image_id: &str,
         target: &Path,
     ) -> Result<(), TransferError> {
-        let archive = archive
-            .to_wire()
-            .ok_or_else(|| TransferError::Refused("Kein Archiv.".into()))?;
+        let archive = archive.to_wire().ok_or(TransferError::NoArchive)?;
         let ticket = self
             .ticket(Message::RequestImageDownload {
                 archive,
@@ -265,9 +263,9 @@ impl Session {
     }
 
     async fn ticket(&self, request: Message) -> Result<Ticket, TransferError> {
-        match self.ask(request).await.map_err(TransferError::Refused)? {
+        match self.ask(request).await.map_err(TransferError::Request)? {
             Message::TransferTicket { token, name, size } => Ok(Ticket { token, name, size }),
-            answer => Err(TransferError::Refused(refusal(answer))),
+            answer => Err(TransferError::Request(refusal(answer))),
         }
     }
 

@@ -10,7 +10,8 @@ use parking_lot::Mutex;
 use tokio::sync::{mpsc, oneshot};
 
 use super::Session;
-use super::commands::{NOT_CONNECTED, refusal};
+use super::commands::refusal;
+use crate::RequestError;
 
 /// Die Eintrittskarte fuer die Medienverbindung eines eigenen Streams.
 /// `stream_id` steht spaeter als Absender in seinen Rahmen.
@@ -25,7 +26,7 @@ pub(super) struct WatchReport {
     kind: StreamKind,
     before: u16,
     after: u16,
-    done: oneshot::Sender<Result<(), String>>,
+    done: oneshot::Sender<Result<(), RequestError>>,
 }
 
 /// Wem man je Art zuschaut, so wie der Server es kennt; fehlt = niemandem.
@@ -54,7 +55,7 @@ impl Session {
         &self,
         kind: StreamKind,
         title: &str,
-    ) -> Result<StreamTicket, String> {
+    ) -> Result<StreamTicket, RequestError> {
         match self
             .ask(Message::RequestStream {
                 kind,
@@ -78,13 +79,13 @@ impl Session {
         &self,
         kind: StreamKind,
         stream_id: u16,
-    ) -> impl Future<Output = Result<(), String>> + Send + 'static {
+    ) -> impl Future<Output = Result<(), RequestError>> + Send + 'static {
         let queued = self.queue_watch(kind, stream_id);
         async move {
             match queued {
                 None => Ok(()),
                 Some(Err(error)) => Err(error),
-                Some(Ok(done)) => done.await.unwrap_or_else(|_| Err(NOT_CONNECTED.into())),
+                Some(Ok(done)) => done.await.unwrap_or(Err(RequestError::NotConnected)),
             }
         }
     }
@@ -100,9 +101,9 @@ impl Session {
         &self,
         kind: StreamKind,
         after: u16,
-    ) -> Option<Result<oneshot::Receiver<Result<(), String>>, String>> {
+    ) -> Option<Result<oneshot::Receiver<Result<(), RequestError>>, RequestError>> {
         let Some(live) = self.live() else {
-            return Some(Err(NOT_CONNECTED.into()));
+            return Some(Err(RequestError::NotConnected));
         };
         let mut current = live.watching.current.lock();
         let before = current.get(&kind).copied().unwrap_or(0);
@@ -119,7 +120,7 @@ impl Session {
         };
         // Unter der Sperre eingereiht: so bleibt die Reihenfolge der Aufrufe.
         if live.watching.reports.send(report).is_err() {
-            return Some(Err(NOT_CONNECTED.into()));
+            return Some(Err(RequestError::NotConnected));
         }
         Some(Ok(answer))
     }
@@ -134,7 +135,7 @@ impl Session {
         }
     }
 
-    async fn report_watch(&self, report: &WatchReport) -> Result<(), String> {
+    async fn report_watch(&self, report: &WatchReport) -> Result<(), RequestError> {
         if report.before != 0 {
             // Wer nicht mehr zuschaut, ist es auch, wenn der Server ablehnt.
             let _ = self

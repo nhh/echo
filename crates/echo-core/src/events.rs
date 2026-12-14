@@ -37,7 +37,7 @@ pub enum EventKind {
         server_name: String,
     },
     Disconnected {
-        reason: String,
+        reason: crate::DisconnectReason,
         was_error: bool,
     },
     /// Der Server zeigt einen anderen Host-Schluessel als beim letzten Mal; die
@@ -83,7 +83,9 @@ pub enum EventKind {
     ClientLeft {
         client_id: u16,
         name: String,
-        reason: String,
+        reason: echo_protocol::LeaveReason,
+        /// Der Grund beim Werfen oder Bannen, wie ihn der Werfende schrieb.
+        detail: String,
     },
     ClientMoved {
         client_id: u16,
@@ -136,6 +138,6 @@ pub enum EventKind {
         stream_id: u16,
         kind: StreamKind,
     },
-    Error(String),
-    Info(String),
+    Error(crate::Failure),
+    Info(crate::Notice),
 }

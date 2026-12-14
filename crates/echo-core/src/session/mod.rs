@@ -48,6 +48,7 @@ use crate::images::ChatImageCache;
 use crate::mirror::ChatMirror;
 use crate::round_trip::RoundTripMeter;
 use crate::snapshot::ServerSnapshot;
+use crate::{DisconnectReason, Notice};
 
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
 const PING_INTERVAL: Duration = Duration::from_secs(10);
@@ -129,7 +130,7 @@ struct Live {
     next_request: AtomicU32,
     cancel: CancellationToken,
     /// Warum der Server uns geworfen hat, fuer die Meldung beim Trennen.
-    kicked: Mutex<Option<String>>,
+    kicked: Mutex<Option<DisconnectReason>>,
     started: Instant,
     voice_in_flight: Arc<AtomicU32>,
     /// Der Name des Servers, wie verbunden; die Datenverbindung nennt ihn
@@ -255,12 +256,15 @@ impl Session {
     /// Verbindet; `Err` mit dem Grund. Der Grund kommt zugleich als
     /// `Disconnected`-Ereignis, ein geaenderter Host-Schluessel als
     /// `HostKeyChanged`.
-    pub async fn connect(&self, options: ConnectOptions) -> Result<(), String> {
+    pub async fn connect(&self, options: ConnectOptions) -> Result<(), DisconnectReason> {
         self.disconnect().await;
         self.shared.address.lock().clone_from(&options.address);
         self.set_state(ConnectionState::Connecting);
         let (host, port) = parse_address(&options.address);
-        self.publish(EventKind::Info(format!("Verbinde mit {host}:{port} …")));
+        self.publish(EventKind::Info(Notice::Connecting {
+            host: host.clone(),
+            port,
+        }));
 
         match self.establish(&options, &host, port).await {
             Ok(()) => Ok(()),
@@ -281,12 +285,12 @@ impl Session {
     /// Nimmt nach `HostKeyChanged` genau den gezeigten Schluessel an; zeigt
     /// der Server beim naechsten Versuch wieder einen anderen, wird erneut
     /// gefragt.
-    pub fn trust_host_key(&self, host: &str, offered: &str) -> Result<(), String> {
-        self.shared
-            .config
-            .client_db
-            .remember_host(host, offered)
-            .map_err(|e| e.to_string())
+    pub fn trust_host_key(
+        &self,
+        host: &str,
+        offered: &str,
+    ) -> Result<(), echo_storage::StorageError> {
+        self.shared.config.client_db.remember_host(host, offered)
     }
 
     pub async fn disconnect(&self) {
@@ -301,7 +305,7 @@ impl Session {
         self.set_state(ConnectionState::Disconnected);
         if was_connected {
             self.publish(EventKind::Disconnected {
-                reason: "Verbindung getrennt.".into(),
+                reason: DisconnectReason::Closed,
                 was_error: false,
             });
         }
@@ -317,14 +321,14 @@ impl Session {
         let endpoint = client_endpoint(target)?;
         let connecting = endpoint
             .connect(target, host)
-            .map_err(|e| Failure::new(format!("QUIC: {e}")))?;
+            .map_err(|e| Failure::new(DisconnectReason::Quic(e.to_string())))?;
         let connection = tokio::time::timeout(REQUEST_TIMEOUT, connecting)
             .await
-            .map_err(|_| Failure::new("Der Server antwortet nicht.".into()))?
-            .map_err(|e| Failure::new(format!("QUIC: {e}")))?;
+            .map_err(|_| Failure::new(DisconnectReason::NoAnswer))?
+            .map_err(|e| Failure::new(DisconnectReason::Quic(e.to_string())))?;
 
         let fingerprint = echo_quic::server_fingerprint(&connection)
-            .ok_or_else(|| Failure::new("Server ohne Zertifikat.".into()))?;
+            .ok_or_else(|| Failure::new(DisconnectReason::NoCertificate))?;
         // Wie SSH: der Eintrag gilt je Host UND Port.
         let host_key = format!("{host}:{port}");
         self.check_host_key(&host_key, &fingerprint, options)
@@ -336,7 +340,7 @@ impl Session {
         let (mut send, mut recv) = connection
             .open_bi()
             .await
-            .map_err(|e| Failure::new(format!("QUIC: {e}")))?;
+            .map_err(|e| Failure::new(DisconnectReason::Quic(e.to_string())))?;
         let welcome = self
             .handshake(&mut send, &mut recv, options, &fingerprint)
             .await?;
@@ -353,15 +357,15 @@ impl Session {
         let db = &self.shared.config.client_db;
         match db
             .check_host(host_key, fingerprint)
-            .map_err(|e| Failure::new(e.to_string()))?
+            .map_err(|e| Failure::new(DisconnectReason::Store(e.to_string())))?
         {
             HostVerdict::Known => Ok(()),
             HostVerdict::New => {
                 db.remember_host(host_key, fingerprint)
-                    .map_err(|e| Failure::new(e.to_string()))?;
-                self.publish(EventKind::Info(format!(
-                    "Neuer Server, Host-Schlüssel gemerkt: {fingerprint}"
-                )));
+                    .map_err(|e| Failure::new(DisconnectReason::Store(e.to_string())))?;
+                self.publish(EventKind::Info(Notice::HostKeyRemembered {
+                    fingerprint: fingerprint.to_owned(),
+                }));
                 Ok(())
             }
             HostVerdict::Changed => {
@@ -371,9 +375,10 @@ impl Session {
                     .flatten()
                     .unwrap_or_default();
                 Err(Failure {
-                    reason: format!(
-                        "Der Host-Schlüssel von {host_key} hat sich geändert ({fingerprint})."
-                    ),
+                    reason: DisconnectReason::HostKeyChanged {
+                        host: host_key.to_owned(),
+                        offered: fingerprint.to_owned(),
+                    },
                     host_key_changed: Some(Box::new(EventKind::HostKeyChanged {
                         host: host_key.to_owned(),
                         known,
@@ -412,17 +417,18 @@ impl Session {
             ..
         } = answer(recv).await?
         else {
-            return Err(Failure::new("Challenge erwartet.".into()));
+            return Err(Failure::new(DisconnectReason::Handshake));
         };
         if version != Wire::VERSION {
-            return Err(Failure::new(format!(
-                "Der Server spricht Protokoll {version} (echo-server {app_version}), dieser Client Protokoll {}.",
-                Wire::VERSION
-            )));
+            return Err(Failure::new(DisconnectReason::VersionMismatch {
+                server: version,
+                app_version,
+                client: Wire::VERSION,
+            }));
         }
         let password = options.server_password.as_deref().filter(|p| !p.is_empty());
         if needs_password && password.is_none() {
-            return Err(Failure::new("Dieser Server verlangt ein Passwort.".into()));
+            return Err(Failure::new(DisconnectReason::PasswordRequired));
         }
 
         let identity = &self.shared.config.identity;
@@ -449,7 +455,7 @@ impl Session {
         .map_err(protocol)?;
         match answer(recv).await? {
             welcome @ Message::Welcome { .. } => Ok(welcome),
-            _ => Err(Failure::new("Welcome erwartet.".into())),
+            _ => Err(Failure::new(DisconnectReason::Handshake)),
         }
     }
 
@@ -548,21 +554,21 @@ impl Session {
         });
     }
 
-    async fn read_loop(&self, mut recv: quinn::RecvStream) -> String {
+    async fn read_loop(&self, mut recv: quinn::RecvStream) -> DisconnectReason {
         loop {
             match read_message(&mut recv).await {
                 Ok(Some(envelope)) => self.handle(envelope),
-                Ok(None) => return "Verbindung getrennt.".into(),
-                Err(error) => return format!("Verbindung verloren: {error}"),
+                Ok(None) => return DisconnectReason::Closed,
+                Err(error) => return DisconnectReason::Lost(error.to_string()),
             }
         }
     }
 
-    async fn datagram_loop(&self, live: &Live) -> String {
+    async fn datagram_loop(&self, live: &Live) -> DisconnectReason {
         loop {
             match live.connection.read_datagram().await {
                 Ok(datagram) => self.deliver_voice(&datagram),
-                Err(error) => return format!("Verbindung verloren: {error}"),
+                Err(error) => return DisconnectReason::Lost(error.to_string()),
             }
         }
     }
@@ -570,7 +576,7 @@ impl Session {
     /// Unidirektionale Streams vom Server: Sprache als eigener Stream je
     /// Frame, wenn Datagramme nicht gehen, oder ein Bildstrom, der mit
     /// [`VideoFrame::STREAM_START`] beginnt.
-    async fn voice_stream_loop(&self, live: &Live) -> String {
+    async fn voice_stream_loop(&self, live: &Live) -> DisconnectReason {
         loop {
             match live.connection.accept_uni().await {
                 Ok(mut stream) => {
@@ -590,17 +596,17 @@ impl Session {
                         }
                     });
                 }
-                Err(error) => return format!("Verbindung verloren: {error}"),
+                Err(error) => return DisconnectReason::Lost(error.to_string()),
             }
         }
     }
 
-    async fn ping_loop(&self) -> String {
+    async fn ping_loop(&self) -> DisconnectReason {
         loop {
             let sent = Instant::now();
             match self.ask(Message::Ping).await {
                 Ok(Message::Pong) => self.shared.round_trip.add(sent.elapsed()),
-                _ => return "Keine Antwort auf Ping.".into(),
+                _ => return DisconnectReason::NoPing,
             }
             self.changed();
             tokio::time::sleep(PING_INTERVAL).await;
@@ -635,7 +641,7 @@ impl Session {
 
     /// Schickt die Rahmen des Aufnahme-Rings; als Datagramm, sonst ein
     /// Frame je unidirektionalem Stream.
-    async fn voice_out_loop(&self, live: &Arc<Live>) -> String {
+    async fn voice_out_loop(&self, live: &Arc<Live>) -> DisconnectReason {
         let outbox = Arc::clone(&self.shared.voice_out);
         let sequence = || self.shared.voice_sequence.fetch_add(1, Ordering::Relaxed);
         outbox
@@ -753,13 +759,13 @@ impl Session {
 
 /// Warum ein Verbinden scheiterte.
 struct Failure {
-    reason: String,
+    reason: DisconnectReason,
     /// Geboxt: das Ereignis ist gross, der Fehlerweg soll es nicht sein.
     host_key_changed: Option<Box<EventKind>>,
 }
 
 impl Failure {
-    fn new(reason: String) -> Self {
+    fn new(reason: DisconnectReason) -> Self {
         Self {
             reason,
             host_key_changed: None,
@@ -769,20 +775,18 @@ impl Failure {
 
 #[allow(clippy::needless_pass_by_value)]
 fn protocol(error: echo_protocol::ProtocolError) -> Failure {
-    Failure::new(format!("Leitung: {error}"))
+    Failure::new(DisconnectReason::Protocol(error.to_string()))
 }
 
 /// Eine Antwort im Handschlag; eine Ablehnung wird zum Fehler.
 async fn answer(recv: &mut quinn::RecvStream) -> Result<Message, Failure> {
     let envelope = tokio::time::timeout(REQUEST_TIMEOUT, read_message(recv))
         .await
-        .map_err(|_| Failure::new("Der Server antwortet nicht.".into()))?
+        .map_err(|_| Failure::new(DisconnectReason::NoAnswer))?
         .map_err(protocol)?
-        .ok_or_else(|| Failure::new("Der Server hat aufgelegt.".into()))?;
+        .ok_or_else(|| Failure::new(DisconnectReason::HungUp))?;
     match envelope.message {
-        Message::Reply { ok: false, error } => {
-            Err(Failure::new(error.unwrap_or_else(|| "Abgelehnt.".into())))
-        }
+        Message::Reply { ok: false, error } => Err(Failure::new(DisconnectReason::Refused(error))),
         message => Ok(message),
     }
 }
@@ -790,9 +794,15 @@ async fn answer(recv: &mut quinn::RecvStream) -> Result<Message, Failure> {
 async fn resolve(host: &str, port: u16) -> Result<SocketAddr, Failure> {
     tokio::net::lookup_host((host, port))
         .await
-        .map_err(|e| Failure::new(format!("{host} ist nicht zu finden: {e}")))?
+        .map_err(|_| not_found(host))?
         .next()
-        .ok_or_else(|| Failure::new(format!("{host} ist nicht zu finden.")))
+        .ok_or_else(|| not_found(host))
+}
+
+fn not_found(host: &str) -> Failure {
+    Failure::new(DisconnectReason::NotFound {
+        host: host.to_owned(),
+    })
 }
 
 /// Ein eigener Endpunkt je Verbindung, in der Adressfamilie des Ziels.
@@ -802,13 +812,15 @@ fn client_endpoint(target: SocketAddr) -> Result<quinn::Endpoint, Failure> {
     } else {
         (Ipv6Addr::UNSPECIFIED, 0).into()
     };
-    let socket = std::net::UdpSocket::bind(bind).map_err(|e| Failure::new(format!("Netz: {e}")))?;
-    let endpoint_config = echo_quic::endpoint_config().map_err(|e| Failure::new(e.to_string()))?;
+    let socket = std::net::UdpSocket::bind(bind)
+        .map_err(|e| Failure::new(DisconnectReason::Network(e.to_string())))?;
+    let endpoint_config = echo_quic::endpoint_config()
+        .map_err(|e| Failure::new(DisconnectReason::Store(e.to_string())))?;
     let mut endpoint =
         quinn::Endpoint::new(endpoint_config, None, socket, Arc::new(quinn::TokioRuntime))
-            .map_err(|e| Failure::new(format!("Netz: {e}")))?;
-    let mut config =
-        echo_quic::client_config(Wire::ALPN).map_err(|e| Failure::new(e.to_string()))?;
+            .map_err(|e| Failure::new(DisconnectReason::Network(e.to_string())))?;
+    let mut config = echo_quic::client_config(Wire::ALPN)
+        .map_err(|e| Failure::new(DisconnectReason::Store(e.to_string())))?;
     let mut transport = quinn::TransportConfig::default();
     transport.max_idle_timeout(quinn::IdleTimeout::try_from(IDLE_TIMEOUT).ok());
     config.transport_config(Arc::new(transport));
@@ -819,13 +831,13 @@ fn client_endpoint(target: SocketAddr) -> Result<quinn::Endpoint, Failure> {
 async fn write_loop(
     mut send: quinn::SendStream,
     mut outgoing: mpsc::UnboundedReceiver<Vec<u8>>,
-) -> String {
+) -> DisconnectReason {
     while let Some(frame) = outgoing.recv().await {
         if let Err(error) = send.write_all(&frame).await {
-            return format!("Verbindung verloren: {error}");
+            return DisconnectReason::Lost(error.to_string());
         }
     }
-    "Verbindung getrennt.".into()
+    DisconnectReason::Closed
 }
 
 fn send_voice_stream(live: &Arc<Live>, frame: Bytes) {

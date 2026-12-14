@@ -15,7 +15,7 @@ pub(crate) const PARTIAL_EXTENSION: &str = "part";
 
 #[derive(Debug, thiserror::Error)]
 pub enum CacheError {
-    #[error("Ungültige Bildkennung.")]
+    #[error("invalid image id")]
     InvalidId,
     #[error("{0}")]
     Io(#[from] std::io::Error),

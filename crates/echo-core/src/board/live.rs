@@ -279,7 +279,12 @@ mod tests {
         };
         assert!(board.apply(&presence, now));
         assert_eq!(board.participants(), [1, 2]);
-        assert!(!board.apply(&EventKind::Info("x".into()), now));
+        assert!(!board.apply(
+            &EventKind::Info(crate::Notice::HostKeyRemembered {
+                fingerprint: "x".into()
+            }),
+            now
+        ));
         assert_eq!(board.board_id(), "b");
     }
 

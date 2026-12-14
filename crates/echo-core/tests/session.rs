@@ -9,8 +9,11 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use common::{TestClient, TestServer, chat, event, settings, until};
-use echo_core::{ChatArchive, ChatScope, ConnectOptions, ConnectionState, EventKind};
-use echo_protocol::{Role, ShapeDto};
+use echo_core::{
+    ChatArchive, ChatScope, Command, ConnectOptions, ConnectionState, DisconnectReason, EventKind,
+    Failure, Notice, RequestError,
+};
+use echo_protocol::{LeaveReason, Role, ShapeDto};
 use tokio::sync::mpsc;
 
 #[tokio::test]
@@ -35,7 +38,7 @@ async fn connects_remembers_the_host_and_sees_others() {
         server.server.host_fingerprint()
     );
     event(&alice.session, |k| match k {
-        EventKind::Info(text) if text.contains("Host-Schlüssel gemerkt") => Some(()),
+        EventKind::Info(Notice::HostKeyRemembered { .. }) => Some(()),
         _ => None,
     })
     .await;
@@ -57,11 +60,11 @@ async fn connects_remembers_the_host_and_sees_others() {
     bob.session.disconnect().await;
     assert_eq!(bob.session.state(), ConnectionState::Disconnected);
     let reason = event(&alice.session, |k| match k {
-        EventKind::ClientLeft { name, reason, .. } if name == "Bob" => Some(reason.clone()),
+        EventKind::ClientLeft { name, reason, .. } if name == "Bob" => Some(*reason),
         _ => None,
     })
     .await;
-    assert_eq!(reason, "hat den Server verlassen");
+    assert_eq!(reason, LeaveReason::Left);
     event(&bob.session, |k| match k {
         EventKind::Disconnected {
             was_error: false, ..
@@ -78,7 +81,7 @@ async fn connects_remembers_the_host_and_sees_others() {
         .unwrap();
     assert!(
         std::iter::from_fn(|| again.next_event()).all(|e| match e.kind {
-            EventKind::Info(text) => !text.contains("gemerkt"),
+            EventKind::Info(notice) => !matches!(notice, Notice::HostKeyRemembered { .. }),
             _ => true,
         })
     );
@@ -101,7 +104,10 @@ async fn a_changed_host_key_is_refused_until_trusted() {
         .trust_host_key(&address, "SHA256:anders")
         .unwrap();
     let error = alice.session.connect(options.clone()).await.unwrap_err();
-    assert!(error.contains("hat sich geändert"), "{error}");
+    assert!(
+        matches!(error, DisconnectReason::HostKeyChanged { .. }),
+        "{error}"
+    );
     let (host, known, offered) = event(&alice.session, |k| match k {
         EventKind::HostKeyChanged {
             host,
@@ -132,7 +138,7 @@ async fn passwords_versions_and_missing_hosts_give_reasons() {
     let alice = TestClient::new();
     let mut options = ConnectOptions::new(&server.address(), "Alice");
     let error = alice.session.connect(options.clone()).await.unwrap_err();
-    assert_eq!(error, "Dieser Server verlangt ein Passwort.");
+    assert_eq!(error, DisconnectReason::PasswordRequired);
 
     options.server_password = Some("falsch".into());
     assert!(alice.session.connect(options.clone()).await.is_err());
@@ -148,7 +154,10 @@ async fn passwords_versions_and_missing_hosts_give_reasons() {
         .connect(ConnectOptions::new("nicht-da.invalid:1", "Alice"))
         .await
         .unwrap_err();
-    assert!(error.contains("nicht zu finden"), "{error}");
+    assert!(
+        matches!(error, DisconnectReason::NotFound { .. }),
+        "{error}"
+    );
     server.server.stop().await;
 }
 
@@ -192,9 +201,12 @@ async fn chat_reaches_everyone_with_numbers_and_names() {
     assert_eq!(poke, ("Alice".into(), "Hey".into()));
 
     let error = alice.session.join_channel(9999, None).await.unwrap_err();
-    assert_ne!(error, "");
+    assert!(matches!(error, RequestError::Refused(Some(_))), "{error}");
     event(&alice.session, |k| match k {
-        EventKind::Error(text) if text.starts_with("Kanal wechseln: ") => Some(()),
+        EventKind::Error(Failure::Command {
+            command: Command::JoinChannel,
+            ..
+        }) => Some(()),
         _ => None,
     })
     .await;
@@ -470,7 +482,11 @@ async fn state_roles_and_moderation_reach_everyone() {
 
     alice.session.kick(bob_id, false, "raus").await.unwrap();
     event(&bob.session, |k| match k {
-        EventKind::Info(text) if text.contains("aus dem Kanal geworfen: raus") => Some(()),
+        EventKind::Info(Notice::KickedFromChannel { invoker, reason })
+            if invoker.as_deref() == Some("Alice") && reason == "raus" =>
+        {
+            Some(())
+        }
         _ => None,
     })
     .await;
@@ -484,27 +500,30 @@ async fn state_roles_and_moderation_reach_everyone() {
     assert_eq!(
         reason,
         (
-            "Alice hat dich vom Server geworfen: ganz raus".into(),
+            DisconnectReason::Kicked {
+                invoker: Some("Alice".into()),
+                reason: "ganz raus".into()
+            },
             false
         )
     );
     let left = event(&alice.session, |k| match k {
-        EventKind::ClientLeft { reason, .. } => Some(reason.clone()),
+        EventKind::ClientLeft { reason, detail, .. } => Some((*reason, detail.clone())),
         _ => None,
     })
     .await;
-    assert!(left.starts_with("wurde vom Server geworfen"), "{left}");
+    assert_eq!(left, (LeaveReason::Kicked, "Alice: ganz raus".into()));
 
     let carol = TestClient::connect(&server, "Carol").await;
     until(&alice.session, |s| s.clients.len() == 2).await;
     let carol_id = carol.session.snapshot().own_client_id;
     alice.session.ban(carol_id, "weg", 60).await.unwrap();
     let left = event(&alice.session, |k| match k {
-        EventKind::ClientLeft { reason, .. } => Some(reason.clone()),
+        EventKind::ClientLeft { reason, .. } => Some(*reason),
         _ => None,
     })
     .await;
-    assert!(left.starts_with("wurde gebannt"), "{left}");
+    assert_eq!(left, LeaveReason::Banned);
     assert!(
         carol
             .session
@@ -594,7 +613,16 @@ async fn the_file_area_lists_and_changes() {
         _ => None,
     })
     .await;
-    assert!(error.starts_with("Dateien: "), "{error}");
+    assert!(
+        matches!(
+            error,
+            Failure::Command {
+                command: Command::Files,
+                ..
+            }
+        ),
+        "{error}"
+    );
     assert!(alice.session.delete_file("gibtsnicht").await.is_err());
     server.server.stop().await;
 }
@@ -684,7 +712,7 @@ async fn commands_without_a_connection_fail_quietly() {
     assert_eq!(alice.session.round_trip(), None);
     assert_eq!(
         alice.session.join_channel(1, None).await.unwrap_err(),
-        "Nicht verbunden."
+        RequestError::NotConnected
     );
     assert!(alice.session.list_files(1, "").await.is_err());
     alice.session.board_pointer("b", 0.0, 0.0, false);

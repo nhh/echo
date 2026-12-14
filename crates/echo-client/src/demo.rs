@@ -427,7 +427,7 @@ pub fn images() -> Option<ChatImageLoader> {
     Some(ChatImageLoader::new(
         cache,
         runtime.handle().clone(),
-        |_, _, _| async { Err("Kein Netz in der Vorschau.".to_owned()) },
+        |_, _, _| async { Err(echo_core::ImageFailure::Unavailable) },
     ))
 }
 

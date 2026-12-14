@@ -72,7 +72,7 @@ impl RemoteFile {
         });
         result
             .recv()
-            .map_err(|_| io::Error::other("Die Verbindung ist weg."))
+            .map_err(|_| io::Error::other("the connection is gone"))
     }
 
     fn open(&mut self) -> io::Result<RemoteRead> {

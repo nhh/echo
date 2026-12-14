@@ -40,10 +40,28 @@ pub enum ChatImageState {
     /// Was eine Kachel zeigt: die verkleinerte Kopie, bei GIFs das
     /// Original. Das Original liefert [`super::full_path`].
     Ready(PathBuf),
-    Failed(String),
+    Failed(ImageFailure),
 }
 
-type DownloadFuture = Pin<Box<dyn Future<Output = Result<(), String>> + Send>>;
+/// Warum ein Chatbild nicht da ist; in Worte setzt es die Oberflaeche
+/// (echo-326).
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum ImageFailure {
+    #[error("invalid image id")]
+    InvalidId,
+    #[error("loading was cancelled")]
+    Cancelled,
+    /// Ohne Session gibt es nichts zu laden.
+    #[error("image not available")]
+    Unavailable,
+    #[error("{0}")]
+    Transfer(crate::TransferError),
+    /// Platte oder Dekoder, mit dem Text des Systems.
+    #[error("{0}")]
+    Local(String),
+}
+
+type DownloadFuture = Pin<Box<dyn Future<Output = Result<(), ImageFailure>> + Send>>;
 /// Holt ein Bild aus seinem Archiv nach `target`.
 type Download = Arc<dyn Fn(ChatArchive, ChatImage, PathBuf) -> DownloadFuture + Send + Sync>;
 type Clock = Arc<dyn Fn() -> Instant + Send + Sync>;
@@ -57,7 +75,7 @@ struct Inner {
     loading: Mutex<HashSet<String>>,
     /// Kennung → gezeigter Pfad der fertigen Bilder.
     ready: Mutex<HashMap<String, PathBuf>>,
-    failed: Mutex<HashMap<String, (String, Instant)>>,
+    failed: Mutex<HashMap<String, (ImageFailure, Instant)>>,
     now: Clock,
     on_change: Mutex<Option<Callback>>,
 }
@@ -82,7 +100,7 @@ impl ChatImageLoader {
     pub fn new<F, Fut>(cache: ChatImageCache, runtime: tokio::runtime::Handle, download: F) -> Self
     where
         F: Fn(ChatArchive, ChatImage, PathBuf) -> Fut + Send + Sync + 'static,
-        Fut: Future<Output = Result<(), String>> + Send + 'static,
+        Fut: Future<Output = Result<(), ImageFailure>> + Send + 'static,
     {
         Self::with_clock(cache, runtime, download, Instant::now)
     }
@@ -96,7 +114,7 @@ impl ChatImageLoader {
     ) -> Self
     where
         F: Fn(ChatArchive, ChatImage, PathBuf) -> Fut + Send + Sync + 'static,
-        Fut: Future<Output = Result<(), String>> + Send + 'static,
+        Fut: Future<Output = Result<(), ImageFailure>> + Send + 'static,
     {
         let download: Download = Arc::new(move |archive, image, target| {
             Box::pin(download(archive, image, target)) as DownloadFuture
@@ -130,7 +148,7 @@ impl ChatImageLoader {
                 session
                     .download_image(&archive, &image.id, &target)
                     .await
-                    .map_err(|e| e.to_string())
+                    .map_err(ImageFailure::Transfer)
             }
         })
     }
@@ -149,7 +167,7 @@ impl ChatImageLoader {
             return ChatImageState::Ready(shown.clone());
         }
         let Ok(path) = inner.cache.path_of(&image.id) else {
-            return ChatImageState::Failed("Ungültige Bildkennung.".into());
+            return ChatImageState::Failed(ImageFailure::InvalidId);
         };
         if let Some(shown) = self.already_shown(&image.id, &path) {
             return ChatImageState::Ready(shown);
@@ -187,7 +205,7 @@ impl ChatImageLoader {
 
     /// Der Fehler, solange er juenger ist als [`RETRY_AFTER`]; danach ist er
     /// vergessen.
-    fn recent_failure(&self, id: &str) -> Option<String> {
+    fn recent_failure(&self, id: &str) -> Option<ImageFailure> {
         let mut failed = self.inner.failed.lock();
         let (error, at) = failed.get(id)?;
         if (self.inner.now)().saturating_duration_since(*at) < RETRY_AFTER {
@@ -227,34 +245,34 @@ impl ChatImageLoader {
         archive: ChatArchive,
         image: ChatImage,
         target: &Path,
-    ) -> Result<(), String> {
+    ) -> Result<(), ImageFailure> {
         let inner = &self.inner;
         // Die Semaphore wird nie geschlossen; ohne Platz gibt es nur kein Laden.
         let Ok(_slot) = inner.slots.acquire().await else {
-            return Err("Laden abgebrochen.".into());
+            return Err(ImageFailure::Cancelled);
         };
         let Some(dir) = target.parent() else {
-            return Err("Ungültige Bildkennung.".into());
+            return Err(ImageFailure::InvalidId);
         };
         tokio::fs::create_dir_all(dir)
             .await
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| ImageFailure::Local(e.to_string()))?;
         (inner.download)(archive, image, target.to_owned()).await
     }
 }
 
 /// Legt die Kopie an, ausser bei GIFs, und nennt den Pfad, den Kacheln
 /// zeigen. Dekodieren dauert; es laeuft neben der Laufzeit.
-async fn prepare(full: PathBuf) -> Result<PathBuf, String> {
+async fn prepare(full: PathBuf) -> Result<PathBuf, ImageFailure> {
     tokio::task::spawn_blocking(move || {
         if is_gif(&full) {
             return Ok(full);
         }
-        make_thumbnail(&full)?;
+        make_thumbnail(&full).map_err(ImageFailure::Local)?;
         Ok(thumbnail_path(&full))
     })
     .await
-    .map_err(|e| e.to_string())?
+    .map_err(|e| ImageFailure::Local(e.to_string()))?
 }
 
 #[cfg(test)]
@@ -297,7 +315,7 @@ mod tests {
                     gate.notified().await;
                     tokio::fs::write(target, b"GIF89a")
                         .await
-                        .map_err(|e| e.to_string())
+                        .map_err(|e| ImageFailure::Local(e.to_string()))
                 }
             },
         );
@@ -318,7 +336,7 @@ mod tests {
         assert!(format!("{loader:?}").contains("loading"));
         assert_eq!(
             loader.request(&archive, &image("../x")),
-            ChatImageState::Failed("Ungültige Bildkennung.".into())
+            ChatImageState::Failed(ImageFailure::InvalidId)
         );
     }
 
@@ -334,7 +352,7 @@ mod tests {
             tokio::runtime::Handle::current(),
             move |_, _, _| {
                 count.fetch_add(1, Ordering::SeqCst);
-                async { Err("Nicht verbunden.".to_owned()) }
+                async { Err(ImageFailure::Transfer(crate::TransferError::NotConnected)) }
             },
             move || *now.lock(),
         );
@@ -345,7 +363,7 @@ mod tests {
         changed.recv().await.unwrap();
         assert_eq!(
             loader.request(&archive, &picture),
-            ChatImageState::Failed("Nicht verbunden.".into())
+            ChatImageState::Failed(ImageFailure::Transfer(crate::TransferError::NotConnected))
         );
         assert_eq!(attempts.load(Ordering::SeqCst), 1);
 
@@ -372,7 +390,7 @@ mod tests {
                     tokio::time::sleep(Duration::from_millis(50)).await;
                     let written = tokio::fs::write(target, b"GIF89a").await;
                     running.fetch_sub(1, Ordering::SeqCst);
-                    written.map_err(|e| e.to_string())
+                    written.map_err(|e| ImageFailure::Local(e.to_string()))
                 }
             },
         );
@@ -396,7 +414,7 @@ mod tests {
             |_, _, target| async move {
                 image::RgbaImage::from_pixel(2000, 1000, image::Rgba([1, 2, 3, 255]))
                     .save_with_format(target, image::ImageFormat::Png)
-                    .map_err(|e| e.to_string())
+                    .map_err(|e| ImageFailure::Local(e.to_string()))
             },
         );
         let mut changed = changes(&loader);
