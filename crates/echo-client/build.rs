@@ -13,7 +13,9 @@ fn main() -> std::io::Result<()> {
     println!("cargo:rerun-if-changed={ICON}");
     // Ein Cross-Build von Windows nach Linux bekommt kein Icon.
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
-        winresource::WindowsResource::new().set_icon(ICON).compile()?;
+        winresource::WindowsResource::new()
+            .set_icon(ICON)
+            .compile()?;
     }
     Ok(())
 }
