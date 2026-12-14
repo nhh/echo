@@ -1,0 +1,333 @@
+# Texte der Oberflaeche (echo-320, echo-325). Niederlaendisch. Referenz ist de.yml.
+# Platzhalter: %{name}. Abschnitte nach Datei bzw. Ansicht.
+chat_images:
+  folder: Mappen kun je niet in de chat sturen.
+  missing: Het bestand bestaat niet meer.
+  too_large: Afbeeldingen mogen maximaal 16 MB zijn.
+  not_an_image: Dit is geen afbeelding (toegestaan zijn PNG, JPEG, GIF, WebP en BMP).
+  refusal_line: "“%{name}”: %{refusal}"
+welcome:
+  intro_empty: Maak verbinding met een server om te praten en te chatten.
+  intro_favorites: Kies een favoriet of maak verbinding met een nieuwe server.
+  title: Welkom bij echo
+  connect: Verbinden met server …
+chat:
+  channel: Kanaal
+  not_connected: Niet verbonden
+  sending_one: Afbeelding wordt verstuurd …
+  sending_many: "%{n} afbeeldingen worden verstuurd …"
+  to_channel: Bericht aan het kanaal
+  to_person: Bericht aan %{name}
+ui_chat:
+  unseen_one: 1 nieuw bericht
+  unseen_many: "%{count} nieuwe berichten"
+  write: Schrijf een bericht …
+  send_image: Afbeelding versturen
+  new: Nieuw
+  react: Reageren
+  close_conversation: Gesprek sluiten
+  copy_text: Tekst kopiëren
+  send: Versturen
+ui_emoji_dialog:
+  add_as_emoji: Als emoji toevoegen
+  empty: Nog geen eigen emoji's.
+  add: Toevoegen …
+  hint: PNG, JPEG, GIF, WebP – tot %{mb} MB en %{side} × %{side} px. De naam komt uit de bestandsnaam; je kunt bestanden ook hierheen slepen.
+  delete: Verwijderen
+  title: Eigen emoji's
+ui_emoji_picker:
+  search: Emoji zoeken …
+  server: Server
+  standard: Standaard
+  none_found: Geen emoji gevonden.
+ui_posts:
+  delete: Verwijderen
+  react: Reageren
+ui_timeline:
+  whats_new: Wat is er nieuw?
+  attach_images: Afbeeldingen toevoegen
+  thread: Thread
+  loading: Laden …
+  older_posts: Oudere posts
+  no_posts_in_channel: Geen posts in dit kanaal.
+  no_posts: Nog geen posts. Schrijf de eerste!
+  no_channel: Geen kanaal
+  assign_channel: Kanaal toewijzen
+  all_posts: Alle posts
+  filter_by_channel: Filteren op kanaal
+  remove: Verwijderen
+  post: Posten
+  show_all_comments: Alle %{total} reacties tonen
+  comment: Reageren
+  comment_placeholder: Reageren …
+  post_deleted: De post is verwijderd.
+  comments_none: Nog geen reacties.
+  comments_one: 1 reactie
+  comments_many: "%{n} reacties"
+ui_viewer:
+  open_external: Openen in afbeeldingsviewer
+  close: Sluiten (Esc)
+  previous: Vorige (←)
+  next: Volgende (→)
+client_file_area:
+  title: Bestanden
+  no_space: Geen ruimte voor de weergave.
+  unreadable: "Map niet leesbaar: %{error}"
+files:
+  root: Bestanden
+  unnamed_folder: Map zonder naam.
+  upload_failed: "Uploaden van %{name} mislukt: %{error}"
+  download_failed: "Downloaden van %{name} mislukt: %{error}"
+people:
+  ban_hour: 1 uur
+  ban_day: 1 dag
+  ban_week: 1 week
+  ban_forever: Voor altijd
+  make_owner: Eigenaar maken
+  make_admin: Admin maken
+  make_member: Lid maken
+  make_guest: Gast maken
+ui_channel_dialog:
+  name_placeholder: Naam van het kanaal
+  optional: Optioneel
+  password_keep_empty: Leeg laten verwijdert het wachtwoord
+  seats_unlimited: Plaatsen · onbeperkt
+  seats: "Plaatsen · %{seats}"
+  change_password: Wachtwoord wijzigen
+  set_password: Wachtwoord instellen
+  has_password: Dit kanaal heeft een wachtwoord.
+  name: Naam
+  topic: Onderwerp
+  password: Wachtwoord
+  talk_power: "Vereiste spreekrechten · %{power}"
+  permanent: "Permanent: blijft als iedereen weg is"
+  new_channel: Nieuw kanaal
+  new_subchannel: Nieuw subkanaal
+  create: Aanmaken
+  edit_title: Kanaal bewerken
+  save: Opslaan
+  cancel: Annuleren
+  delete_title: "“%{name}” verwijderen?"
+  delete_body: Het kanaal verdwijnt met alle subkanalen. Wie erin zit, komt in het standaardkanaal.
+  delete: Verwijderen
+ui_dialogs:
+  name_placeholder: Mijn server
+  nickname: Je naam
+  optional: Optioneel
+  favorites: Favorieten
+  no_favorites: Nog geen favorieten.
+  remove: Verwijderen
+  name: Naam
+  address: Adres
+  server_password: Serverwachtwoord
+  connect_title: Verbinden met server
+  save_favorite: Als favoriet opslaan
+  connect: Verbinden
+  key_changed_title: Serversleutel gewijzigd
+  key_changed_body: "%{host} toont een andere sleutel dan de vorige keer. Dit kan een nieuwe server zijn – of iemand doet zich voor als deze server."
+  key_known: Bekend
+  key_now: Nu
+  key_changed_hint: Vertrouw alleen als je weet waarom de sleutel is gewijzigd.
+  cancel: Annuleren
+  trust: Vertrouwen en verbinden
+  password: Wachtwoord
+  join_title: "“%{name}” betreden"
+  join: Betreden
+ui_files:
+  no_channel: Geen kanaal.
+  empty: Deze map is leeg.
+  empty_drop: Sleep bestanden hierheen of
+  empty_upload: upload
+  upload: Uploaden …
+  new_folder: Nieuwe map
+  upload_prompt: Bestanden uploaden
+  col_name: Naam
+  col_size: Grootte
+  col_by: Van
+  col_when: Wanneer
+  move_one: 1 item verplaatsen
+  move_many: "%{n} items verplaatsen"
+  show: Tonen
+  download: Downloaden
+  rename_menu: Hernoemen …
+  delete: Verwijderen
+  download_one: 1 bestand downloaden
+  download_many: "%{n} bestanden downloaden"
+  delete_one: 1 item verwijderen
+  delete_many: "%{n} items verwijderen"
+  create: Aanmaken
+  rename: Hernoemen
+  new_name: Nieuwe naam
+  cancel: Annuleren
+  waiting: Wacht
+  waiting_behind: "+%{n} wachten"
+  quota: "%{used} van %{limit} gebruikt"
+ui_people_dialog:
+  optional: Optioneel
+  cancel: Annuleren
+  reason: Reden
+  duration: Duur
+  ban_title: "%{name} verbannen"
+  ban: Verbannen
+ui_person_menu:
+  fetch: Naar mijn kanaal halen
+  message: Bericht sturen
+  poke_menu: Porren …
+  poke_title: "%{name} porren"
+  poke_label: Bericht
+  poke: Porren
+  kick_server_title: "%{name} van de server zetten"
+  kick_channel_title: "%{name} uit het kanaal zetten"
+  reason: Reden
+  kick: Eruit zetten
+  kick_channel_menu: Uit kanaal zetten …
+  kick_server_menu: Van server zetten …
+  ban_menu: Verbannen …
+client:
+  connecting: Verbinden …
+  status_ping: Verbonden · %{online} online · %{ms} ms
+  status_online: Verbonden · %{online} online
+  disconnected: Niet verbonden
+  image_unavailable: Afbeelding niet beschikbaar.
+  title_sound: Geluid
+  title_screen: Scherm
+  title_left: Verbinding verbroken
+  title_connected: Verbonden
+  connected_to: Verbonden met %{server}.
+  moved: "%{invoker} heeft je naar “%{to}” verplaatst."
+  poked_by: "%{from} port je"
+  message_from: Bericht van %{from}
+  title_error: Fout
+  title_settings: Instellingen
+  title_favorites: Favorieten
+  favorite_saved: Favoriet opgeslagen
+  title_create_channel: Kanaal aanmaken
+  title_edit_channel: Kanaal bewerken
+  missing_name: Het kanaal heeft een naam nodig.
+  title_emojis: Emoji's
+  bad_emoji_name: "“%{stem}” levert geen geldige emojinaam op."
+  partner_offline: Je gesprekspartner is niet meer online.
+  poke: port je
+  poke_text: "port je: “%{text}”"
+link:
+  post_failed: Post niet aangemaakt.
+  comment_failed: Reactie niet aangemaakt.
+  remember_key_failed: "Serversleutel onthouden: %{error}"
+dock:
+  right: Rechts
+  left: Links
+  disconnected: Niet verbonden
+settings:
+  voice_activation: Spraakactivering
+  push_to_talk: Push-to-Talk
+  continuous: Continu zenden
+  error: "Instellingen: %{error}"
+tree:
+  admin: Admin
+  guest: Gast
+ui_settings:
+  default_device: Systeemstandaard
+  appearance_system: Zoals het systeem
+  appearance_light: Licht
+  appearance_dark: Donker
+  nickname: Je naam
+  transmit: Zenden
+  ptt_key: Toets voor Push-to-Talk
+  microphone: Microfoon
+  speaker: Luidsprekers
+  gain: Microfoon versterken · %{percent} %
+  volume: Volume · %{percent} %
+  threshold: Drempel spraakactivering · %{db} dB
+  noise: Ruis onderdrukken
+  appearance: Weergave
+  join_sounds: Geluid bij binnenkomen en vertrekken
+  chat_sounds: Geluid bij nieuwe berichten
+  hint: "Wijzigingen gelden meteen; opgeslagen wordt met “Toepassen”."
+  sound: Geluid
+  general: Algemeen
+  title: Instellingen
+  cancel: Annuleren
+  apply: Toepassen
+ui_sidebar:
+  channels: Kanalen
+  chat: Chat
+  unpin: Losmaken
+  pin: "Vastzetten: blijft open"
+  fold: Inklappen
+  undock: Balk losmaken
+  menu: Menu
+  connect: Verbinden …
+  settings_dots: Instellingen …
+  dock: Balk aan schermrand …
+  create_channel: Kanaal aanmaken …
+  emojis: Eigen emoji's …
+  disconnect: Verbreken
+  offline: Niet verbonden
+  away: Afwezig
+  mic_on: Microfoon aan
+  mic_off: Microfoon uit
+  sound_on: Geluid aan
+  sound_off: Geluid uit
+  settings: Instellingen
+ui_tree:
+  no_server: Kies rechts een server om de kanalen te zien.
+  join: Kanaal betreden
+  edit: Kanaal bewerken …
+  create_sub: Subkanaal aanmaken …
+  delete: Kanaal verwijderen
+ui_mod:
+  timeline: Tijdlijn
+  chat: Chat
+  files: Bestanden
+ui_dock_dialog:
+  docked: "Balk tonen: altijd bovenop, klikken gaan erdoor"
+  monitor: Scherm
+  edge: Rand
+  title: Balk aan schermrand
+  done: Klaar
+ui_docking:
+  tray: Systeemvak
+  panel: Paneel
+  bar: Balk
+ui_screen:
+  stop: Delen stoppen
+  share: Scherm delen
+  unavailable: Niet beschikbaar op dit systeem
+  watch: Scherm van %{owner} bekijken
+  screen_of: "Scherm van %{owner}"
+  stop_watching: Stoppen met kijken
+  waiting: Wachten op het eerste beeld …
+cli:
+  expected_one_of: "verwacht een van %{names}"
+  expected_size: "BxH verwacht, niet “%{value}”"
+  not_writable: "%{path} niet schrijfbaar"
+  no_profile: Profielmap niet gevonden
+selftest:
+  microphone: Microfoon
+  speaker: Luidsprekers
+  screen: Scherm
+  line: "%{name}: %{result}"
+  passed: "ok (%{detail})"
+  skipped: "overgeslagen (%{detail})"
+  failed: "MISLUKT (%{detail})"
+start:
+  folder: "Gegevensmap: %{error}"
+  identity: "Identiteit: %{error}"
+  database: "Instellingen: %{error}"
+shot:
+  window: "Venster: %{error}"
+  png: "PNG: %{error}"
+  file: "Bestand: %{error}"
+  not_drawn: GPUI heeft niet getekend
+screen_sender:
+  title: Scherm
+  no_encoder: Geen encoder.
+  window_closed: Het gedeelde venster is gesloten.
+  connection_lost: De verbinding voor het scherm is weggevallen.
+voice_live:
+  error: "%{context}: %{error}"
+  device_change: Apparaatwissel
+  capture: Opname
+  playback: Weergave
+  push_to_talk: Push-to-Talk
+  receive: Ontvangen

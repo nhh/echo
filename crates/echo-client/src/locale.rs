@@ -2,7 +2,9 @@
 //! `locales/<sprache>.yml`; hier wird nur gewaehlt, nicht uebersetzt.
 
 /// Die Sprachen mit eigener Datei unter `locales/`.
-pub const SUPPORTED: [&str; 4] = ["de", "en", "es", "fr"];
+/// Eine Variante je Sprache: `pt` meint hier immer Brasilien, die groessere
+/// Gruppe.
+pub const SUPPORTED: [&str; 7] = ["de", "en", "es", "fr", "it", "nl", "pt-BR"];
 
 /// Fuer Systeme in einer Sprache, die echo nicht kennt: Englisch versteht
 /// dort eher jemand als Deutsch.
@@ -17,7 +19,9 @@ pub fn supported(tag: &str) -> Option<&'static str> {
         .next()
         .unwrap_or_default()
         .to_ascii_lowercase();
-    SUPPORTED.into_iter().find(|l| *l == language)
+    SUPPORTED
+        .into_iter()
+        .find(|l| l.split('-').next() == Some(language.as_str()))
 }
 
 /// Die Sprache fuer eine Angabe des Systems, sonst [`FALLBACK`].
@@ -55,6 +59,9 @@ mod tests {
         assert_eq!(supported("fr_FR.UTF-8"), Some("fr"));
         assert_eq!(supported("ES"), Some("es"));
         assert_eq!(supported("en"), Some("en"));
+        assert_eq!(supported("pt-PT"), Some("pt-BR"));
+        assert_eq!(supported("pt_BR.UTF-8"), Some("pt-BR"));
+        assert_eq!(supported("nl-BE"), Some("nl"));
     }
 
     #[test]

@@ -50,7 +50,7 @@ struct Args {
     #[arg(long)]
     dark: bool,
 
-    /// Sprache statt der des Systems: de, en, es oder fr.
+    /// Sprache statt der des Systems: de, en, es, fr, it, nl oder pt-BR.
     #[arg(long, value_parser = parse_lang)]
     lang: Option<&'static str>,
 
