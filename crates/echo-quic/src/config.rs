@@ -11,24 +11,25 @@ use crate::session::{QuicClientConfig, QuicServerConfig};
 use crate::tokens::{ResetKey, TokenKey};
 use crate::verify::PinnedByApplication;
 
-/// Was beim Aufsetzen von TLS und QUIC schiefgehen kann.
+/// Was beim Aufsetzen von TLS und QUIC schiefgehen kann. Der Text ist
+/// Englisch und fuer Logs (echo-326).
 #[derive(Debug, thiserror::Error)]
 pub enum ConfigError {
     #[error("TLS: {0}")]
     Tls(#[from] rustls::Error),
 
-    #[error("Zufall nicht verfuegbar: {0}")]
+    #[error("randomness not available: {0}")]
     Random(#[from] getrandom::Error),
 
-    #[error("Zertifikat: {0}")]
+    #[error("certificate: {0}")]
     Certificate(String),
 
-    #[error("Datei nicht erreichbar: {0}")]
+    #[error("file not reachable: {0}")]
     Io(#[from] std::io::Error),
 
     /// Der Provider hat `TLS13_AES_128_GCM_SHA256` nicht, ohne den QUIC
     /// keine Initial-Pakete schuetzen kann.
-    #[error("keine Cipher-Suite fuer QUIC-Initial-Pakete")]
+    #[error("no cipher suite for QUIC initial packets")]
     NoInitialSuite,
 }
 

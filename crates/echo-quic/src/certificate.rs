@@ -84,9 +84,7 @@ impl HostCertificate {
         let PrivateKeyDer::Pkcs8(key) =
             PrivateKeyDer::from_pem_file(key).map_err(|e| pem_error(&e))?
         else {
-            return Err(ConfigError::Certificate(
-                "Schluessel ist kein PKCS #8".into(),
-            ));
+            return Err(ConfigError::Certificate("key is not PKCS #8".into()));
         };
         Ok(Self { certificate, key })
     }

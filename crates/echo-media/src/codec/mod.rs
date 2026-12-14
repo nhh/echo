@@ -66,24 +66,25 @@ impl Deref for SpeakerLayout {
     }
 }
 
-/// Warum ein Rahmen nicht dekodiert wurde.
+/// Warum ein Rahmen nicht dekodiert wurde. Der Text ist Englisch und fuer
+/// Logs (echo-326).
 ///
 /// Bei `NoHeader`, `Truncated`, `NotPrimary` und `OutputTooSmall` bleibt die
 /// Ausgabe unberuehrt; bei `Checksum` und `Corrupt` steht dort Stille, und
 /// der naechste Rahmen dekodiert wieder.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum DecodeError {
-    #[error("Kein Rahmenkopf, den der Decoder kennt.")]
+    #[error("no frame header the decoder knows")]
     NoHeader,
-    #[error("Rahmen unvollständig: {needed} Bytes nötig, {available} vorhanden.")]
+    #[error("incomplete frame: {needed} bytes needed, {available} available")]
     Truncated { needed: usize, available: usize },
-    #[error("Der Teilstrom gehört nicht zum gespielten Programm.")]
+    #[error("the substream does not belong to the played program")]
     NotPrimary,
-    #[error("Ausgabe zu klein: {needed} Werte nötig, Platz für {available}.")]
+    #[error("output too small: {needed} values needed, room for {available}")]
     OutputTooSmall { needed: usize, available: usize },
-    #[error("Die Prüfsumme des Rahmens stimmt nicht.")]
+    #[error("frame checksum mismatch")]
     Checksum,
-    #[error("Rahmen beschädigt: {0}.")]
+    #[error("corrupt frame: {0}")]
     Corrupt(&'static str),
 }
 
@@ -243,6 +244,6 @@ mod tests {
         }
         .to_string();
         assert!(text.contains("10"));
-        assert!(DecodeError::Corrupt("Test").to_string().ends_with("Test."));
+        assert!(DecodeError::Corrupt("test").to_string().ends_with("test"));
     }
 }

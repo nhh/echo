@@ -248,12 +248,12 @@ impl DtsDecoder {
         for _ in 0..self.subframes {
             position += self.read_subframe(position)?;
             if self.bits.overrun() {
-                return Err(corrupt("Subframe reicht über das Ende des Rahmens"));
+                return Err(corrupt("subframe runs past the end of the frame"));
             }
         }
 
         if position * SUBBANDS != self.samples {
-            return Err(corrupt("Subframes passen nicht zur Länge des Rahmens"));
+            return Err(corrupt("subframes do not match the frame length"));
         }
 
         self.sum_difference(position);
@@ -300,7 +300,7 @@ impl DtsDecoder {
         bits.skip(4); // DIALNORM
         // Hoehere Versionen sind nicht kompatibel; dann stumm (Tabelle 5-16).
         if version > MAX_VERSION || header.coding_mode != self.mode {
-            return Err(corrupt("unbekannte Version des Bitstroms"));
+            return Err(corrupt("unknown bitstream version"));
         }
         Ok(())
     }
@@ -312,13 +312,13 @@ impl DtsDecoder {
         if self.core_channels != tables::CHANNELS[usize::from(self.mode & 15)]
             || self.core_channels > MAX_CHANNELS
         {
-            return Err(corrupt("Kanalzahl passt nicht zum Modus"));
+            return Err(corrupt("channel count does not match the mode"));
         }
 
         for ch in 0..self.core_channels {
             self.subbands_active[ch] = self.bits.read_index(5) + 2;
             if self.subbands_active[ch] > SUBBANDS {
-                return Err(corrupt("zu viele aktive Subbänder"));
+                return Err(corrupt("too many active sub-bands"));
             }
         }
 
@@ -330,7 +330,7 @@ impl DtsDecoder {
             self.joint[ch] = self.bits.read_index(3);
             if self.joint[ch] > ch {
                 // Die Quelle muss vor dem Kanal liegen.
-                return Err(corrupt("Joint Intensity ohne Quelle"));
+                return Err(corrupt("joint intensity without a source"));
             }
         }
 
@@ -345,7 +345,7 @@ impl DtsDecoder {
         }
         for ch in 0..self.core_channels {
             if self.scale_book[ch] == INVALID_BOOK || self.allocation_book[ch] == INVALID_BOOK {
-                return Err(corrupt("ungültiges Codebuch"));
+                return Err(corrupt("invalid codebook"));
             }
         }
 
@@ -376,7 +376,7 @@ impl DtsDecoder {
         }
 
         if self.bits.overrun() {
-            return Err(corrupt("Kopf reicht über das Ende des Rahmens"));
+            return Err(corrupt("header runs past the end of the frame"));
         }
         Ok(())
     }
@@ -401,7 +401,7 @@ impl DtsDecoder {
         self.bits.skip(3); // PSC
         let length = subsubframes * SAMPLES_PER_SUBSUBFRAME;
         if position + length > MAX_SUBBAND_SAMPLES {
-            return Err(corrupt("zu viele Subband-Samples"));
+            return Err(corrupt("too many sub-band samples"));
         }
         self.read_side_information(subsubframes)?;
         self.read_high_frequency_vectors(position, length);
@@ -420,7 +420,7 @@ impl DtsDecoder {
             if (subsubframe == subsubframes - 1 || self.sync_every_subsubframe)
                 && self.bits.read(16) != DATA_SYNC
             {
-                return Err(corrupt("DSYNC fehlt"));
+                return Err(corrupt("DSYNC missing"));
             }
         }
 
@@ -458,7 +458,7 @@ impl DtsDecoder {
                 self.allocation[ch][band] = usize::try_from(abits)
                     .ok()
                     .filter(|_| abits <= MAX_ALLOCATION)
-                    .ok_or(corrupt("unmögliche Bitzuteilung"))?;
+                    .ok_or(corrupt("impossible bit allocation"))?;
             }
         }
 
@@ -473,7 +473,7 @@ impl DtsDecoder {
                     let mode = books.transient_mode[self.transient_book[ch]]
                         .read(&mut self.bits)
                         .and_then(|m| usize::try_from(m).ok())
-                        .ok_or(corrupt("unmöglicher Einschwingmodus"))?;
+                        .ok_or(corrupt("impossible transient mode"))?;
                     self.transient[ch][band] = mode;
                 }
             }
@@ -509,9 +509,7 @@ impl DtsDecoder {
         }
 
         if self.bits.overrun() {
-            return Err(corrupt(
-                "Seiteninformation reicht über das Ende des Rahmens",
-            ));
+            return Err(corrupt("side information runs past the end of the frame"));
         }
         Ok(())
     }
@@ -519,7 +517,7 @@ impl DtsDecoder {
     /// Ein Skalenfaktor: bei Huffman als Differenz zum vorigen (`index`),
     /// sonst direkt.
     fn next_scale(&mut self, book: usize, index: &mut i32) -> Result<f32, DecodeError> {
-        let invalid = corrupt("unmöglicher Skalenfaktor");
+        let invalid = corrupt("impossible scale factor");
         *index = if book < HUFFMAN_SCALE_BOOKS {
             *index
                 + self.books.scales[book]
@@ -578,7 +576,7 @@ impl DtsDecoder {
             let scale = code
                 .and_then(|c| usize::try_from(c + 64).ok())
                 .and_then(|i| tables::JOINT_SCALE.get(i))
-                .ok_or(corrupt("unmöglicher Faktor der Joint Intensity"))?;
+                .ok_or(corrupt("impossible joint intensity factor"))?;
             self.joint_scale[ch][band] = *scale;
         }
 
@@ -616,7 +614,7 @@ impl DtsDecoder {
             tables::SCALE7.get(index),
             self.lfe.get_mut(start..start + count),
         ) else {
-            return Err(corrupt("unmöglicher LFE-Skalenfaktor"));
+            return Err(corrupt("impossible LFE scale factor"));
         };
 
         let scale = small_f32(scale) * LFE_STEP;
@@ -657,7 +655,7 @@ impl DtsDecoder {
             for code in &mut codes {
                 *code = book
                     .read(&mut self.bits)
-                    .ok_or(corrupt("unmöglicher Huffman-Code"))?;
+                    .ok_or(corrupt("impossible Huffman code"))?;
             }
             adjust = self.adjust[ch][abits - 1];
         } else if abits <= MAX_BLOCK_CODE_ALLOCATION {
@@ -707,7 +705,7 @@ impl DtsDecoder {
         }
 
         if code != 0 {
-            return Err(corrupt("unmöglicher Blockcode"));
+            return Err(corrupt("impossible block code"));
         }
         Ok(())
     }

@@ -9,9 +9,9 @@ use super::quality::{KEYFRAME_INTERVAL, VideoSize, bitrate};
 /// Was beim Kodieren oder Dekodieren schiefgeht.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum VideoError {
-    #[error("Video kodieren: {0}")]
+    #[error("video encode: {0}")]
     Encode(String),
-    #[error("Video dekodieren: {0}")]
+    #[error("video decode: {0}")]
     Decode(String),
 }
 

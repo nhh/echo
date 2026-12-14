@@ -1,30 +1,32 @@
-/// Was beim Lesen oder Schreiben des Protokolls schiefgehen kann.
+/// Was beim Lesen oder Schreiben des Protokolls schiefgehen kann. Der Text
+/// ist Englisch und fuer Logs; die Oberflaeche nennt ihn hoechstens als Detail
+/// (echo-326).
 #[derive(Debug, thiserror::Error)]
 pub enum ProtocolError {
-    #[error("Nachricht zu gross: {0} Byte")]
+    #[error("message too large: {0} bytes")]
     TooLarge(usize),
 
-    #[error("ungueltige Nachrichtenlaenge {0}")]
+    #[error("invalid message length {0}")]
     InvalidLength(u32),
 
-    #[error("Stream endete mitten in einer Nachricht")]
+    #[error("stream ended inside a message")]
     Truncated,
 
-    #[error("unlesbare Nachricht: {0}")]
+    #[error("unreadable message: {0}")]
     Malformed(#[from] postcard::Error),
 
-    #[error("Leitung: {0}")]
+    #[error("line: {0}")]
     Io(#[from] std::io::Error),
 
-    #[error("Sprachframe zu kurz: {0} Byte")]
+    #[error("voice frame too short: {0} bytes")]
     ShortVoiceFrame(usize),
 
-    #[error("Videobild zu kurz: {0} Byte")]
+    #[error("video frame too short: {0} bytes")]
     ShortVideoFrame(usize),
 
-    #[error("unbekannte Art von Sprachframe: {0}")]
+    #[error("unknown voice frame kind: {0}")]
     UnknownFrameKind(u8),
 
-    #[error("Schluessel: {0}")]
+    #[error("key: {0}")]
     Key(String),
 }

@@ -67,7 +67,7 @@ impl StreamKind {
 /// Was beim Kodieren oder Dekodieren schiefgehen kann.
 #[derive(Debug, Clone, thiserror::Error, PartialEq, Eq)]
 pub enum CodecError {
-    #[error("Ein Frame hat {expected} Werte, nicht {actual}.")]
+    #[error("a frame has {expected} values, not {actual}")]
     FrameLength { expected: usize, actual: usize },
 
     #[error("Opus: {0}")]

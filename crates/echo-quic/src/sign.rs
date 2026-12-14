@@ -45,7 +45,7 @@ impl KeyProvider for KeyLoader {
             _ => None,
         };
         key.map(|key| Arc::new(EcdsaKey(key)) as Arc<dyn SigningKey>)
-            .ok_or_else(|| Error::General("nur ECDSA-P-256-Schluessel werden unterstuetzt".into()))
+            .ok_or_else(|| Error::General("only ECDSA P-256 keys are supported".into()))
     }
 }
 

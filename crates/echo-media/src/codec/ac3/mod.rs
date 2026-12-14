@@ -367,7 +367,7 @@ impl Ac3Decoder {
         for block in 0..self.blocks {
             self.read_block(block)?;
             if self.bits.overrun() {
-                return Err(corrupt("Block reicht über das Ende des Rahmens"));
+                return Err(corrupt("block runs past the end of the frame"));
             }
 
             self.decouple();
@@ -622,7 +622,7 @@ impl Ac3Decoder {
         }
 
         if self.snr_strategy == RESERVED_SNR_STRATEGY {
-            return Err(corrupt("reservierte SNR-Strategie"));
+            return Err(corrupt("reserved SNR strategy"));
         }
         Ok(())
     }
@@ -751,7 +751,7 @@ impl Ac3Decoder {
         if self.enhanced {
             self.spx
                 .read_strategy(&mut self.bits, block, self.acmod, self.full_channels)
-                .map_err(|_| corrupt("unmögliche Bänder der Spectral Extension"))?;
+                .map_err(|_| corrupt("impossible spectral extension bands"))?;
             self.spx
                 .read_coordinates(&mut self.bits, self.full_channels);
         } else {
@@ -794,7 +794,7 @@ impl Ac3Decoder {
             if self.enhanced || block > 0 {
                 return Ok(());
             }
-            return Err(corrupt("Kopplungsstrategie fehlt in Block 0"));
+            return Err(corrupt("coupling strategy missing in block 0"));
         }
 
         let was_in_use = self.coupling_in_use;
@@ -812,7 +812,7 @@ impl Ac3Decoder {
         }
 
         if self.enhanced && self.bits.read_flag() {
-            return Err(corrupt("erweiterte Kopplung wird nicht unterstützt"));
+            return Err(corrupt("enhanced coupling is not supported"));
         }
 
         for ch in 0..self.full_channels {
@@ -839,7 +839,7 @@ impl Ac3Decoder {
         };
         let end = usize::try_from(end_code + 3).unwrap_or(0);
         if end <= self.coupling_begin || end > COUPLING_SUBBANDS {
-            return Err(corrupt("Kopplung ohne Unterbänder"));
+            return Err(corrupt("coupling without sub-bands"));
         }
 
         self.coupling_end = end;
@@ -958,7 +958,7 @@ impl Ac3Decoder {
         for ch in 0..self.full_channels {
             if self.strategy[ch] == REUSE_EXPONENTS {
                 if block == 0 {
-                    return Err(corrupt("Exponenten fehlen in Block 0"));
+                    return Err(corrupt("exponents missing in block 0"));
                 }
                 continue;
             }
@@ -970,7 +970,7 @@ impl Ac3Decoder {
             } else {
                 let bandwidth = self.bits.read_index(6);
                 if bandwidth > MAX_BANDWIDTH_CODE {
-                    return Err(corrupt("unmögliche Bandbreite"));
+                    return Err(corrupt("impossible bandwidth"));
                 }
 
                 // Abschnitt 7.1.3: endmant = ((chbwcod + 12) * 3) + 37
@@ -1041,13 +1041,13 @@ impl Ac3Decoder {
         for _ in 0..groups {
             let code = self.bits.read(7);
             if code >= EXPONENT_GROUP_CODES {
-                return Err(corrupt("unmöglicher Exponentencode"));
+                return Err(corrupt("impossible exponent code"));
             }
 
             for mapped in [code / 25, code % 25 / 5, code % 5] {
                 previous += i32::try_from(mapped).unwrap_or(0) - 2;
                 if !(0..=MAX_EXPONENT).contains(&previous) || position + size > BINS {
-                    return Err(corrupt("Exponent ausserhalb der Grenzen"));
+                    return Err(corrupt("exponent out of bounds"));
                 }
 
                 target[position..position + size].fill(exponent_byte(previous));
@@ -1069,7 +1069,7 @@ impl Ac3Decoder {
                 self.allocation.db_knee = tables::DB_PER_BIT[self.bits.read_index(2)];
                 self.allocation.floor = tables::FLOOR[self.bits.read_index(3)];
             } else if block == 0 {
-                return Err(corrupt("Parameter der Bitzuteilung fehlen in Block 0"));
+                return Err(corrupt("bit allocation parameters missing in block 0"));
             }
         } else {
             self.allocation.slow_decay = tables::SLOW_DECAY[DEFAULT_SLOW_DECAY];
@@ -1112,7 +1112,7 @@ impl Ac3Decoder {
             if block > 0 {
                 return Ok(());
             }
-            return Err(corrupt("SNR-Versätze fehlen in Block 0"));
+            return Err(corrupt("SNR offsets missing in block 0"));
         }
 
         self.coarse_snr = self.bits.read_int(6);
@@ -1204,7 +1204,7 @@ impl Ac3Decoder {
         if self.delta_mode[..self.full_channels].contains(&RESERVED_DELTAS)
             || (self.coupling_in_use && self.delta_mode[CPL] == RESERVED_DELTAS)
         {
-            return Err(corrupt("reservierte Delta-Zuteilung"));
+            return Err(corrupt("reserved delta allocation"));
         }
         Ok(())
     }
