@@ -14,6 +14,22 @@ all-features = false
 [advisories]
 version = 2
 yanked = "deny"
+# Jede Ausnahme mit Grund; sie faellt, sobald ein Update sie behebt (echo-332).
+ignore = [
+  # crypto-bigint 0.5 unter p256 0.13: Laufzeit nicht konstant. Behoben erst
+  # mit p256 0.14; die Migration ist echo-333.
+  { id = "RUSTSEC-2026-0387", reason = "p256 0.13 braucht crypto-bigint 0.5; Migration in echo-333" },
+  # curve25519-dalek 4: Fehler im AVX-512-Backend. Das Backend baut nur mit
+  # cfg(nightly); echo baut mit der stabilen Toolchain. Faellt mit echo-333.
+  { id = "RUSTSEC-2026-0620", reason = "AVX-512-Backend nur mit nightly, echo baut stabil" },
+  # Nicht mehr gepflegt, kein Ersatz moeglich: kommen nur indirekt.
+  { id = "RUSTSEC-2026-0543", reason = "chrono ueber turso_core" },
+  { id = "RUSTSEC-2024-0436", reason = "paste ueber gpui-kit" },
+  { id = "RUSTSEC-2026-0192", reason = "ttf-parser ueber GPUI (cosmic-text)" },
+  { id = "RUSTSEC-2026-0371", reason = "zbus_names ueber GPUI (accesskit, Linux)" },
+  { id = "RUSTSEC-2026-0370", reason = "zvariant ueber GPUI (accesskit, Linux)" },
+  { id = "RUSTSEC-2026-0372", reason = "zvariant_derive ueber GPUI (accesskit, Linux)" },
+]
 
 [licenses]
 version = 2
