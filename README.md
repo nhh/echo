@@ -8,98 +8,95 @@
 # echo
 
 [![CI](https://github.com/nhh/echo/actions/workflows/ci.yml/badge.svg)](https://github.com/nhh/echo/actions/workflows/ci.yml)
-[![Lizenz: MIT](https://img.shields.io/badge/Lizenz-MIT-blue.svg)](LICENSE)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Rust](https://img.shields.io/badge/Rust-Windows%20%C2%B7%20Linux%20%C2%B7%20macOS-orange.svg)](docs/techstack.md)
 
-**Sprachchat für deine Gruppe, auf deinem eigenen Server.**
+**Voice chat for your group, on your own server.**
 
-echo bringt alles an einen Ort, was eine Gilde, ein Team oder ein
-Freundeskreis braucht: Sprachkanäle, Chat mit Bildern, eine Timeline,
-Dateiablage, Bildschirm teilen und gemeinsam Filme schauen. Der Server läuft
-bei dir, die Daten bleiben bei dir.
+echo brings everything a guild, a team or a circle of friends needs into one
+place: voice channels, chat with images, a timeline, file storage, screen
+sharing and watching movies together. The server runs on your machine, and
+your data stays with you.
 
-Der Client ist eine einzelne Datei für **Windows, Linux und macOS**, gebaut
-in Rust mit Zeds GPUI. Er startet schnell, braucht wenig Speicher und läuft
-bequem neben einem Spiel. Der Server ist ein schlankes Konsolenprogramm für
-Windows und Linux.
+The client is a single file for **Windows, Linux and macOS**, built in Rust
+with Zed's GPUI. It starts fast, uses little memory and runs comfortably next
+to a game. The server is a lean console program for Windows and Linux.
 
-![Sprachkanal mit Chat, Reaktionen und Bildern im dunklen Theme](docs/screenshots/chat-dark.png)
+![Voice channel with chat, reactions and images in the dark theme](docs/screenshots/chat-dark.png)
 
-## Herunterladen
+## Download
 
-Die neueste Version liegt unter
+The latest version is on
 [Releases](https://github.com/nhh/echo/releases/latest):
 
-- **Windows-Client** als Installer (`.msi`) oder als einzelne Datei (`.exe`).
-- **Server für Linux** als einzelne Datei (`echo-server-…-linux-x64`) oder
-  als Container:
+- **Windows client** as an installer (`.msi`) or as a single file (`.exe`).
+- **Linux server** as a single file (`echo-server-…-linux-x64`) or as a
+  container:
 
   ```
   docker run -d -p 9988:9988/udp -v echo-data:/data ghcr.io/nhh/echo-server
   ```
 
-Zu jeder Datei gibt es eine `.sha256`. Den Client für Linux und macOS baust
-du vorerst selbst, siehe [Bauen](#bauen).
+Every file comes with a `.sha256`. For now, you build the client for Linux
+and macOS yourself, see [Building](#building).
 
-echo spricht **Deutsch, Englisch, Spanisch, Französisch, Italienisch,
-Niederländisch und Portugiesisch (Brasilien)** und richtet sich nach der
-Sprache des Systems.
+echo speaks **German, English, Spanish, French, Italian, Dutch and
+Portuguese (Brazil)** and follows the language of your system.
 
-> **Stand:** Version 0.1. echo gibt es bereits als .NET-Anwendung; dieses
-> Repository bringt sie nach Rust. Server, Protokoll, QUIC und Speicher
-> stehen und bleiben mit den Archiven des .NET-Servers kompatibel; der
-> Client wächst Ansicht für Ansicht. Was als Nächstes
-> kommt, steht in [docs/techstack.md](docs/techstack.md).
+> **Status:** version 0.1. echo already exists as a .NET application; this
+> repository brings it to Rust. Server, protocol, QUIC and storage are done
+> and stay compatible with the archives of the .NET server; the client grows
+> view by view. What comes next is in [docs/techstack.md](docs/techstack.md).
 
-## Ein Rundgang
+## A tour
 
 | | |
 |---|---|
-| ![Bildschirmfreigabe über dem Kanal-Chat](docs/screenshots/bildschirm-dark.png) | ![Timeline mit Posts, Bildern und Kommentaren](docs/screenshots/timeline.png) |
-| **Bildschirm teilen.** Der Stream erscheint direkt über dem Chat, so bleibst du beim Zuschauen im Gespräch. | **Timeline.** Ankündigungen, Fotos vom Raid-Abend und die Kommentare dazu, nach Kanal gefiltert. |
-| ![Emoji-Auswahl mit eigenen Server-Emojis](docs/screenshots/reagieren.png) | ![Dateiablage des Kanals](docs/screenshots/dateien.png) |
-| **Reagieren.** Ein Klick genügt; neben den Standard-Emojis gibt es die eigenen deines Servers. | **Dateien.** Jeder Kanal hat seine Ablage mit Ordnern, gut für Taktiken, Logs und Videos. |
-| ![Einstellungen für Ton und Darstellung](docs/screenshots/einstellungen-dark.png) | ![Leiste am Bildschirmrand einrichten](docs/screenshots/andocken-dark.png) |
-| **Guter Ton.** Sprachaktivierung oder Push-to-Talk, Rauschunterdrückung und Pegel, hell oder dunkel. | **Am Rand andocken.** Eine schmale Leiste bleibt über dem Spiel sichtbar, Klicks gehen einfach hindurch. |
+| ![Screen sharing above the channel chat](docs/screenshots/bildschirm-dark.png) | ![Timeline with posts, images and comments](docs/screenshots/timeline.png) |
+| **Share your screen.** The stream appears right above the chat, so you stay in the conversation while watching. | **Timeline.** Announcements, photos from raid night and the comments on them, filtered by channel. |
+| ![Emoji picker with the server's own emojis](docs/screenshots/reagieren.png) | ![File storage of a channel](docs/screenshots/dateien.png) |
+| **React.** One click is enough; next to the standard emojis there are your server's own. | **Files.** Every channel has its own storage with folders, handy for tactics, logs and videos. |
+| ![Settings for sound and appearance](docs/screenshots/einstellungen-dark.png) | ![Setting up the bar at the screen edge](docs/screenshots/andocken-dark.png) |
+| **Good sound.** Voice activation or push-to-talk, noise suppression and levels, light or dark. | **Dock to the edge.** A slim bar stays visible above the game, and clicks simply pass through it. |
 
-<img src="docs/screenshots/schmal-dark.png" alt="echo als schmales Fenster" width="240" align="right">
+<img src="docs/screenshots/schmal-dark.png" alt="echo as a narrow window" width="240" align="right">
 
-**Passt neben alles.** Schon ab 400 px Breite bleibt echo voll bedienbar:
-Kanäle und Chat rücken dann in Reiter, nichts wird abgeschnitten. Mikrofon,
-Ton, Bildschirm und Einstellungen stehen immer direkt unter dem Server.
+**Fits next to anything.** From a width of 400 px, echo stays fully usable:
+channels and chat move into tabs, and nothing gets cut off. Microphone, sound,
+screen and settings are always right below the server.
 
 <br clear="right">
 
-## Unter der Haube
+## Under the hood
 
-- **Schnell im Netz:** ein eigenes Protokoll über QUIC. Nachrichten laufen
-  über einen Steuerstream, Sprache in 20-ms-Frames als Datagramme. Der
-  Server leitet nur weiter, gemischt wird bei dir im Client; das hält die
-  Latenz klein und den Server leicht.
-- **Anmelden ohne Passwort:** wie bei SSH hat jeder Nutzer einen eigenen
-  Schlüssel (ECDSA), sein Fingerabdruck ist die Nutzer-ID. Den Server merkt
-  sich echo beim ersten Verbinden und prüft ihn danach jedes Mal.
-- **Deine Daten in offenen Formaten:** jeder Kanal ist eine SQLite-Datei im
-  Standardformat [sqlar](https://sqlite.org/sqlar.html) mit Chat, Bildern
-  und Dateien. Sicherung heißt Datei kopieren, lesen geht mit `sqlite3 -A`.
-- **Alles in Rust:** Opus, AC-3 und DTS dekodiert echo selbst, ohne ffmpeg
-  oder libopus. Fenster und GPU kommen von GPUI, Ton über cpal. Auch Video
-  wird echo selbst kodieren, damit jeder jeden Stream sieht, egal was das
-  System mitbringt; welcher Codec, ist noch offen.
+- **Fast on the network:** a protocol of its own over QUIC. Messages travel
+  over a control stream, voice in 20 ms frames as datagrams. The server only
+  forwards; mixing happens in your client. That keeps latency low and the
+  server light.
+- **Sign in without a password:** like SSH, every user has their own key
+  (ECDSA), and its fingerprint is the user ID. echo remembers the server on
+  the first connection and checks it every time after that.
+- **Your data in open formats:** every channel is an SQLite file in the
+  standard [sqlar](https://sqlite.org/sqlar.html) format with chat, images
+  and files. A backup means copying a file, and `sqlite3 -A` reads it.
+- **All in Rust:** echo decodes Opus, AC-3 and DTS itself, without ffmpeg or
+  libopus. Windows and GPU come from GPUI, sound through cpal. echo will also
+  encode video itself, so everyone sees every stream no matter what their
+  system ships with; which codec is still open.
 
-echo ist ein unabhängiges Projekt ohne Verbindung zu TeamSpeak Systems.
+echo is an independent project with no connection to TeamSpeak Systems.
 
-## Bauen
+## Building
 
-Voraussetzung ist Rust; die Version steht in `rust-toolchain.toml` und wird
-von `rustup` von selbst geholt.
+You need Rust; the version is in `rust-toolchain.toml`, and `rustup` fetches
+it on its own.
 
 ```
 cargo build --workspace
 cargo test --workspace
 ```
 
-Vor einem Commit laeuft dasselbe wie in CI:
+Before a commit, run the same checks as CI:
 
 ```
 cargo fmt --all --check
@@ -108,64 +105,63 @@ cargo llvm-cov --workspace --fail-under-lines 60
 cargo deny check
 ```
 
-### Windows-Installer
+### Windows installer
 
-Die MSI installiert den Client pro Benutzer nach
-`%LOCALAPPDATA%\Programs\echo`, ohne Adminrechte. Gebaut wird sie mit
-WiX v5 als lokalem .NET-Tool; noetig ist nur das .NET SDK:
+The MSI installs the client per user to `%LOCALAPPDATA%\Programs\echo`,
+without admin rights. It is built with WiX v5 as a local .NET tool; all you
+need is the .NET SDK:
 
 ```
 cargo build --release -p echo-client
 pwsh installer/windows/build-msi.ps1
 ```
 
-Das Ergebnis liegt in `target/msi/`.
+The result is in `target/msi/`.
 
 ### Release
 
-Ein Tag `v*` startet den Workflow `Release`. Er legt einen Release-Entwurf an,
-haengt MSI, exe und den Linux-Server samt SHA256 an und laedt das Image
-`ghcr.io/nhh/echo-server` mit der Version und `latest` hoch. Der Server wird
-dafuer im `Dockerfile` auf Debian 12 gebaut; die Datei am Release ist
-dieselbe wie im Image und laeuft auf jedem Linux mit glibc ab 2.36.
-Veroeffentlicht wird der Entwurf von Hand.
+A tag `v*` starts the `Release` workflow. It creates a draft release,
+attaches the MSI, the exe and the Linux server with their SHA256, and pushes
+the image `ghcr.io/nhh/echo-server` with the version and `latest`. The server
+is built in the `Dockerfile` on Debian 12; the file on the release is the
+same as in the image and runs on any Linux with glibc 2.36 or newer. The
+draft is published by hand.
 
-### Uebersetzungen
+### Translations
 
-Alle Texte der Oberflaeche stehen in `crates/echo-client/locales/`; `de.yml`
-ist die Referenz. Eine neue Sprache ist eine weitere Datei mit denselben
-Schluesseln und ein Eintrag in `locale::SUPPORTED`; ein Test prueft, dass
-keine Datei einen Schluessel zu viel oder zu wenig hat. Bibliotheken liefern
-Werte statt Text, uebersetzt wird nur im Client. Mit `--lang` laesst sich
-eine Sprache fuer `--shot` erzwingen.
+All UI texts live in `crates/echo-client/locales/`; `de.yml` is the
+reference. A new language is one more file with the same keys and an entry
+in `locale::SUPPORTED`; a test checks that no file has a key too many or too
+few. Libraries return values instead of text, and only the client
+translates. `--lang` forces a language, for example for `--shot`.
 
-## Aufbau
+## Layout
 
-| Crate | Inhalt | Stand |
+| Crate | Contents | Status |
 |---|---|---|
-| `echo-storage` | SQLite ueber turso: sqlar-Archive und Kanalarchiv kompatibel zum .NET-Server, `client.sqlite` | steht |
-| `echo-quic` | QUIC mit Datagrammen ueber quinn, TLS-Provider in reinem Rust, Zertifikat des Servers | steht |
-| `echo-protocol` | Nachrichten, Framing, Sprachframe, Identitaet, Rechte. Keine IO | steht |
-| `echo-core` | Session zum Server, Serverbaum als Schnappschuss, Chat mit Spiegel und Verlauf, Dateien und Chatbilder ueber die Datenverbindung, Streams anmelden und zuschauen, Medienverbindung fuer Bilder, Tafel (Dokument, Geometrie, Rueckgaengig); Fehler, Hinweise und Zeitangaben als Werte, nicht als Text | steht |
-| `echo-media` | Ton und Bild ohne Geraet: Opus, Jitter-Puffer, Mixer fuer Sprache und Musik, Sprachaktivierung, RNNoise, Pipelines fuer Aufnahme und Wiedergabe, H.264 fuer den Bildschirm (rusty_h264); spaeter Filmton | Sprache und Bildschirm stehen; Filmton folgt |
-| `echo-devices` | Geraete, das einzige Crate mit `unsafe`: Mikrofon und Lautsprecher ueber cpal auf allen Plattformen (echo-262), Geraetewahl und -wechsel; unter Windows Process Loopback fuer ein Programm oder den Systemton ohne echo, Push-to-Talk, Bildschirm und Fenster ueber Windows Graphics Capture als BGRA, Fensterstile und Tray fuers Andocken, Geraetetest fuer `--selftest`. Loopback, Push-to-Talk und Bildschirm anderswo `Unsupported` | steht |
-| `echo-client` | Der Client auf GPUI und gpui-kit (echo-260): Kern ohne Oberflaeche (`client`), Ansichten in `ui`, Begruessung mit Favoriten, Verbinden, Serverschluessel, Serverbaum, Chat mit Kanal und Privatem, Timeline statt Serverchat (echo-287), Eigenleiste, Sprache ueber Mikrofon und Lautsprecher mit Sprechanzeige, Push-to-Talk und Toenen, Einstellungen mit Geraeten, Sendemodus, Pegeln und Darstellung, Bildschirm teilen und zuschauen (echo-264), Leiste am Bildschirmrand mit Panel, schmaler Ansicht und Tray (echo-267, nur Windows), Dateiablage, sieben Sprachen nach Systemsprache (echo-320); `--shot` mit erfundenem Server, `--lang`, `--selftest` | Fenster, Baum, Chat, Sprache, Bildschirm, Andocken und Einstellungen stehen; der Rest des Chats (echo-255) folgt |
-| `echo-server` | QUIC, Serverzustand, Chat mit Bildern, Dateibereich, Tafeln, Moderation, Sprache als Datagramm (SFU), Streams für Radio, Kino und Bildschirm, Archive des .NET-Servers | steht |
+| `echo-storage` | SQLite via turso: sqlar archives and channel archive compatible with the .NET server, `client.sqlite` | done |
+| `echo-quic` | QUIC with datagrams via quinn, a pure-Rust TLS provider, the server certificate | done |
+| `echo-protocol` | Messages, framing, voice frame, identity, permissions. No IO | done |
+| `echo-core` | Session to the server, server tree as a snapshot, chat with mirror and history, files and chat images over the data connection, announcing and watching streams, media connection for images, whiteboard (document, geometry, undo); errors, notices and times as values, not text | done |
+| `echo-media` | Sound and picture without a device: Opus, jitter buffer, mixer for voice and music, voice activation, RNNoise, pipelines for capture and playback, H.264 for the screen (rusty_h264); movie sound later | voice and screen done; movie sound follows |
+| `echo-devices` | Devices, the only crate with `unsafe`: microphone and speakers via cpal on all platforms (echo-262), device choice and switching; on Windows process loopback for one program or the system sound without echo, push-to-talk, screen and windows via Windows Graphics Capture as BGRA, window styles and tray for docking, device test for `--selftest`. Loopback, push-to-talk and screen are `Unsupported` elsewhere | done |
+| `echo-client` | The client on GPUI and gpui-kit (echo-260): core without UI (`client`), views in `ui`, welcome screen with favorites, connecting, server key, server tree, chat with channel and private messages, timeline instead of server chat (echo-287), own bar, voice through microphone and speakers with speaking indicator, push-to-talk and sounds, settings with devices, transmit mode, levels and appearance, sharing and watching screens (echo-264), bar at the screen edge with panel, narrow view and tray (echo-267, Windows only), file storage, seven languages following the system language (echo-320); `--shot` with a made-up server, `--lang`, `--selftest` | window, tree, chat, voice, screen, docking and settings done; the rest of the chat (echo-255) follows |
+| `echo-server` | QUIC, server state, chat with images, file area, whiteboards, moderation, voice as datagrams (SFU), streams for radio, cinema and screen, archives of the .NET server | done |
 
-Mehr dazu:
+More:
 
-- [docs/techstack.md](docs/techstack.md): Entscheidungen und Crates
-- [docs/storage.md](docs/storage.md): was turso mit den Archiven kann und was nicht
-- [CLAUDE.md](CLAUDE.md): Regeln fuer Code, Tests und Commits, fuer Menschen
-  und Agenten
+- [docs/techstack.md](docs/techstack.md): decisions and crates
+- [docs/storage.md](docs/storage.md): what turso can and cannot do with the archives
+- [CLAUDE.md](CLAUDE.md): rules for code, tests and commits, for humans and
+  agents
 
-## Mitmachen
+## Contributing
 
-Beitraege sind willkommen. Bitte vorher [CONTRIBUTING.md](CONTRIBUTING.md)
-lesen; fuer alle gilt der [Verhaltenskodex](CODE_OF_CONDUCT.md).
-Sicherheitsluecken bitte nicht als Issue melden, sondern wie in
-[SECURITY.md](SECURITY.md) beschrieben.
+Contributions are welcome. Please read [CONTRIBUTING.md](CONTRIBUTING.md)
+first; the [code of conduct](CODE_OF_CONDUCT.md) applies to everyone. Please
+do not report security issues as an issue, follow [SECURITY.md](SECURITY.md)
+instead.
 
-## Lizenz
+## License
 
 [MIT](LICENSE)
