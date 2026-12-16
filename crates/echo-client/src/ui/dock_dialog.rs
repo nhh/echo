@@ -11,21 +11,23 @@ use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{ActiveTheme as _, WindowExt as _};
 use gpui_kit::{
     App, AppContext as _, Context, ElementId, Entity, InteractiveElement as _, IntoElement,
-    MouseButton, ParentElement as _, Render, SharedString, Styled as _, Window, div, px,
+    MouseButton, ParentElement as _, Render, SharedString, Styled as _, Window, div,
+    prelude::FluentBuilder as _, px,
 };
 
 use rust_i18n::t;
 
 use super::ClientView;
+use super::layout;
 use crate::dock::{Edge, map};
 
 const DIALOG_W: f32 = 460.0;
-const MAP_W: f32 = 400.0;
-/// Innenabstand des Dialogs links und rechts zusammen.
-const DIALOG_PAD: f32 = 40.0;
+const MAP_W: f32 = 412.0;
+/// Innenabstand des Dialogs links und rechts zusammen (je 24 px in gpui-kit).
+const DIALOG_PAD: f32 = 48.0;
 const MAP_H: f32 = 140.0;
 /// Platz zwischen zwei Bildschirmen in der Karte, damit sie sich abheben.
-const MAP_GAP: f32 = 4.0;
+const MAP_GAP: f32 = 6.0;
 const EDGES: [Edge; 2] = [Edge::Left, Edge::Right];
 
 struct DockForm {
@@ -77,7 +79,8 @@ impl DockForm {
                     .items_center()
                     .justify_center()
                     .rounded_md()
-                    .border_2()
+                    .when(on, gpui_kit::Styled::border_2)
+                    .when(!on, gpui_kit::Styled::border_1)
                     .cursor_pointer()
                     .border_color(if on {
                         cx.theme().primary
@@ -155,7 +158,7 @@ pub(super) fn open(
 ) {
     let closed = view.clone();
     let form = cx.new(|_| DockForm { view, monitors });
-    window.open_dialog(cx, move |dialog, window, _| {
+    window.open_dialog(cx, move |dialog, window, cx| {
         let (close, done) = (closed.clone(), closed.clone());
         dialog
             .title(t!("ui_dock_dialog.title"))
@@ -168,16 +171,18 @@ pub(super) fn open(
                 });
             })
             .footer(
-                Button::new("dock-done")
-                    .primary()
-                    .label(t!("ui_dock_dialog.done").into_owned())
-                    .on_click(move |_, window, cx| {
-                        done.update(cx, |v, cx| {
-                            v.docking.state.configuring(false);
-                            v.sync_dock(cx);
-                        });
-                        window.close_dialog(cx);
-                    }),
+                layout::dialog_footer(cx).child(
+                    Button::new("dock-done")
+                        .primary()
+                        .label(t!("ui_dock_dialog.done").into_owned())
+                        .on_click(move |_, window, cx| {
+                            done.update(cx, |v, cx| {
+                                v.docking.state.configuring(false);
+                                v.sync_dock(cx);
+                            });
+                            window.close_dialog(cx);
+                        }),
+                ),
             )
     });
 }

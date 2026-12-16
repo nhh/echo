@@ -14,7 +14,7 @@ use gpui_kit::component::form::{Field, Form};
 use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::component::slider::{Slider, SliderEvent, SliderState};
 use gpui_kit::component::switch::Switch;
-use gpui_kit::component::{WindowExt as _, h_flex, v_flex};
+use gpui_kit::component::{WindowExt as _, v_flex};
 use gpui_kit::{
     App, AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render, SharedString,
     Styled as _, Subscription, Window, div,
@@ -22,6 +22,7 @@ use gpui_kit::{
 use rust_i18n::t;
 
 use super::ClientView;
+use super::layout;
 use super::typography::Typography as _;
 use crate::channels::ChannelRights;
 use crate::client::{ChannelEdit, UNLIMITED};
@@ -343,16 +344,14 @@ fn open(
     window: &mut Window,
     cx: &mut App,
 ) {
-    window.open_dialog(cx, move |dialog, window, _| {
+    window.open_dialog(cx, move |dialog, window, cx| {
         let submit = form.clone();
         dialog
             .title(title.clone().into_owned())
             .w(super::dialog_w(DIALOG_W, window))
             .child(form.clone())
             .footer(
-                h_flex()
-                    .gap_2()
-                    .justify_end()
+                layout::dialog_footer(cx)
                     .child(
                         Button::new("channel-cancel")
                             .label(t!("ui_channel_dialog.cancel"))
@@ -387,9 +386,7 @@ pub(super) fn open_delete(
             .w(super::dialog_w(DIALOG_W, window))
             .child(div().note(cx).child(t!("ui_channel_dialog.delete_body")))
             .footer(
-                h_flex()
-                    .gap_2()
-                    .justify_end()
+                layout::dialog_footer(cx)
                     .child(
                         Button::new("delete-cancel")
                             .label(t!("ui_channel_dialog.cancel"))

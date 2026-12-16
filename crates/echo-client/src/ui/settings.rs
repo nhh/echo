@@ -12,7 +12,7 @@ use gpui_kit::component::radio::RadioGroup;
 use gpui_kit::component::select::{Select, SelectEvent, SelectState};
 use gpui_kit::component::slider::{Slider, SliderEvent, SliderState};
 use gpui_kit::component::switch::Switch;
-use gpui_kit::component::{IndexPath, WindowExt as _};
+use gpui_kit::component::{ActiveTheme as _, IndexPath, WindowExt as _};
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::{
     App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
@@ -23,6 +23,7 @@ use gpui_kit::{
 use rust_i18n::t;
 
 use super::ClientView;
+use super::layout;
 use super::typography::Typography as _;
 use crate::settings::{Appearance, Settings, Transmit};
 use crate::voice::{AudioDevice, Direction};
@@ -433,8 +434,16 @@ impl Render for SettingsForm {
         let viewport = window.viewport_size();
         let narrow = crate::dock::is_narrow(f32::from(viewport.width));
         // Abschnitte ordnen leise unter dem Dialogtitel (echo-323).
-        let sound_heading = div().section(cx).child(t!("ui_settings.sound"));
-        let general_heading = div().section(cx).child(t!("ui_settings.general"));
+        let section_head = |label: SharedString, cx: &Context<Self>| {
+            div()
+                .pb_2()
+                .border_b_1()
+                .border_color(cx.theme().border)
+                .section(cx)
+                .child(label)
+        };
+        let sound_heading = section_head(t!("ui_settings.sound").into(), cx);
+        let general_heading = section_head(t!("ui_settings.general").into(), cx);
         let sound = self.sound(cx);
         let general = self.general(cx);
         // Schmal untereinander und scrollbar, sonst passt der Dialog nicht
@@ -448,6 +457,7 @@ impl Render for SettingsForm {
             h_flex().id("settings-body").items_start()
         };
         layout
+            .pt_1()
             .gap_8()
             .child(v_flex().flex_1().gap_3().child(sound_heading).child(sound))
             .child(
@@ -469,7 +479,7 @@ pub(super) struct Start {
 
 pub(super) fn open(view: Entity<ClientView>, start: Start, window: &mut Window, cx: &mut App) {
     let form = cx.new(|cx| SettingsForm::new(view, start, window, cx));
-    window.open_dialog(cx, move |dialog, window, _| {
+    window.open_dialog(cx, move |dialog, window, cx| {
         let (cancel, apply, closed) = (form.clone(), form.clone(), form.clone());
         dialog
             .title(t!("ui_settings.title"))
@@ -479,9 +489,7 @@ pub(super) fn open(view: Entity<ClientView>, start: Start, window: &mut Window, 
                 closed.update(cx, |f, cx| f.restore(window, cx));
             })
             .footer(
-                h_flex()
-                    .gap_2()
-                    .justify_end()
+                layout::dialog_footer(cx)
                     .child(
                         Button::new("settings-cancel")
                             .label(t!("ui_settings.cancel").into_owned())

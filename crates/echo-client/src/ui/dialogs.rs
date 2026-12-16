@@ -18,6 +18,7 @@ use gpui_kit::{
 use rust_i18n::t;
 
 use super::ClientView;
+use super::layout;
 use super::typography::Typography as _;
 use crate::client::{HostKeyPrompt, Prompt};
 
@@ -152,13 +153,16 @@ impl Render for ConnectForm {
         .child(
             div()
                 .px_2()
-                .pb_1()
+                .pb_2()
+                .mb_1()
+                .border_b_1()
+                .border_color(cx.theme().border)
                 .section(cx)
                 .child(t!("ui_dialogs.favorites")),
         )
         .overflow_y_scroll();
         if favorites.is_empty() {
-            list = list.child(div().note(cx).child(t!("ui_dialogs.no_favorites")));
+            list = list.child(div().px_2().note(cx).child(t!("ui_dialogs.no_favorites")));
         }
         for f in favorites {
             let (fill, remove) = (f.clone(), f.address.clone());
@@ -169,7 +173,7 @@ impl Render for ConnectForm {
                         f.address
                     ))))
                     .px_2()
-                    .py_1()
+                    .py_1p5()
                     .gap_2()
                     .rounded_md()
                     .cursor_pointer()
@@ -182,7 +186,7 @@ impl Render for ConnectForm {
                             f.address
                         ))))
                         .ghost()
-                        .xsmall()
+                        .small()
                         .icon(IconName::Trash)
                         .tooltip(t!("ui_dialogs.remove"))
                         .on_click(cx.listener(
@@ -239,16 +243,14 @@ pub(super) fn open_connect(
     cx: &mut App,
 ) {
     let form = cx.new(|cx| ConnectForm::new(view, defaults, window, cx));
-    window.open_dialog(cx, move |dialog, window, _| {
+    window.open_dialog(cx, move |dialog, window, cx| {
         let (save, connect) = (form.clone(), form.clone());
         dialog
             .title(t!("ui_dialogs.connect_title"))
             .w(super::dialog_w(CONNECT_W, window))
             .child(form.clone())
             .footer(
-                h_flex()
-                    .gap_2()
-                    .justify_end()
+                layout::dialog_footer(cx)
                     .child(
                         Button::new("save-favorite")
                             .label(t!("ui_dialogs.save_favorite"))
@@ -295,9 +297,16 @@ fn open_host_key(
         let (accept, prompt) = (view.clone(), prompt.clone());
         let fingerprint = |label: &str, value: &str| {
             v_flex()
+                .gap_1()
                 .child(div().section(cx).child(label.to_owned()))
                 .child(
                     div()
+                        .px_3()
+                        .py_2()
+                        .rounded_md()
+                        .border_1()
+                        .border_color(cx.theme().border)
+                        .bg(cx.theme().muted)
                         .font_family(mono.clone())
                         .text_sm()
                         .child(value.to_owned()),
@@ -320,9 +329,7 @@ fn open_host_key(
                     ),
             )
             .footer(
-                h_flex()
-                    .gap_2()
-                    .justify_end()
+                layout::dialog_footer(cx)
                     .child(
                         Button::new("cancel-key")
                             .label(t!("ui_dialogs.cancel"))
@@ -358,16 +365,14 @@ fn open_password(
             .placeholder(t!("ui_dialogs.password"))
     });
     input.update(cx, |s, cx| s.focus(window, cx));
-    window.open_dialog(cx, move |dialog, window, _| {
+    window.open_dialog(cx, move |dialog, window, cx| {
         let (join, input_for_join) = (view.clone(), input.clone());
         dialog
             .title(t!("ui_dialogs.join_title", name = name))
             .w(super::dialog_w(PROMPT_W, window))
             .child(Input::new(&input).mask_toggle())
             .footer(
-                h_flex()
-                    .gap_2()
-                    .justify_end()
+                layout::dialog_footer(cx)
                     .child(
                         Button::new("cancel-join")
                             .label(t!("ui_dialogs.cancel"))

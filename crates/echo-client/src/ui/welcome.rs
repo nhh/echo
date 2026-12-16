@@ -16,18 +16,19 @@ use gpui_kit::{
 use rust_i18n::t;
 
 use super::ClientView;
+use super::layout;
 use super::typography::Typography as _;
 use super::user_avatar::{self, user_avatar};
 
 const WELCOME_W: f32 = 520.0;
 const CARD_H: f32 = 64.0;
+const CTA_H: f32 = 40.0;
 const MAX_CARDS: usize = 5;
-const CHANNEL_HEADER_H: f32 = 64.0;
 /// So viele Leute stehen als Kreise im Kopf, der Rest als Zahl.
 const STACK_MAX: usize = 4;
 
 pub(super) fn render(favorites: &[Favorite], cx: &mut Context<ClientView>) -> impl IntoElement {
-    let mut cards = v_flex().gap_2().w_full();
+    let mut cards = v_flex().gap_2p5().w_full();
     for f in favorites.iter().take(MAX_CARDS) {
         let target = f.clone();
         cards = cards.child(
@@ -54,6 +55,7 @@ pub(super) fn render(favorites: &[Favorite], cx: &mut Context<ClientView>) -> im
                     v_flex()
                         .flex_1()
                         .min_w_0()
+                        .gap_0p5()
                         .child(div().strong().truncate().child(f.name.clone()))
                         .child(
                             div()
@@ -91,6 +93,7 @@ pub(super) fn render(favorites: &[Favorite], cx: &mut Context<ClientView>) -> im
                 .child(
                     Button::new("connect")
                         .primary()
+                        .h(px(CTA_H))
                         .icon(IconName::Plus)
                         .label(t!("welcome.connect"))
                         .on_click(cx.listener(|v, _, window, cx| v.open_connect(window, cx))),
@@ -128,7 +131,7 @@ pub(super) fn channel_header(
         );
     }
     h_flex()
-        .h(px(CHANNEL_HEADER_H))
+        .h(px(layout::BAR_HEADER_H))
         .px(super::app_inset(narrow))
         .gap_3()
         .border_b_1()

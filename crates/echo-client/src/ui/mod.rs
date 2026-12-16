@@ -15,6 +15,7 @@ mod emoji_dialog;
 mod emoji_picker;
 mod files;
 mod image_cache;
+mod layout;
 pub(crate) mod palette;
 mod people_dialog;
 mod person_menu;
@@ -131,20 +132,9 @@ fn feature_label(feature: Feature) -> Cow<'static, str> {
         Feature::Files => t!("ui_mod.files"),
     }
 }
-/// Breite der senkrechten App-Leiste (Hoehe der waagerechten).
-const APP_BAR_W: f32 = 60.0;
-/// Kantenlaenge eines App-Knopfs und seines Icons.
-const APP_BUTTON: f32 = 44.0;
-const APP_ICON: f32 = 24.0;
-/// Seitlicher Rand des Inhalts aller Apps (Timeline, Chat, Dateien), damit
-/// nichts am Fensterrand klebt (echo-300).
-const APP_INSET: f32 = 24.0;
-/// Schmaler Rand bei schmalen Fenstern, wo jeder Pixel Breite zaehlt.
-const APP_INSET_NARROW: f32 = 12.0;
-
 /// Der seitliche Rand fuer den Inhalt einer App.
 fn app_inset(narrow: bool) -> gpui_kit::Pixels {
-    px(if narrow { APP_INSET_NARROW } else { APP_INSET })
+    layout::app_inset(narrow)
 }
 
 /// Das Fenster des Clients.
@@ -439,24 +429,38 @@ impl ClientView {
     /// Die Apps als Leiste: senkrecht zwischen Kanalbaum und Inhalt (wie
     /// die Serverliste bei Discord), im schmalen Fenster als Zeile oben.
     fn app_bar(&self, narrow: bool, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
-        let bar = if narrow {
-            h_flex().w_full().h(px(APP_BAR_W)).px_2().border_b_1()
+        let (button_size, icon_size) = if narrow {
+            (layout::APP_BUTTON_NARROW, layout::APP_ICON_NARROW)
         } else {
-            v_flex().h_full().w(px(APP_BAR_W)).py_2().border_r_1()
+            (layout::APP_BUTTON, layout::APP_ICON)
+        };
+        let bar = if narrow {
+            h_flex()
+                .w_full()
+                .h(px(layout::APP_BAR_NARROW_H))
+                .px(app_inset(true))
+                .border_b_1()
+        } else {
+            v_flex()
+                .h_full()
+                .w(px(layout::APP_BAR_W))
+                .pt(px(layout::APP_BAR_TOP_PAD))
+                .pb_2()
+                .border_r_1()
         };
         let mut bar = bar
             .flex_none()
             .items_center()
-            .gap_1()
+            .gap_1p5()
             .border_color(cx.theme().border)
             .bg(cx.theme().sidebar);
         for (feature, icon, id) in APPS {
             let selected = self.feature == feature;
             bar = bar.child(
                 Button::new(id)
-                    .icon(Icon::new(icon).size(px(APP_ICON)))
-                    .w(px(APP_BUTTON))
-                    .h(px(APP_BUTTON))
+                    .icon(Icon::new(icon).size(px(icon_size)))
+                    .w(px(button_size))
+                    .h(px(button_size))
                     .when(selected, ButtonVariants::primary)
                     .when(!selected, ButtonVariants::ghost)
                     .tooltip(feature_label(feature))
@@ -512,14 +516,14 @@ impl ClientView {
         let main = if self.client.connected() {
             self.chat
                 .update(cx, |pane, cx| pane.sync(&self.client, window, cx));
+            let narrow = crate::dock::is_narrow(f32::from(window.viewport_size().width));
             let streams = self.client.screen_streams();
             let watched = self.client.watched_screen();
             let image = self.stage.update(self.client.screen_picture(), window);
-            let buttons = screen::stream_buttons(&streams, watched, cx);
+            let buttons = screen::stream_buttons(&streams, watched, narrow, cx);
             let stage = watched
                 .and_then(|id| streams.iter().find(|s| s.id == id))
-                .map(|s| screen::stage(&s.owner, image, cx));
-            let narrow = crate::dock::is_narrow(f32::from(window.viewport_size().width));
+                .map(|s| screen::stage(&s.owner, image, narrow, cx));
             // Die erste Seite holt, wer die Timeline sieht; `want_page`
             // verhindert, dass sie doppelt unterwegs ist.
             if self.feature == Feature::Timeline && !self.client.timeline().loaded() {

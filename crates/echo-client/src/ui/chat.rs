@@ -31,13 +31,13 @@ use gpui_kit::{
 use time::{Date, OffsetDateTime, UtcOffset};
 
 use super::emoji_picker::{EmojiPicker, Picked};
+use super::layout;
 use super::typography::Typography as _;
 use super::user_avatar::{self, user_avatar};
 use crate::chat::ChatModel;
 use crate::chat_images::viewable_copy;
 use crate::client::Client;
 
-const INPUT_BAR_H: f32 = 72.0;
 /// Breite des kleinen Avatars; Text und Systemzeilen fluchten mit dem Namen.
 const AVATAR_W: f32 = 24.0;
 const AVATAR_GAP: f32 = 12.0;
@@ -45,9 +45,6 @@ const GROUP_GAP: f32 = 12.0;
 /// Groesser zeigt der Verlauf kein Bild; kleinere bleiben, wie sie sind.
 const IMAGE_MAX_W: f32 = 360.0;
 const IMAGE_MAX_H: f32 = 280.0;
-/// Ein Reaktionsknopf: Hoehe und Groesse eines eigenen Emojis darin.
-const REACTION_H: f32 = 26.0;
-const REACTION_IMAGE: f32 = 18.0;
 /// Gruppe einer Zeile im Verlauf, fuer den Knopf, der beim Darueberfahren
 /// erscheint.
 const LINE_GROUP: &str = "chat-line";
@@ -57,13 +54,9 @@ const TILE_H: f32 = 136.0;
 const TILE_GAP: f32 = 4.0;
 /// So nah am Ende gilt der Verlauf noch als "unten".
 const STICK_SLACK: f32 = 4.0;
-/// Innenabstand einer Sprechblase, waagerecht und senkrecht.
-const BUBBLE_PAD_X: f32 = 10.0;
-const BUBBLE_PAD_Y: f32 = 6.0;
-/// Abstand zwischen zwei Blasen derselben Gruppe.
-const BUBBLE_GAP: f32 = 2.0;
-/// Deckkraft der Primaerfarbe hinter eigenen Nachrichten.
-const OWN_BUBBLE_TINT: f32 = 0.18;
+/// Deckkraft von Hintergrund und Rahmen eines Anstups-Hinweises.
+const POKE_BG_OPACITY: f32 = 0.14;
+const POKE_BORDER_OPACITY: f32 = 0.35;
 
 /// Was der Nutzer im Chat will.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -554,10 +547,13 @@ impl ChatPane {
                 .child(format!("{} · {}", line.text, clock(line, self.offset)))
                 .into_any_element(),
             Entry::Poke(line) => h_flex()
-                .gap_2()
-                .p_2()
+                .gap_2p5()
+                .px_3()
+                .py_2()
                 .rounded_md()
-                .bg(cx.theme().warning.opacity(0.15))
+                .border_1()
+                .border_color(cx.theme().warning.opacity(POKE_BORDER_OPACITY))
+                .bg(cx.theme().warning.opacity(POKE_BG_OPACITY))
                 .child(
                     Icon::new(IconName::Bell)
                         .small()
@@ -632,19 +628,22 @@ impl ChatPane {
             let names = reaction.by.join(", ");
             let face = match self.custom_image(&reaction.emoji) {
                 Some(path) => img(path)
-                    .size(px(REACTION_IMAGE))
+                    .size(px(layout::REACTION_IMAGE))
                     .object_fit(ObjectFit::Contain)
                     .into_any_element(),
                 None => div().child(reaction.emoji.clone()).into_any_element(),
             };
             let (border, fill) = if mine {
-                (cx.theme().primary, cx.theme().primary.opacity(0.12))
+                (
+                    cx.theme().primary,
+                    cx.theme().primary.opacity(layout::OWN_TINT),
+                )
             } else {
                 (cx.theme().border, cx.theme().background)
             };
             let pill = h_flex()
                 .id(("reaction", i))
-                .h(px(REACTION_H))
+                .h(px(layout::REACTION_H))
                 .px_2()
                 .gap_1()
                 .rounded_full()
@@ -691,7 +690,7 @@ impl ChatPane {
         let open = self.is_picking(line);
         let button = div()
             .flex_none()
-            .mt(px(BUBBLE_GAP))
+            .mt(px(layout::BUBBLE_GAP))
             .when(!open, |d| {
                 d.invisible()
                     .group_hover(LINE_GROUP, gpui_kit::Styled::visible)
@@ -745,6 +744,8 @@ impl ChatPane {
                 Button::new(id)
                     .ghost()
                     .small()
+                    .h(px(layout::REACTION_H))
+                    .rounded_full()
                     .label("🙂")
                     .tooltip(t!("ui_chat.react")),
             )
@@ -828,7 +829,7 @@ impl ChatPane {
             .id("history")
             .size_full()
             .px(super::app_inset(narrow(window)))
-            .py_2()
+            .py_3()
             .gap_1()
             .overflow_y_scroll()
             .track_scroll(&self.scroll)
@@ -884,8 +885,8 @@ fn bubble(own: bool, body: AnyElement, cx: &Context<ChatPane>) -> AnyElement {
     let theme = cx.theme();
     let (fill, border) = if own {
         (
-            theme.primary.opacity(OWN_BUBBLE_TINT),
-            theme.primary.opacity(OWN_BUBBLE_TINT),
+            theme.primary.opacity(layout::OWN_TINT),
+            theme.primary.opacity(layout::OWN_BORDER_TINT),
         )
     } else {
         (theme.muted, theme.border)
@@ -894,9 +895,9 @@ fn bubble(own: bool, body: AnyElement, cx: &Context<ChatPane>) -> AnyElement {
         .child(
             div()
                 .max_w_full()
-                .mt(px(BUBBLE_GAP))
-                .px(px(BUBBLE_PAD_X))
-                .py(px(BUBBLE_PAD_Y))
+                .mt(px(layout::BUBBLE_GAP))
+                .px(px(layout::BUBBLE_PAD_X))
+                .py(px(layout::BUBBLE_PAD_Y))
                 .rounded_lg()
                 .border_1()
                 .border_color(border)
@@ -1012,6 +1013,8 @@ fn gallery(
             .w(px((IMAGE_MAX_W - TILE_GAP) / 2.0))
             .h(px(TILE_H))
             .rounded_md()
+            .border_1()
+            .border_color(cx.theme().border)
             .overflow_hidden()
             .bg(cx.theme().muted)
             .flex()
@@ -1139,7 +1142,8 @@ impl Render for ChatPane {
             .child(history)
             .child(
                 h_flex()
-                    .h(px(INPUT_BAR_H))
+                    .h(px(layout::BAR_FOOTER_H))
+                    .flex_none()
                     .px(inset)
                     .gap_2()
                     .border_t_1()

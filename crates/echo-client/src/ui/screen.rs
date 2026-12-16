@@ -8,11 +8,11 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::spinner::Spinner;
-use gpui_kit::component::{ActiveTheme as _, Disableable as _, Selectable as _, Sizable as _};
+use gpui_kit::component::{ActiveTheme as _, Disableable as _, Selectable as _, Sizable};
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::{
     AnyElement, Context, ElementId, IntoElement, ObjectFit, ParentElement as _, RenderImage,
-    SharedString, Styled as _, StyledImage as _, Window, div, img, px,
+    SharedString, Styled as _, StyledImage as _, Window, div, img, prelude::FluentBuilder as _, px,
 };
 
 use rust_i18n::t;
@@ -67,7 +67,6 @@ pub(super) fn share_button(
     if sharing {
         return Button::new("screen-stop")
             .ghost()
-            .small()
             .icon(IconName::MonitorStop)
             .selected(true)
             .tooltip(t!("ui_screen.stop"))
@@ -80,7 +79,6 @@ pub(super) fn share_button(
     let view = cx.entity();
     Button::new("screen-share")
         .ghost()
-        .small()
         .icon(IconName::MonitorUp)
         .tooltip(t!("ui_screen.share"))
         .disabled(!connected)
@@ -108,6 +106,7 @@ pub(super) fn share_button(
 pub(super) fn stream_buttons(
     streams: &[ScreenStream],
     watched: Option<u16>,
+    narrow: bool,
     cx: &mut Context<ClientView>,
 ) -> AnyElement {
     let mut row = h_flex().gap_2();
@@ -116,7 +115,7 @@ pub(super) fn stream_buttons(
         let watching = watched == Some(id);
         row = row.child(
             Button::new(ElementId::Name(SharedString::from(format!("watch-{id}"))))
-                .small()
+                .when(narrow, Sizable::small)
                 .icon(IconName::MonitorPlay)
                 .label(stream.owner.clone())
                 .tooltip(t!("ui_screen.watch", owner = stream.owner))
@@ -134,12 +133,14 @@ pub(super) fn stream_buttons(
 pub(super) fn stage(
     owner: &str,
     image: Option<Arc<RenderImage>>,
+    narrow: bool,
     cx: &mut Context<ClientView>,
 ) -> AnyElement {
     let muted = cx.theme().muted_foreground;
+    let inset = super::app_inset(narrow);
     let bar = h_flex()
         .h(px(STAGE_BAR_H))
-        .px_4()
+        .px(inset)
         .gap_2()
         .text_sm()
         .text_color(muted)
@@ -152,7 +153,7 @@ pub(super) fn stage(
         .child(
             Button::new("stage-close")
                 .ghost()
-                .xsmall()
+                .small()
                 .icon(IconName::X)
                 .tooltip(t!("ui_screen.stop_watching"))
                 .on_click(cx.listener(|v, _, window, cx| {
@@ -183,13 +184,17 @@ pub(super) fn stage(
     v_flex()
         .size_full()
         .bg(cx.theme().secondary)
+        .border_b_1()
+        .border_color(cx.theme().border)
         .child(bar)
         .child(
             div()
                 .flex_1()
                 .min_h_0()
-                .m_2()
+                .mx(inset)
+                .mb_3()
                 .relative()
+                .rounded_md()
                 .overflow_hidden()
                 .child(picture),
         )

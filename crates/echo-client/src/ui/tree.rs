@@ -32,11 +32,13 @@ use crate::tree::{
     spacer_look, streams_in,
 };
 
-const ROW_H: f32 = 28.0;
+const ROW_H: f32 = 30.0;
 const INDENT: f32 = 16.0;
 const RING: f32 = 2.0;
 /// Abwesende treten zurueck, bleiben aber erkennbar.
 const AWAY_OPACITY: f32 = 0.5;
+/// Leichte Hervorhebung der Personen im eigenen Kanal.
+const OWN_CHANNEL_OPACITY: f32 = 0.3;
 const DOUBLE_CLICK: usize = 2;
 
 pub(super) fn render(
@@ -58,7 +60,9 @@ pub(super) fn render(
     let mut list = v_flex()
         .id("tree")
         .size_full()
-        .p_1()
+        .px_2()
+        .py_1p5()
+        .gap_0p5()
         // Losgelassen neben einem Kanal: kein Ziel mehr anzeigen.
         .on_mouse_up(
             MouseButton::Left,
@@ -71,6 +75,7 @@ pub(super) fn render(
     let dragging = cx.has_active_drag();
     for row in &all {
         let selected = view.tree.selected == Some(row.selection());
+        let in_own = matches!(row, Row::Client { client, .. } if own == Some(client.channel));
         let element = match *row {
             Row::Channel {
                 channel,
@@ -89,14 +94,7 @@ pub(super) fn render(
             ),
             Row::Client { client, depth } => {
                 let talking = view.client.talking(client.id, snapshot);
-                client_row(
-                    client,
-                    snapshot,
-                    depth,
-                    talking,
-                    own == Some(client.channel),
-                    cx,
-                )
+                client_row(client, snapshot, depth, talking, cx)
             }
         };
         let id = match row.selection() {
@@ -109,6 +107,9 @@ pub(super) fn render(
             .id(id)
             .h(px(ROW_H))
             .rounded_md()
+            .when(in_own && !selected, |d| {
+                d.bg(cx.theme().accent.opacity(OWN_CHANNEL_OPACITY))
+            })
             .when(selected, |d| d.bg(cx.theme().list_active))
             .hover(|d| d.bg(cx.theme().list_hover))
             .on_click(cx.listener(move |v, ev: &ClickEvent, window, cx| {
@@ -316,14 +317,17 @@ fn channel_row(
         let look = spacer_look(channel);
         return h_flex()
             .h_full()
-            .pl(px(indent(depth) + INDENT))
-            .pr_2()
             .text_xs()
             .text_color(muted)
             .map(|row| match look {
-                SpacerLook::Line => row.child(div().flex_1().h(px(1.)).bg(cx.theme().border)),
-                SpacerLook::Centered(text) => row.justify_center().child(text),
-                SpacerLook::Left(text) => row.child(div().truncate().child(text)),
+                SpacerLook::Line => row
+                    .px_2()
+                    .child(div().flex_1().h(px(1.)).bg(cx.theme().border)),
+                SpacerLook::Centered(text) => row.px_2().justify_center().child(text),
+                SpacerLook::Left(text) => row
+                    .pl(px(indent(depth) + INDENT))
+                    .pr_2()
+                    .child(div().truncate().child(text)),
             })
             .into_any_element();
     }
@@ -379,7 +383,6 @@ fn client_row(
     snapshot: &ServerSnapshot,
     depth: usize,
     talking: bool,
-    in_own_channel: bool,
     cx: &mut Context<ClientView>,
 ) -> AnyElement {
     let ring = if talking {
@@ -392,7 +395,6 @@ fn client_row(
         .pl(px(indent(depth) + INDENT))
         .pr_2()
         .gap_2()
-        .when(in_own_channel, |d| d.bg(cx.theme().accent.opacity(0.3)))
         .when(client.is_away(), |d| d.opacity(AWAY_OPACITY))
         .child(
             div()

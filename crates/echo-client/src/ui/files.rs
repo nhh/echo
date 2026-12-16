@@ -14,7 +14,7 @@ use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenu, PopupMenuItem};
 use gpui_kit::component::progress::Progress;
 use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt, WindowExt as _,
+    ActiveTheme as _, Disableable as _, Icon, Sizable, StyledExt, WindowExt as _,
 };
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::{
@@ -27,17 +27,20 @@ use rust_i18n::t;
 use time::OffsetDateTime;
 
 use super::ClientView;
+use super::layout;
+use super::typography::Typography as _;
 use crate::files::{Direction, TransferState, join, uploaded_label};
 
+const TABLE_HEADER_H: f32 = 34.0;
 const ROW_H: f32 = 44.0;
 /// Innenrand einer Zeile, damit die Auswahlflaeche ueber den Text hinausgeht.
 const ROW_PAD: f32 = 8.0;
 const TILE: f32 = 28.0;
+const TILE_TAG_SIZE: f32 = 9.0;
 const SIZE_COL: f32 = 88.0;
 const BY_COL: f32 = 140.0;
 const WHEN_COL: f32 = 120.0;
 const DIALOG_W: f32 = 420.0;
-const FOOTER_H: f32 = 56.0;
 /// Die alte Liste unter dem Spinner einer eigenen Aktion: noch lesbar,
 /// aber erkennbar nicht aktuell.
 const BUSY_OPACITY: f32 = 0.4;
@@ -144,16 +147,16 @@ fn empty(cx: &mut Context<ClientView>) -> AnyElement {
         .text_color(cx.theme().muted_foreground)
         .child(div().font_semibold().child(t!("ui_files.empty")))
         .child(
-            h_flex()
-                .gap_1()
-                .child(t!("ui_files.empty_drop"))
-                .child(
-                    Button::new("files-empty-upload")
-                        .link()
-                        .label(t!("ui_files.empty_upload"))
-                        .on_click(cx.listener(|_, _, _, cx| pick_uploads(cx))),
-                )
-                .child("."),
+            h_flex().gap_1().child(t!("ui_files.empty_drop")).child(
+                h_flex()
+                    .child(
+                        Button::new("files-empty-upload")
+                            .link()
+                            .label(t!("ui_files.empty_upload"))
+                            .on_click(cx.listener(|_, _, _, cx| pick_uploads(cx))),
+                    )
+                    .child("."),
+            ),
         )
         .into_any_element()
 }
@@ -224,7 +227,7 @@ pub(super) fn header_actions(
     let online = view.client.connected();
     let upload = Button::new("files-upload")
         .primary()
-        .small()
+        .when(narrow, Sizable::small)
         .icon(IconName::Upload)
         .disabled(!online)
         .on_click(cx.listener(|_, _, _, cx| pick_uploads(cx)));
@@ -234,11 +237,11 @@ pub(super) fn header_actions(
         upload.label(t!("ui_files.upload"))
     };
     h_flex()
-        .gap_1()
+        .gap_2()
         .child(
             Button::new("files-folder")
                 .ghost()
-                .small()
+                .when(narrow, Sizable::small)
                 .icon(IconName::FolderPlus)
                 .tooltip(t!("ui_files.new_folder"))
                 .disabled(!online)
@@ -273,22 +276,25 @@ fn table(view: &ClientView, narrow: bool, cx: &mut Context<ClientView>) -> AnyEl
     let files = view.client.files();
     let offset = view.client.offset();
     let now = OffsetDateTime::now_utc();
-    let muted = cx.theme().muted_foreground;
     let mut list = v_flex()
         .id("file-list")
         .size_full()
         .overflow_y_scroll()
+        .gap_0p5()
+        .pb_2()
         // Die Zeilen haben selbst `ROW_PAD` fuer die Auswahlflaeche; der Text
         // steht so buendig mit Kopfzeile und Fusszeile.
         .px(super::app_inset(narrow) - px(ROW_PAD));
     if !narrow {
         list = list.child(
             h_flex()
-                .h(px(32.))
+                .h(px(TABLE_HEADER_H))
                 .px(px(ROW_PAD))
-                .gap_3()
-                .text_xs()
-                .text_color(muted)
+                .mb_1()
+                .gap_4()
+                .border_b_1()
+                .border_color(cx.theme().border)
+                .section(cx)
                 .child(div().w(px(TILE)))
                 .child(div().flex_1().child(t!("ui_files.col_name")))
                 .child(
@@ -369,10 +375,10 @@ fn row(
         .id(("file", index))
         .h(px(ROW_H))
         .px(px(ROW_PAD))
-        .gap_3()
+        .gap_4()
         .rounded_md()
-        .when(selected, |s| s.bg(cx.theme().accent))
-        .hover(|s| s.bg(cx.theme().accent.opacity(0.6)))
+        .when(selected, |s| s.bg(cx.theme().list_active))
+        .hover(|s| s.bg(cx.theme().list_hover))
         .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
             if event.click_count() >= 2 {
                 this.client.open_file(&opened);
@@ -444,7 +450,7 @@ fn tile(entry: &FileEntryDto, cx: &Context<ClientView>) -> AnyElement {
             .into_any_element()
     } else {
         div()
-            .text_size(px(9.))
+            .text_size(px(TILE_TAG_SIZE))
             .font_semibold()
             .text_color(color)
             .child(file_tag(&entry.name))
@@ -588,9 +594,7 @@ fn confirm_delete(
                     .child(body.clone()),
             )
             .footer(
-                h_flex()
-                    .gap_2()
-                    .justify_end()
+                layout::dialog_footer(cx)
                     .child(
                         Button::new("files-delete-cancel")
                             .label(t!("ui_files.cancel"))
@@ -653,7 +657,7 @@ fn ask_name(view: Entity<ClientView>, ask: NameAsk, window: &mut Window, cx: &mu
     let input = cx.new(|cx| InputState::new(window, cx).default_value(value));
     input.update(cx, |s, cx| s.focus(window, cx));
     let ask = std::rc::Rc::new(ask);
-    window.open_dialog(cx, move |dialog, window, _| {
+    window.open_dialog(cx, move |dialog, window, cx| {
         let (owner, text, ask) = (view.clone(), input.clone(), ask.clone());
         dialog
             .title(title.clone().into_owned())
@@ -666,9 +670,7 @@ fn ask_name(view: Entity<ClientView>, ask: NameAsk, window: &mut Window, cx: &mu
                 ),
             )
             .footer(
-                h_flex()
-                    .gap_2()
-                    .justify_end()
+                layout::dialog_footer(cx)
                     .child(
                         Button::new("name-cancel")
                             .label(t!("ui_files.cancel"))
@@ -701,7 +703,8 @@ fn footer(view: &ClientView, narrow: bool, cx: &mut Context<ClientView>) -> AnyE
     let transfers = view.client.transfers();
     let quota = view.client.files().quota();
     let mut bar = h_flex()
-        .h(px(FOOTER_H))
+        .h(px(layout::BAR_FOOTER_H))
+        .flex_none()
         .px(super::app_inset(narrow))
         .gap_4()
         .border_t_1()

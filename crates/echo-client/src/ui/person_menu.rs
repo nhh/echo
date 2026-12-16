@@ -97,6 +97,7 @@ fn contact(menu: PopupMenu, client: &ClientInfo, owner: &Entity<ClientView>) -> 
             title: t!("ui_person_menu.poke_title", name = client.name).into_owned(),
             label: t!("ui_person_menu.poke_label").into(),
             confirm: t!("ui_person_menu.poke").into(),
+            danger: false,
             run: Client::poke,
         },
     ))
@@ -124,6 +125,7 @@ fn moderation(menu: PopupMenu, client: &ClientInfo, owner: &Entity<ClientView>) 
         },
         label: t!("ui_person_menu.reason").into(),
         confirm: t!("ui_person_menu.kick").into(),
+        danger: true,
         run: if from_server {
             |c, id, reason| c.kick(id, true, reason)
         } else {

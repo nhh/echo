@@ -11,7 +11,7 @@ use gpui_kit::{
     App, AppContext as _, Context, ElementId, Entity, ExternalPaths, InteractiveElement as _,
     IntoElement, ObjectFit, ParentElement as _, PathPromptOptions, Render, SharedString,
     StatefulInteractiveElement as _, Styled as _, StyledImage as _, Subscription, Window, div, img,
-    px,
+    prelude::FluentBuilder as _, px,
 };
 use rust_i18n::t;
 
@@ -65,9 +65,16 @@ impl Render for EmojiList {
             .iter()
             .map(|e| (e.name.clone(), client.emoji_image(&e.code())))
             .collect();
-        let mut list = v_flex().gap_1();
-        if rows.is_empty() {
-            list = list.child(div().note(cx).child(t!("ui_emoji_dialog.empty")));
+        let has_rows = !rows.is_empty();
+        let mut list = v_flex().gap_0p5();
+        if !has_rows {
+            list = list.child(
+                div()
+                    .px_2()
+                    .py_3()
+                    .note(cx)
+                    .child(t!("ui_emoji_dialog.empty")),
+            );
         }
         for (name, state) in rows {
             list = list.child(emoji_row(&self.view, &name, state, cx));
@@ -83,7 +90,6 @@ impl Render for EmojiList {
                 h_flex().justify_end().child(
                     Button::new("emoji-add")
                         .primary()
-                        .small()
                         .icon(IconName::Plus)
                         .label(t!("ui_emoji_dialog.add"))
                         .on_click(cx.listener(|this, _, window, cx| this.add(window, cx))),
@@ -99,6 +105,12 @@ impl Render for EmojiList {
                     .id("emoji-rows")
                     .max_h(px(LIST_MAX_H))
                     .overflow_y_scroll()
+                    .when(has_rows, |box_| {
+                        box_.p_1()
+                            .rounded_md()
+                            .border_1()
+                            .border_color(cx.theme().border)
+                    })
                     .child(list),
             )
     }
@@ -126,8 +138,14 @@ fn emoji_row(
     };
     let (view, delete) = (view.clone(), name.to_owned());
     h_flex()
+        .id(ElementId::Name(SharedString::from(format!(
+            "emoji-row-{name}"
+        ))))
         .gap_3()
-        .py_1()
+        .px_2()
+        .py_1p5()
+        .rounded_md()
+        .hover(|s| s.bg(cx.theme().list_hover))
         .child(preview)
         .child(
             div()

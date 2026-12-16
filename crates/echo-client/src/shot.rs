@@ -38,20 +38,20 @@ struct DragPath {
 
 /// Von der Zeile "Naxxramas 10" ins Leere unter dem Baum.
 const CHANNEL_DRAG_WIDE: DragPath = DragPath {
-    from: (100.0, 362.0),
-    to: (180.0, 630.0),
+    from: (100.0, 449.0),
+    to: (180.0, 680.0),
 };
 const CHANNEL_DRAG_NARROW: DragPath = DragPath {
-    from: (100.0, 398.0),
-    to: (180.0, 650.0),
+    from: (100.0, 485.0),
+    to: (180.0, 680.0),
 };
 /// Von "Lichkönig Phase 2.pdf" ins Leere unter der Liste.
 const FILE_DRAG_WIDE: DragPath = DragPath {
-    from: (500.0, 250.0),
+    from: (500.0, 216.0),
     to: (600.0, 560.0),
 };
 const FILE_DRAG_NARROW: DragPath = DragPath {
-    from: (140.0, 368.0),
+    from: (140.0, 366.0),
     to: (200.0, 600.0),
 };
 

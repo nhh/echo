@@ -21,6 +21,7 @@ use gpui_kit::{
 
 use super::ClientView;
 use super::emoji_picker::{EmojiPicker, Picked};
+use super::layout;
 use super::posts::{COLUMN_W, Look, PostActions, Target, comment, post_body};
 use super::typography::Typography as _;
 use crate::timeline::{ChannelFilter, SHOWN_COMMENTS};
@@ -238,7 +239,6 @@ fn tag_button(view: &ClientView, cx: &mut Context<ClientView>) -> AnyElement {
     let entity = cx.entity();
     Button::new("post-tag")
         .ghost()
-        .small()
         .icon(IconName::Hash)
         .label(label)
         .tooltip(t!("ui_timeline.assign_channel"))
@@ -285,7 +285,7 @@ fn filter_row(view: &ClientView, cx: &mut Context<ClientView>) -> AnyElement {
         );
     let entity = cx.entity();
     let menu = Button::new("posts-filter")
-        .ghost()
+        .outline()
         .small()
         .icon(IconName::ListFilter)
         .label(label)
@@ -361,8 +361,9 @@ fn composer(view: &ClientView, cx: &mut Context<ClientView>) -> AnyElement {
     }
     v_flex()
         .id("composer")
-        .gap_2()
-        .p_3()
+        .gap_3()
+        .px(px(layout::CARD_PAD_X))
+        .py(px(layout::CARD_PAD_Y))
         .rounded_lg()
         .border_1()
         .border_color(cx.theme().border)
@@ -379,7 +380,6 @@ fn composer(view: &ClientView, cx: &mut Context<ClientView>) -> AnyElement {
                 .child(
                     Button::new("post-attach")
                         .ghost()
-                        .small()
                         .icon(IconName::ImagePlus)
                         .tooltip(t!("ui_timeline.attach_images"))
                         .on_click(
@@ -391,7 +391,6 @@ fn composer(view: &ClientView, cx: &mut Context<ClientView>) -> AnyElement {
                 .child(
                     Button::new("post-send")
                         .primary()
-                        .small()
                         .label(t!("ui_timeline.post"))
                         .on_click(cx.listener(|v, _, window, cx| v.publish_post(window, cx))),
                 ),
@@ -399,14 +398,10 @@ fn composer(view: &ClientView, cx: &mut Context<ClientView>) -> AnyElement {
         .into_any_element()
 }
 
-/// Innenabstand einer Post-Karte; seitlich groesser als oben, damit
-/// Avatar und Loeschknopf nicht am Kartenrand kleben (echo-291).
-const CARD_PAD_X: f32 = 20.0;
-const CARD_PAD_Y: f32 = 14.0;
 /// Abstand zwischen Post, Kommentaren und Kommentar-Knopf.
 const CARD_GAP: f32 = 12.0;
 /// Abstand zwischen zwei Kommentaren.
-const CARD_COMMENT_GAP: f32 = 8.0;
+const CARD_COMMENT_GAP: f32 = 10.0;
 
 /// Ein Post mit seinen letzten Kommentaren und dem Weg in den Thread.
 fn card(
@@ -432,8 +427,8 @@ fn card(
     };
     v_flex()
         .gap(px(CARD_GAP))
-        .px(px(CARD_PAD_X))
-        .py(px(CARD_PAD_Y))
+        .px(px(layout::CARD_PAD_X))
+        .py(px(layout::CARD_PAD_Y))
         .rounded_lg()
         .border_1()
         .border_color(cx.theme().border)
@@ -444,7 +439,7 @@ fn card(
             div().child(
                 Button::new(ElementId::Name(SharedString::from(format!("thread-{id}"))))
                     .text()
-                    .xsmall()
+                    .small()
                     .text_color(cx.theme().muted_foreground)
                     .icon(IconName::MessageSquare)
                     .label(link)
@@ -561,7 +556,10 @@ impl ThreadPane {
         }
         v_flex()
             .id("comment-composer")
-            .gap_2()
+            .pt_3()
+            .gap_2p5()
+            .border_t_1()
+            .border_color(cx.theme().border)
             .on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| {
                 this.attached.extend(paths.paths().iter().cloned());
                 cx.notify();
@@ -574,7 +572,6 @@ impl ThreadPane {
                     .child(
                         Button::new("comment-attach")
                             .ghost()
-                            .small()
                             .icon(IconName::ImagePlus)
                             .tooltip(t!("ui_timeline.attach_images"))
                             .on_click(
@@ -585,7 +582,6 @@ impl ThreadPane {
                     .child(
                         Button::new("comment-send")
                             .primary()
-                            .small()
                             .label(t!("ui_timeline.comment"))
                             .on_click(cx.listener(|this, _, window, cx| this.send(window, cx))),
                     ),
@@ -626,7 +622,7 @@ impl Render for ThreadPane {
             offset: view.client.offset(),
             may_moderate: crate::people::may_moderate(&view.client.snapshot()),
         };
-        let mut comments = v_flex().gap_2();
+        let mut comments = v_flex().gap_3();
         for c in &post.comments {
             comments = comments.child(comment(post.id, c, &look, &actions, cx));
         }
@@ -637,11 +633,18 @@ impl Render for ThreadPane {
             .size_full()
             .gap_4()
             .child(body)
-            .child(div().section(cx).child(match post.comments.len() {
-                0 => t!("ui_timeline.comments_none").into_owned(),
-                1 => t!("ui_timeline.comments_one").into_owned(),
-                n => t!("ui_timeline.comments_many", n = n).into_owned(),
-            }))
+            .child(
+                div()
+                    .pt_3()
+                    .border_t_1()
+                    .border_color(cx.theme().border)
+                    .section(cx)
+                    .child(match post.comments.len() {
+                        0 => t!("ui_timeline.comments_none").into_owned(),
+                        1 => t!("ui_timeline.comments_one").into_owned(),
+                        n => t!("ui_timeline.comments_many", n = n).into_owned(),
+                    }),
+            )
             .child(comments)
             .child(composer)
             .into_any_element()

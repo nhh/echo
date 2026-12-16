@@ -135,7 +135,11 @@ impl Render for EmojiPicker {
             );
         }
         let has_custom = !custom.is_empty();
-        let mut quick = h_flex().gap_1();
+        let mut quick = h_flex()
+            .gap_1()
+            .pb_2()
+            .border_b_1()
+            .border_color(cx.theme().border);
         for (i, emoji) in QUICK.into_iter().enumerate() {
             quick = quick.child(Self::cell(("quick", i), emoji, cx));
         }
@@ -156,11 +160,12 @@ impl Render for EmojiPicker {
                     .h(px(LIST_H))
                     .overflow_y_scroll()
                     .when(has_custom, |d| {
-                        d.child(div().section(cx).child(t!("ui_emoji_picker.server")))
+                        d.child(div().mb_1().section(cx).child(t!("ui_emoji_picker.server")))
                             .child(own)
                             .child(
                                 div()
-                                    .mt_1()
+                                    .mt_2()
+                                    .mb_1()
                                     .section(cx)
                                     .child(t!("ui_emoji_picker.standard")),
                             )

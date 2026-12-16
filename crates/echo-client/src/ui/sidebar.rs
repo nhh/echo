@@ -22,13 +22,13 @@ use gpui_kit::{
 use rust_i18n::t;
 
 use super::ClientView;
+use super::layout;
 use super::user_avatar::{self, user_avatar};
 use crate::channels::{ChannelRights, top_level_rights};
 use crate::client::{Me, Presence, ServerInfo};
 use crate::dock::Edge;
 use crate::people::may_manage_emojis;
 
-const HEADER_H: f32 = 64.0;
 const METER_H: f32 = 4.0;
 const PERCENT: f32 = 100.0;
 
@@ -46,8 +46,9 @@ pub(super) fn render(
     let me = view.client.me(snapshot);
     // Ohne Verbindung gibt es keinen Baum; dann gleich die Favoriten.
     let connected = view.client.connected();
+    let is_narrow = narrow.is_some();
     let narrow_tabs =
-        (narrow.is_some() && connected).then(|| tabs(view.narrow_tab, cx).into_any_element());
+        (is_narrow && connected).then(|| tabs(view.narrow_tab, cx).into_any_element());
     let middle = match narrow {
         Some(main) if view.narrow_tab == NarrowTab::Chat || !connected => main,
         _ => super::tree::render(view, snapshot, window, cx).into_any_element(),
@@ -56,7 +57,7 @@ pub(super) fn render(
         .size_full()
         .bg(cx.theme().sidebar)
         .text_color(cx.theme().sidebar_foreground)
-        .when(narrow_tabs.is_none(), |col| {
+        .when(!is_narrow, |col| {
             col.border_r_1().border_color(cx.theme().sidebar_border)
         })
         .child(header(
@@ -126,6 +127,7 @@ fn panel_buttons(panel: PanelState, cx: &mut Context<ClientView>) -> impl IntoEl
         Edge::Left => IconName::PanelLeftClose,
     };
     h_flex()
+        .gap_1()
         .child(
             Button::new("panel-pin")
                 .ghost()
@@ -182,7 +184,6 @@ fn header(
     let view = cx.entity();
     let menu = Button::new("server-menu")
         .ghost()
-        .small()
         .icon(IconName::Ellipsis)
         .tooltip(t!("ui_sidebar.menu"))
         .dropdown_menu(move |menu, _, _| {
@@ -233,7 +234,7 @@ fn header(
             )
         });
     h_flex()
-        .h(px(HEADER_H))
+        .h(px(layout::BAR_HEADER_H))
         .px_3()
         .gap_3()
         .border_b_1()
@@ -274,7 +275,7 @@ fn identity(me: &Me, cx: &mut Context<ClientView>) -> impl IntoElement {
     v_flex()
         .flex_1()
         .min_w_0()
-        .gap_1()
+        .gap_0p5()
         .child(div().font_semibold().truncate().child(me.name.clone()))
         .child(
             div()
@@ -285,8 +286,9 @@ fn identity(me: &Me, cx: &mut Context<ClientView>) -> impl IntoElement {
         )
         .when(me.presence != Presence::Offline, |col| {
             col.child(
-                div().w_full().h(px(METER_H)).child(
+                div().w_full().mt_0p5().child(
                     Progress::new("level")
+                        .with_size(px(METER_H))
                         .value(me.level * PERCENT)
                         .color(meter_color),
                 ),
@@ -300,14 +302,13 @@ fn identity(me: &Me, cx: &mut Context<ClientView>) -> impl IntoElement {
 fn action_bar(me: &Me, sharing: bool, cx: &mut Context<ClientView>) -> impl IntoElement {
     h_flex()
         .px_3()
-        .py_1()
+        .py_1p5()
         .justify_between()
         .border_b_1()
         .border_color(cx.theme().sidebar_border)
         .child(
             Button::new("mic")
                 .ghost()
-                .small()
                 .icon(if me.mic_muted {
                     IconName::MicOff
                 } else {
@@ -327,7 +328,6 @@ fn action_bar(me: &Me, sharing: bool, cx: &mut Context<ClientView>) -> impl Into
         .child(
             Button::new("speaker")
                 .ghost()
-                .small()
                 .icon(if me.speaker_muted {
                     IconName::HeadphoneOff
                 } else {
@@ -352,7 +352,6 @@ fn action_bar(me: &Me, sharing: bool, cx: &mut Context<ClientView>) -> impl Into
         .child(
             Button::new("away")
                 .ghost()
-                .small()
                 .icon(IconName::Moon)
                 .selected(me.presence == Presence::Away)
                 .disabled(me.presence == Presence::Offline)
@@ -365,7 +364,6 @@ fn action_bar(me: &Me, sharing: bool, cx: &mut Context<ClientView>) -> impl Into
         .child(
             Button::new("settings")
                 .ghost()
-                .small()
                 .icon(IconName::Settings)
                 .tooltip(t!("ui_sidebar.settings"))
                 .on_click(cx.listener(|v, _, window, cx| v.open_settings(window, cx))),
@@ -373,12 +371,15 @@ fn action_bar(me: &Me, sharing: bool, cx: &mut Context<ClientView>) -> impl Into
 }
 
 /// Unten unter dem Baum, wie man es aus Sprachchats kennt: wer man ist,
-/// mit Zustand und Pegel.
+/// mit Zustand und Pegel. Gleiche Hoehe wie Chat-Eingabe und Dateifuss.
 fn self_bar(me: &Me, cx: &mut Context<ClientView>) -> impl IntoElement {
     h_flex()
+        .h(px(layout::BAR_FOOTER_H))
+        .flex_none()
         .px_3()
-        .py_3()
-        .gap_2()
+        .pb_1()
+        .gap_2p5()
+        .items_center()
         .border_t_1()
         .border_color(cx.theme().sidebar_border)
         .child(user_avatar(&me.name, user_avatar::SMALL, cx))

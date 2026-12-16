@@ -2,18 +2,19 @@
 //! (Anstupsen, Werfen) und Bannen mit Dauer. Was erlaubt ist, entscheidet `people`; hier wird
 //! nur gefragt und abgeschickt.
 
-use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::WindowExt as _;
+use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::form::{Field, Form};
 use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::component::radio::RadioGroup;
-use gpui_kit::component::{WindowExt as _, h_flex};
 use gpui_kit::{
     App, AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render, SharedString,
-    Styled as _, Window,
+    Window, prelude::FluentBuilder as _,
 };
 use rust_i18n::t;
 
 use super::ClientView;
+use super::layout;
 use crate::client::Client;
 use crate::people::ban_durations;
 
@@ -26,6 +27,7 @@ pub(super) struct Ask {
     pub(super) title: String,
     pub(super) label: SharedString,
     pub(super) confirm: SharedString,
+    pub(super) danger: bool,
     pub(super) run: fn(&mut Client, u16, &str),
 }
 
@@ -41,9 +43,9 @@ pub(super) fn open_text(
     let input =
         cx.new(|cx| InputState::new(window, cx).placeholder(t!("ui_people_dialog.optional")));
     input.update(cx, |s, cx| s.focus(window, cx));
-    window.open_dialog(cx, move |dialog, window, _| {
+    window.open_dialog(cx, move |dialog, window, cx| {
         let (send, text) = (view.clone(), input.clone());
-        let run = ask.run;
+        let (run, danger) = (ask.run, ask.danger);
         dialog
             .title(ask.title.clone())
             .w(super::dialog_w(DIALOG_W, window))
@@ -54,24 +56,29 @@ pub(super) fn open_text(
                         .child(Input::new(&input)),
                 ),
             )
-            .footer(footer(ask.confirm.clone(), move |window, cx| {
-                let value = text.read(cx).value().to_string();
-                send.update(cx, |v, cx| {
-                    run(v.client_mut(), client, &value);
-                    v.after_change(window, cx);
-                });
-            }))
+            .footer(footer(
+                ask.confirm.clone(),
+                danger,
+                cx,
+                move |window, cx| {
+                    let value = text.read(cx).value().to_string();
+                    send.update(cx, |v, cx| {
+                        run(v.client_mut(), client, &value);
+                        v.after_change(window, cx);
+                    });
+                },
+            ))
     });
 }
 
 /// Abbrechen und Bestaetigen; `confirm` schliesst den Dialog danach.
 fn footer(
     confirm: impl Into<SharedString>,
+    danger: bool,
+    cx: &App,
     run: impl Fn(&mut Window, &mut App) + 'static,
 ) -> impl IntoElement {
-    h_flex()
-        .gap_2()
-        .justify_end()
+    layout::dialog_footer(cx)
         .child(
             Button::new("people-cancel")
                 .label(t!("ui_people_dialog.cancel"))
@@ -79,7 +86,8 @@ fn footer(
         )
         .child(
             Button::new("people-confirm")
-                .primary()
+                .when(danger, ButtonVariants::danger)
+                .when(!danger, ButtonVariants::primary)
                 .label(confirm)
                 .on_click(move |_, window, cx| {
                     run(window, cx);
@@ -132,20 +140,25 @@ pub(super) fn open_ban(
         reason,
         duration: 0,
     });
-    window.open_dialog(cx, move |dialog, window, _| {
+    window.open_dialog(cx, move |dialog, window, cx| {
         let (send, form_for_send) = (view.clone(), form.clone());
         dialog
             .title(t!("ui_people_dialog.ban_title", name = name))
             .w(super::dialog_w(DIALOG_W, window))
             .child(form.clone())
-            .footer(footer(t!("ui_people_dialog.ban"), move |window, cx| {
-                let f = form_for_send.read(cx);
-                let reason = f.reason.read(cx).value().to_string();
-                let seconds = ban_durations().get(f.duration).map_or(0, |(_, s)| *s);
-                send.update(cx, |v, cx| {
-                    v.client_mut().ban(client, &reason, seconds);
-                    v.after_change(window, cx);
-                });
-            }))
+            .footer(footer(
+                t!("ui_people_dialog.ban"),
+                true,
+                cx,
+                move |window, cx| {
+                    let f = form_for_send.read(cx);
+                    let reason = f.reason.read(cx).value().to_string();
+                    let seconds = ban_durations().get(f.duration).map_or(0, |(_, s)| *s);
+                    send.update(cx, |v, cx| {
+                        v.client_mut().ban(client, &reason, seconds);
+                        v.after_change(window, cx);
+                    });
+                },
+            ))
     });
 }

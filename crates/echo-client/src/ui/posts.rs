@@ -23,6 +23,7 @@ use time::{OffsetDateTime, UtcOffset};
 
 use super::chat::linked_text;
 use super::emoji_picker::EmojiPicker;
+use super::layout;
 use super::typography::Typography as _;
 use super::user_avatar::{self, user_avatar};
 use crate::client::Client;
@@ -32,21 +33,19 @@ pub(super) const COLUMN_W: f32 = 640.0;
 const TILE_H: f32 = 180.0;
 const SINGLE_MAX_H: f32 = 360.0;
 const TILE_GAP: f32 = 4.0;
-const REACTION_H: f32 = 26.0;
-const REACTION_IMAGE: f32 = 18.0;
 /// Kacheln einer Bildergruppe; die letzte zeigt "+n".
 const TILES: usize = 4;
 /// Abstand zwischen Kreis und Name/Zeit im Kopf.
 const HEAD_GAP: f32 = 10.0;
 /// Abstand zwischen Name und Zeit; beide stehen auf einer Grundlinie.
 const NAME_GAP: f32 = 6.0;
-/// Seitlicher Innenabstand des Kanal-Schilds am Post.
+/// Innenabstand des Kanal-Schilds am Post.
 const TAG_PAD_X: f32 = 6.0;
-/// Innenabstand eines Kommentars.
-const COMMENT_PAD_X: f32 = 12.0;
-const COMMENT_PAD_Y: f32 = 8.0;
-/// Abstand zwischen Name und Text eines Kommentars und zwischen Blase und Zeile darunter.
-const COMMENT_GAP: f32 = 2.0;
+const TAG_PAD_Y: f32 = 2.0;
+/// Abstand zwischen Name und Text in der Kommentar-Blase.
+const COMMENT_INNER_GAP: f32 = 2.0;
+/// Abstand zwischen Blase, Bildern und Meta-Zeile eines Kommentars.
+const COMMENT_STACK_GAP: f32 = 6.0;
 /// Abstand zwischen Kreis und Blase eines Kommentars.
 const COMMENT_AVATAR_GAP: f32 = 8.0;
 /// Bilder im Kommentar bleiben kleiner als im Post (echo-293).
@@ -107,14 +106,17 @@ impl Look<'_> {
 }
 
 /// Eigener Innenabstand des kleinen Ghost-Knopfs neben dem Symbol.
-const DELETE_PAD: f32 = 6.0;
+const DELETE_PAD: f32 = 4.0;
 
 /// Der Kanal eines Posts als kleines Schild hinter der Zeit (echo-295).
 fn channel_tag(name: &str, cx: &App) -> AnyElement {
     div()
         .flex_none()
         .px(px(TAG_PAD_X))
+        .py(px(TAG_PAD_Y))
         .rounded_sm()
+        .border_1()
+        .border_color(cx.theme().border)
         .text_xs()
         .bg(cx.theme().muted)
         .text_color(cx.theme().muted_foreground)
@@ -152,7 +154,7 @@ fn head(
                 div().mr(px(-DELETE_PAD)).child(
                     Button::new(id)
                         .ghost()
-                        .xsmall()
+                        .small()
                         .icon(IconName::Trash)
                         .tooltip(t!("ui_posts.delete"))
                         .on_click(move |_, window, cx| on_delete(window, cx)),
@@ -217,10 +219,12 @@ pub(super) fn comment(
     let bubble = v_flex()
         .max_w_full()
         .min_w_0()
-        .gap(px(COMMENT_GAP))
-        .px(px(COMMENT_PAD_X))
-        .py(px(COMMENT_PAD_Y))
-        .rounded_2xl()
+        .gap(px(COMMENT_INNER_GAP))
+        .px(px(layout::BUBBLE_PAD_X))
+        .py(px(layout::BUBBLE_PAD_Y))
+        .rounded_lg()
+        .border_1()
+        .border_color(cx.theme().border)
         .bg(cx.theme().muted)
         .child(
             div()
@@ -239,7 +243,6 @@ pub(super) fn comment(
     let meta = h_flex()
         .items_center()
         .gap(px(NAME_GAP))
-        .pl(px(COMMENT_PAD_X))
         .meta(cx)
         .child(look.when(comment.time))
         .when(comment.own || look.may_moderate, |row| {
@@ -247,8 +250,9 @@ pub(super) fn comment(
                 Button::new(ElementId::Name(SharedString::from(format!(
                     "comment-delete-{id}"
                 ))))
-                .ghost()
+                .text()
                 .xsmall()
+                .text_color(cx.theme().muted_foreground)
                 .label(t!("ui_posts.delete"))
                 .on_click(move |_, window, cx| delete(id, window, cx)),
             )
@@ -265,7 +269,7 @@ pub(super) fn comment(
                 .flex_1()
                 .min_w_0()
                 .items_start()
-                .gap(px(COMMENT_GAP))
+                .gap(px(COMMENT_STACK_GAP))
                 .child(bubble)
                 .when(!comment.images.is_empty(), |col| {
                     col.child(div().w_full().max_w(px(COMMENT_IMAGES_W)).child(images(
@@ -312,7 +316,7 @@ fn images(
             && let ChatImageState::Ready(path) = state
             && is_gif(path)
         {
-            grid = grid.child(native_gif((key, pictures), i, path, &ready, actions));
+            grid = grid.child(native_gif((key, pictures), i, path, &ready, actions, cx));
             continue;
         }
         let tile = div()
@@ -324,6 +328,8 @@ fn images(
             .when(single, gpui_kit::Styled::w_full)
             .when(!single, |t| t.w(gpui_kit::relative(0.49)))
             .rounded_md()
+            .border_1()
+            .border_color(cx.theme().border)
             .overflow_hidden()
             .bg(cx.theme().muted)
             .flex()
@@ -384,6 +390,7 @@ fn native_gif(
     path: &PathBuf,
     ready: &[PathBuf],
     actions: &PostActions,
+    cx: &App,
 ) -> AnyElement {
     let at = ready.iter().position(|p| p == path).unwrap_or(0);
     let (all, view) = (ready.to_vec(), Rc::clone(&actions.view));
@@ -392,6 +399,10 @@ fn native_gif(
             "{key}-gif-{i}"
         ))))
         .max_w_full()
+        .rounded_md()
+        .border_1()
+        .border_color(cx.theme().border)
+        .overflow_hidden()
         .object_fit(ObjectFit::Contain)
         .cursor_pointer()
         .on_click(move |_, window, cx| view(all.clone(), at, window, cx));
@@ -454,13 +465,16 @@ fn reactions(
         let names = reaction.by.join(", ");
         let face = match look.custom(&reaction.emoji) {
             Some(path) => img(path)
-                .size(px(REACTION_IMAGE))
+                .size(px(layout::REACTION_IMAGE))
                 .object_fit(ObjectFit::Contain)
                 .into_any_element(),
             None => div().child(reaction.emoji.clone()).into_any_element(),
         };
         let (border, fill) = if mine {
-            (cx.theme().primary, cx.theme().primary.opacity(0.12))
+            (
+                cx.theme().primary,
+                cx.theme().primary.opacity(layout::OWN_TINT),
+            )
         } else {
             (cx.theme().border, cx.theme().background)
         };
@@ -468,7 +482,7 @@ fn reactions(
         row = row.child(
             h_flex()
                 .id(("reaction", i))
-                .h(px(REACTION_H))
+                .h(px(layout::REACTION_H))
                 .px_2()
                 .gap_1()
                 .rounded_full()
@@ -477,6 +491,7 @@ fn reactions(
                 .bg(fill)
                 .text_sm()
                 .cursor_pointer()
+                .hover(|s| s.bg(cx.theme().accent))
                 .tooltip(move |window, cx| Tooltip::new(names.clone()).build(window, cx))
                 .child(face)
                 .child(reaction.by.len().to_string())
@@ -496,6 +511,8 @@ fn reactions(
         ))))
         .ghost()
         .small()
+        .h(px(layout::REACTION_H))
+        .rounded_full()
         .label("🙂")
         .tooltip(t!("ui_posts.react")),
     )
