@@ -192,10 +192,10 @@ impl ChatImageLoader {
             return None;
         }
         let thumb = thumbnail_path(full);
-        let shown = if thumb.is_file() {
-            thumb
-        } else if is_gif(full) {
+        let shown = if is_gif(full) {
             full.to_owned()
+        } else if thumb.is_file() {
+            thumb
         } else {
             return None;
         };
@@ -432,6 +432,24 @@ mod tests {
         assert_eq!(
             loader.request(&archive, &picture),
             ChatImageState::Ready(thumb)
+        );
+    }
+
+    #[tokio::test]
+    async fn a_cached_gif_stays_original_even_with_a_stale_thumbnail() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let cache = ChatImageCache::new(dir.path().join("bilder"));
+        let full = cache.path_of("cafe").unwrap();
+        std::fs::create_dir_all(full.parent().unwrap()).unwrap();
+        std::fs::write(&full, b"GIF89a").unwrap();
+        std::fs::write(thumbnail_path(&full), b"stale").unwrap();
+        let loader =
+            ChatImageLoader::new(cache, tokio::runtime::Handle::current(), |_, _, _| async {
+                unreachable!("GIF liegt schon im Cache")
+            });
+        assert_eq!(
+            loader.request(&ChatArchive::server(), &image("cafe")),
+            ChatImageState::Ready(full)
         );
     }
 }

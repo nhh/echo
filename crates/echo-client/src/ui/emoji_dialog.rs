@@ -128,9 +128,15 @@ fn emoji_row(
         .items_center()
         .justify_center();
     let preview = match state {
-        Some(ChatImageState::Ready(path)) => {
-            preview.child(img(path).size_full().object_fit(ObjectFit::Contain))
-        }
+        Some(ChatImageState::Ready(path)) => preview.child(
+            img(path)
+                // Mit Id spielt GPUI animierte GIF-Emojis ab.
+                .id(ElementId::Name(SharedString::from(format!(
+                    "emoji-preview-{name}"
+                ))))
+                .size_full()
+                .object_fit(ObjectFit::Contain),
+        ),
         Some(ChatImageState::Failed(_)) => preview.child(Icon::new(IconName::ImageOff)),
         _ => {
             preview.child(Icon::new(IconName::LoaderCircle).text_color(cx.theme().muted_foreground))

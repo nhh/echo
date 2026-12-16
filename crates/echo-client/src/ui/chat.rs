@@ -22,11 +22,12 @@ use gpui_kit::component::tab::{Tab, TabBar};
 use gpui_kit::component::{ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _};
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::{
-    AnyElement, App, AppContext as _, ClipboardEntry, ClipboardItem, Context, Entity, EventEmitter,
-    ExternalPaths, HighlightStyle, Hsla, ImageFormat, InteractiveElement as _, InteractiveText,
-    IntoElement, ObjectFit, ParentElement as _, PathPromptOptions, Pixels, Render, ScrollHandle,
-    StatefulInteractiveElement as _, Styled as _, StyledImage as _, StyledText, Subscription,
-    UnderlineStyle, Window, div, img, point, prelude::FluentBuilder as _, px,
+    AnyElement, App, AppContext as _, ClipboardEntry, ClipboardItem, Context, ElementId, Entity,
+    EventEmitter, ExternalPaths, HighlightStyle, Hsla, ImageFormat, InteractiveElement as _,
+    InteractiveText, IntoElement, ObjectFit, ParentElement as _, PathPromptOptions, Pixels, Render,
+    ScrollHandle, SharedString, StatefulInteractiveElement as _, Styled as _, StyledImage as _,
+    StyledText, Subscription, UnderlineStyle, Window, div, img, point, prelude::FluentBuilder as _,
+    px,
 };
 use time::{Date, OffsetDateTime, UtcOffset};
 
@@ -191,8 +192,11 @@ fn local(line: &ChatLine, offset: UtcOffset) -> OffsetDateTime {
 /// [`IMAGE_MAX_H`], Seitenverhaeltnis gehalten, nie vergroessert.
 #[must_use]
 pub(crate) fn fit_image(width: u32, height: u32) -> (f32, f32) {
+    if width == 0 || height == 0 {
+        return (IMAGE_MAX_W, IMAGE_MAX_H);
+    }
     #[allow(clippy::cast_precision_loss)] // Bildseiten bis 16384 passen genau.
-    let (w, h) = (width.max(1) as f32, height.max(1) as f32);
+    let (w, h) = (width as f32, height as f32);
     let scale = (IMAGE_MAX_W / w).min(IMAGE_MAX_H / h).min(1.0);
     (w * scale, h * scale)
 }
@@ -628,6 +632,11 @@ impl ChatPane {
             let names = reaction.by.join(", ");
             let face = match self.custom_image(&reaction.emoji) {
                 Some(path) => img(path)
+                    // Mit Id spielt GPUI animierte GIF-Emojis ab.
+                    .id(ElementId::Name(SharedString::from(format!(
+                        "chat-reaction-img-{}-{i}",
+                        line.seq
+                    ))))
                     .size(px(layout::REACTION_IMAGE))
                     .object_fit(ObjectFit::Contain)
                     .into_any_element(),
@@ -939,16 +948,17 @@ pub(super) fn linked_text(id: gpui_kit::ElementId, text: &str, cx: &App) -> AnyE
 }
 
 /// Ein Bild im Verlauf: Platz nach den Massen des Absenders, damit nichts
-/// springt; ein Klick oeffnet es im Bildbetrachter des Systems.
+/// springt; ein Klick oeffnet es in der Vollbild-Ansicht.
 fn picture(line: &ChatLine, state: &ChatImageState, cx: &Context<ChatPane>) -> AnyElement {
     let (w, h) = line
         .image
         .as_ref()
         .map_or((IMAGE_MAX_W, IMAGE_MAX_H), |i| fit_image(i.width, i.height));
     let frame = div()
+        .relative()
         .w(px(w))
         .max_w_full()
-        .h(px(h))
+        .aspect_ratio(w / h)
         .mt_1()
         .rounded_md()
         .overflow_hidden()
@@ -966,7 +976,15 @@ fn picture(line: &ChatLine, state: &ChatImageState, cx: &Context<ChatPane>) -> A
                         index: 0,
                     });
                 }))
-                .child(img(path.clone()).size_full().object_fit(ObjectFit::Contain))
+                .child(
+                    img(path.clone())
+                        // Mit Id spielt GPUI ein GIF ab, ohne nur das erste Bild.
+                        .id(("chat-img", line.seq.unsigned_abs()))
+                        .absolute()
+                        .inset_0()
+                        .size_full()
+                        .object_fit(ObjectFit::Contain),
+                )
                 .into_any_element()
         }
         ChatImageState::Loading => frame
@@ -986,8 +1004,8 @@ fn picture(line: &ChatLine, state: &ChatImageState, cx: &Context<ChatPane>) -> A
     }
 }
 
-/// Bis zu vier Kacheln; die vierte zeigt, wie viele noch kommen. Ein
-/// Klick oeffnet die Galerie an diesem Bild.
+/// Bis zu vier Kacheln im zweispaltigen Raster; die vierte zeigt, wie viele
+/// noch kommen. Ein Klick oeffnet die Galerie an diesem Bild.
 fn gallery(
     index: usize,
     items: &[(ChatLine, ChatImageState)],
@@ -1001,62 +1019,78 @@ fn gallery(
             _ => None,
         })
         .collect();
-    let mut grid = h_flex()
+    let mut grid = v_flex()
         .id(("gallery", index))
         .mt_1()
         .w(px(IMAGE_MAX_W))
         .max_w_full()
-        .flex_wrap()
         .gap(px(TILE_GAP));
-    for (i, (_, state)) in items.iter().take(shown).enumerate() {
-        let tile = div()
-            .id(("tile", i))
-            .relative()
-            .w(px((IMAGE_MAX_W - TILE_GAP) / 2.0))
-            .h(px(TILE_H))
-            .rounded_md()
-            .border_1()
-            .border_color(cx.theme().border)
-            .overflow_hidden()
-            .bg(cx.theme().muted)
-            .flex()
-            .items_center()
-            .justify_center();
-        let tile = match state {
-            ChatImageState::Ready(path) => {
-                let at = ready.iter().position(|p| p == path).unwrap_or(0);
-                let images = ready.clone();
-                tile.cursor_pointer()
-                    .on_click(cx.listener(move |_, _, _, cx| {
-                        cx.emit(ChatEvent::View {
-                            images: images.clone(),
-                            index: at,
-                        });
-                    }))
-                    .child(img(path.clone()).size_full().object_fit(ObjectFit::Cover))
-            }
-            ChatImageState::Loading => tile
-                .child(Icon::new(IconName::LoaderCircle).text_color(cx.theme().muted_foreground)),
-            ChatImageState::Failed(_) => {
-                tile.child(Icon::new(IconName::ImageOff).text_color(cx.theme().muted_foreground))
-            }
-        };
-        let last = i + 1 == shown;
-        grid = grid.child(tile.when(last && more > 0, |t| {
-            t.child(
-                div()
-                    .absolute()
-                    .inset_0()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .bg(gpui_kit::black().opacity(0.55))
-                    .text_color(gpui_kit::white())
-                    .text_xl()
-                    .font_semibold()
-                    .child(format!("+{more}")),
-            )
-        }));
+    for (row_idx, chunk) in items[..shown].chunks(2).enumerate() {
+        let mut row = h_flex().w_full().gap(px(TILE_GAP));
+        for (offset, (line, state)) in chunk.iter().enumerate() {
+            let i = row_idx * 2 + offset;
+            let tile = div()
+                .id(("tile", i))
+                .relative()
+                .flex_1()
+                .min_w_0()
+                .h(px(TILE_H))
+                .rounded_md()
+                .border_1()
+                .border_color(cx.theme().border)
+                .overflow_hidden()
+                .bg(cx.theme().muted)
+                .flex()
+                .items_center()
+                .justify_center();
+            let tile = match state {
+                ChatImageState::Ready(path) => {
+                    let at = ready.iter().position(|p| p == path).unwrap_or(0);
+                    let images = ready.clone();
+                    tile.cursor_pointer()
+                        .on_click(cx.listener(move |_, _, _, cx| {
+                            cx.emit(ChatEvent::View {
+                                images: images.clone(),
+                                index: at,
+                            });
+                        }))
+                        .child(
+                            img(path.clone())
+                                // Mit Id spielt GPUI ein GIF ab, ohne nur das erste Bild.
+                                .id(("chat-tile-img", line.seq.unsigned_abs()))
+                                .absolute()
+                                .inset_0()
+                                .size_full()
+                                .object_fit(ObjectFit::Cover),
+                        )
+                }
+                ChatImageState::Loading => tile.child(
+                    Icon::new(IconName::LoaderCircle).text_color(cx.theme().muted_foreground),
+                ),
+                ChatImageState::Failed(_) => tile
+                    .child(Icon::new(IconName::ImageOff).text_color(cx.theme().muted_foreground)),
+            };
+            let last = i + 1 == shown;
+            row = row.child(tile.when(last && more > 0, |t| {
+                t.child(
+                    div()
+                        .absolute()
+                        .inset_0()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .bg(gpui_kit::black().opacity(0.55))
+                        .text_color(gpui_kit::white())
+                        .text_xl()
+                        .font_semibold()
+                        .child(format!("+{more}")),
+                )
+            }));
+        }
+        if chunk.len() == 1 {
+            row = row.child(div().flex_1().min_w_0());
+        }
+        grid = grid.child(row);
     }
     grid.into_any_element()
 }
@@ -1250,7 +1284,7 @@ mod tests {
         assert_eq!(fit_image(100, 50), (100.0, 50.0));
         assert_eq!(fit_image(720, 280), (360.0, 140.0));
         assert_eq!(fit_image(280, 560), (140.0, 280.0));
-        assert_eq!(fit_image(0, 0), (1.0, 1.0));
+        assert_eq!(fit_image(0, 0), (IMAGE_MAX_W, IMAGE_MAX_H));
     }
 
     #[test]

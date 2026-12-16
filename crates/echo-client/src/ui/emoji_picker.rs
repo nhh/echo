@@ -108,6 +108,8 @@ impl Render for EmojiPicker {
             let pick = code.clone();
             let face = match path {
                 Some(path) => img(path.clone())
+                    // Mit Id spielt GPUI animierte GIF-Emojis ab.
+                    .id(("picker-custom-img", i))
                     .size(px(CUSTOM_IMAGE))
                     .object_fit(ObjectFit::Contain)
                     .into_any_element(),

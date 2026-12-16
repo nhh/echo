@@ -30,8 +30,12 @@ use crate::client::Client;
 
 /// Breite der Spalte, in der Posts stehen; breiter liest sich schlecht.
 pub(super) const COLUMN_W: f32 = 640.0;
+/// Nutzbare Breite innerhalb einer Post-Karte fuer Einzelbilder.
+const POST_IMAGES_W: f32 = 608.0;
 const TILE_H: f32 = 180.0;
 const SINGLE_MAX_H: f32 = 360.0;
+const COMMENT_SINGLE_MAX_H: f32 = 220.0;
+const COMMENT_TILE_H: f32 = 128.0;
 const TILE_GAP: f32 = 4.0;
 /// Kacheln einer Bildergruppe; die letzte zeigt "+n".
 const TILES: usize = 4;
@@ -201,6 +205,7 @@ pub(super) fn post_body(
             col.child(images(
                 &format!("post-{id}"),
                 &post.images,
+                POST_IMAGE_BOUNDS,
                 look,
                 actions,
                 cx,
@@ -281,6 +286,7 @@ pub(super) fn comment(
                     col.child(div().w_full().max_w(px(COMMENT_IMAGES_W)).child(images(
                         &format!("comment-{id}"),
                         &comment.images,
+                        COMMENT_IMAGE_BOUNDS,
                         look,
                         actions,
                         cx,
@@ -291,12 +297,44 @@ pub(super) fn comment(
         .into_any_element()
 }
 
-/// Ein Bild gross, mehrere als Kacheln; ein Klick zeigt sie gross.
-/// Die Bilder eines Posts oder Kommentars; `key` macht die Element-Ids
-/// eindeutig (`post-3`, `comment-7`).
+/// Grenzen fuer Bildvorschauen im Post oder Kommentar.
+#[derive(Clone, Copy)]
+struct ImageBounds {
+    max_w: f32,
+    max_h: f32,
+    tile_h: f32,
+}
+
+const POST_IMAGE_BOUNDS: ImageBounds = ImageBounds {
+    max_w: POST_IMAGES_W,
+    max_h: SINGLE_MAX_H,
+    tile_h: TILE_H,
+};
+
+const COMMENT_IMAGE_BOUNDS: ImageBounds = ImageBounds {
+    max_w: COMMENT_IMAGES_W,
+    max_h: COMMENT_SINGLE_MAX_H,
+    tile_h: COMMENT_TILE_H,
+};
+
+/// Skaliert ein Einzelbild proportional in `(max_w, max_h)`, ohne kleine
+/// Bilder zu vergroessern; `None`, wenn keine Masse bekannt sind.
+fn fit_preview(width: u32, height: u32, max_w: f32, max_h: f32) -> Option<(f32, f32)> {
+    if width == 0 || height == 0 {
+        return None;
+    }
+    #[allow(clippy::cast_precision_loss)] // Bildseiten bis 16384 passen genau.
+    let (w, h) = (width as f32, height as f32);
+    let scale = (max_w / w).min(max_h / h).min(1.0);
+    Some((w * scale, h * scale))
+}
+
+/// Ein Bild proportional, mehrere als zweispaltiges Raster; ein Klick zeigt sie gross.
+/// `key` macht die Element-Ids eindeutig (`post-3`, `comment-7`).
 fn images(
     key: &str,
     pictures: &[ChatImage],
+    bounds: ImageBounds,
     look: &Look<'_>,
     actions: &PostActions,
     cx: &App,
@@ -309,121 +347,225 @@ fn images(
             _ => None,
         })
         .collect();
-    let single = states.len() == 1;
+    if states.len() == 1 {
+        return single_image(
+            key,
+            pictures.first(),
+            &states[0],
+            &ready,
+            bounds,
+            actions,
+            cx,
+        );
+    }
     let shown = states.len().min(TILES);
     let more = states.len().saturating_sub(TILES);
-    let mut grid = h_flex()
+    let mut grid = v_flex()
         .id(ElementId::Name(SharedString::from(format!("{key}-images"))))
         .w_full()
-        .flex_wrap()
         .gap(px(TILE_GAP));
-    for (i, state) in states.iter().take(shown).enumerate() {
-        if single
-            && let ChatImageState::Ready(path) = state
-            && is_gif(path)
-        {
-            grid = grid.child(native_gif((key, pictures), i, path, &ready, actions, cx));
-            continue;
+    for (row_idx, chunk) in states[..shown].chunks(2).enumerate() {
+        let mut row = h_flex().w_full().gap(px(TILE_GAP));
+        for (offset, state) in chunk.iter().enumerate() {
+            let i = row_idx * 2 + offset;
+            let badge = (i + 1 == shown && more > 0).then_some(more);
+            row = row.child(image_tile(
+                key,
+                i,
+                state,
+                &ready,
+                bounds.tile_h,
+                badge,
+                actions,
+                cx,
+            ));
         }
-        let tile = div()
-            .id(ElementId::Name(SharedString::from(format!(
-                "{key}-tile-{i}"
-            ))))
-            .relative()
-            .h(px(if single { SINGLE_MAX_H } else { TILE_H }))
-            .when(single, gpui_kit::Styled::w_full)
-            .when(!single, |t| t.w(gpui_kit::relative(0.49)))
-            .rounded_md()
-            .border_1()
-            .border_color(cx.theme().border)
-            .overflow_hidden()
-            .bg(cx.theme().muted)
-            .flex()
-            .items_center()
-            .justify_center();
-        let tile = match state {
-            ChatImageState::Ready(path) => {
-                let at = ready.iter().position(|p| p == path).unwrap_or(0);
-                let (all, view) = (ready.clone(), Rc::clone(&actions.view));
-                tile.cursor_pointer()
-                    .on_click(move |_, window, cx| view(all.clone(), at, window, cx))
-                    .child(
-                        img(path.clone())
-                            // Mit Id spielt GPUI ein GIF ab, ohne nur das erste Bild.
-                            .id(ElementId::Name(SharedString::from(format!(
-                                "{key}-img-{i}"
-                            ))))
-                            .size_full()
-                            .object_fit(if single {
-                                ObjectFit::Contain
-                            } else {
-                                ObjectFit::Cover
-                            }),
-                    )
-            }
-            ChatImageState::Loading => tile
-                .child(Icon::new(IconName::LoaderCircle).text_color(cx.theme().muted_foreground)),
-            ChatImageState::Failed(_) => {
-                tile.child(Icon::new(IconName::ImageOff).text_color(cx.theme().muted_foreground))
-            }
-        };
-        let last = i + 1 == shown;
-        grid = grid.child(tile.when(last && more > 0, |t| {
-            t.child(
-                div()
-                    .absolute()
-                    .inset_0()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .bg(gpui_kit::black().opacity(0.55))
-                    .text_color(gpui_kit::white())
-                    .text_xl()
-                    .font_semibold()
-                    .child(format!("+{more}")),
-            )
-        }));
+        if chunk.len() == 1 {
+            row = row.child(div().flex_1().min_w_0());
+        }
+        grid = grid.child(row);
     }
     grid.into_any_element()
 }
 
-/// Ein GIF laeuft in seiner echten Groesse (echo-292): hoechstens auf die
-/// Kartenbreite verkleinert, nie vergroessert. Ohne Element-Id spielt GPUI
-/// nur das erste Bild ab.
-fn native_gif(
-    (key, pictures): (&str, &[ChatImage]),
+fn single_image(
+    key: &str,
+    meta: Option<&ChatImage>,
+    state: &ChatImageState,
+    ready: &[PathBuf],
+    bounds: ImageBounds,
+    actions: &PostActions,
+    cx: &App,
+) -> AnyElement {
+    let fitted = meta.and_then(|m| fit_preview(m.width, m.height, bounds.max_w, bounds.max_h));
+    if let ChatImageState::Ready(path) = state
+        && is_gif(path)
+    {
+        return native_gif(key, fitted, path, ready, bounds, actions, cx);
+    }
+    let frame = div()
+        .id(ElementId::Name(SharedString::from(format!("{key}-tile-0"))))
+        .relative()
+        .rounded_md()
+        .border_1()
+        .border_color(cx.theme().border)
+        .overflow_hidden()
+        .bg(cx.theme().muted)
+        .flex()
+        .items_center()
+        .justify_center();
+    let frame = match fitted {
+        Some((w, h)) => frame.w(px(w)).max_w_full().aspect_ratio(w / h),
+        None => frame.w_full().h(px(bounds.max_h)),
+    };
+    match state {
+        ChatImageState::Ready(path) => {
+            let at = ready.iter().position(|p| p == path).unwrap_or(0);
+            let (all, view) = (ready.to_vec(), Rc::clone(&actions.view));
+            frame
+                .cursor_pointer()
+                .on_click(move |_, window, cx| view(all.clone(), at, window, cx))
+                .child(
+                    img(path.clone())
+                        // Mit Id spielt GPUI ein GIF ab, ohne nur das erste Bild.
+                        .id(ElementId::Name(SharedString::from(format!("{key}-img-0"))))
+                        .absolute()
+                        .inset_0()
+                        .size_full()
+                        .object_fit(ObjectFit::Contain),
+                )
+        }
+        ChatImageState::Loading => {
+            frame.child(Icon::new(IconName::LoaderCircle).text_color(cx.theme().muted_foreground))
+        }
+        ChatImageState::Failed(_) => {
+            frame.child(Icon::new(IconName::ImageOff).text_color(cx.theme().muted_foreground))
+        }
+    }
+    .into_any_element()
+}
+
+#[allow(clippy::too_many_arguments)]
+fn image_tile(
+    key: &str,
     i: usize,
+    state: &ChatImageState,
+    ready: &[PathBuf],
+    tile_h: f32,
+    more: Option<usize>,
+    actions: &PostActions,
+    cx: &App,
+) -> AnyElement {
+    let tile = div()
+        .id(ElementId::Name(SharedString::from(format!(
+            "{key}-tile-{i}"
+        ))))
+        .relative()
+        .flex_1()
+        .min_w_0()
+        .h(px(tile_h))
+        .rounded_md()
+        .border_1()
+        .border_color(cx.theme().border)
+        .overflow_hidden()
+        .bg(cx.theme().muted)
+        .flex()
+        .items_center()
+        .justify_center();
+    let tile = match state {
+        ChatImageState::Ready(path) => {
+            let at = ready.iter().position(|p| p == path).unwrap_or(0);
+            let (all, view) = (ready.to_vec(), Rc::clone(&actions.view));
+            tile.cursor_pointer()
+                .on_click(move |_, window, cx| view(all.clone(), at, window, cx))
+                .child(
+                    img(path.clone())
+                        // Mit Id spielt GPUI ein GIF ab, ohne nur das erste Bild.
+                        .id(ElementId::Name(SharedString::from(format!(
+                            "{key}-img-{i}"
+                        ))))
+                        .absolute()
+                        .inset_0()
+                        .size_full()
+                        .object_fit(ObjectFit::Cover),
+                )
+        }
+        ChatImageState::Loading => {
+            tile.child(Icon::new(IconName::LoaderCircle).text_color(cx.theme().muted_foreground))
+        }
+        ChatImageState::Failed(_) => {
+            tile.child(Icon::new(IconName::ImageOff).text_color(cx.theme().muted_foreground))
+        }
+    };
+    tile.when_some(more, |t, extra| {
+        t.child(
+            div()
+                .absolute()
+                .inset_0()
+                .flex()
+                .items_center()
+                .justify_center()
+                .bg(gpui_kit::black().opacity(0.55))
+                .text_color(gpui_kit::white())
+                .text_xl()
+                .font_semibold()
+                .child(format!("+{extra}")),
+        )
+    })
+    .into_any_element()
+}
+
+/// Ein GIF laeuft in seiner echten Groesse (echo-292), hoechstens auf die
+/// Kartenbreite und Maximalhoehe verkleinert, nie vergroessert. Ohne Element-Id
+/// spielt GPUI nur das erste Bild ab.
+fn native_gif(
+    key: &str,
+    fitted: Option<(f32, f32)>,
     path: &PathBuf,
     ready: &[PathBuf],
+    bounds: ImageBounds,
     actions: &PostActions,
     cx: &App,
 ) -> AnyElement {
     let at = ready.iter().position(|p| p == path).unwrap_or(0);
     let (all, view) = (ready.to_vec(), Rc::clone(&actions.view));
-    let mut gif = img(path.clone())
+    let frame = div()
         .id(ElementId::Name(SharedString::from(format!(
-            "{key}-gif-{i}"
+            "{key}-gif-box"
         ))))
-        .max_w_full()
+        .relative()
         .rounded_md()
         .border_1()
         .border_color(cx.theme().border)
         .overflow_hidden()
-        .object_fit(ObjectFit::Contain)
         .cursor_pointer()
         .on_click(move |_, window, cx| view(all.clone(), at, window, cx));
-    // Groessen ueber u16 gibt es bei GIFs nicht; dann bleibt die Groesse,
-    // die GPUI aus der Datei liest.
-    let size = pictures.get(i).and_then(|m| {
-        Some((
-            f32::from(u16::try_from(m.width).ok()?),
-            f32::from(u16::try_from(m.height).ok()?),
-        ))
-    });
-    if let Some((w, h)) = size.filter(|(w, h)| *w > 0.0 && *h > 0.0) {
-        gif = gif.w(px(w)).max_w_full().aspect_ratio(w / h);
+    match fitted {
+        Some((w, h)) => frame
+            .w(px(w))
+            .max_w_full()
+            .aspect_ratio(w / h)
+            .child(
+                img(path.clone())
+                    .id(ElementId::Name(SharedString::from(format!("{key}-gif-0"))))
+                    .absolute()
+                    .inset_0()
+                    .size_full()
+                    .object_fit(ObjectFit::Contain),
+            )
+            .into_any_element(),
+        None => frame
+            .max_w_full()
+            .max_h(px(bounds.max_h))
+            .child(
+                img(path.clone())
+                    .id(ElementId::Name(SharedString::from(format!("{key}-gif-0"))))
+                    .max_w_full()
+                    .max_h(px(bounds.max_h))
+                    .object_fit(ObjectFit::Contain),
+            )
+            .into_any_element(),
     }
-    gif.into_any_element()
 }
 
 /// Ob die Datei ein GIF ist; der Cache speichert Bilder ohne Endung, also
@@ -471,6 +613,10 @@ fn reactions(
         let names = reaction.by.join(", ");
         let face = match look.custom(&reaction.emoji) {
             Some(path) => img(path)
+                // Mit Id spielt GPUI animierte GIF-Emojis ab.
+                .id(ElementId::Name(SharedString::from(format!(
+                    "post-reaction-img-{post}-{comment}-{i}"
+                ))))
                 .size(px(layout::REACTION_IMAGE))
                 .object_fit(ObjectFit::Contain)
                 .into_any_element(),
@@ -528,7 +674,7 @@ fn reactions(
 
 #[cfg(test)]
 mod tests {
-    use super::is_gif;
+    use super::{COMMENT_IMAGE_BOUNDS, POST_IMAGE_BOUNDS, fit_preview, is_gif};
 
     #[test]
     fn is_gif_reads_the_signature_not_the_name() {
@@ -540,5 +686,31 @@ mod tests {
         assert!(is_gif(&gif));
         assert!(!is_gif(&png));
         assert!(!is_gif(&dir.path().join("fehlt")));
+    }
+
+    #[test]
+    fn fit_preview_respects_aspect_and_bounds() {
+        // Kleine Bilder bleiben originalgross.
+        assert_eq!(
+            fit_preview(240, 180, POST_IMAGE_BOUNDS.max_w, POST_IMAGE_BOUNDS.max_h),
+            Some((240.0, 180.0))
+        );
+        // Hochformat begrenzt ueber die Hoehe statt abgeschnitten zu werden.
+        let (w, h) =
+            fit_preview(900, 1600, POST_IMAGE_BOUNDS.max_w, POST_IMAGE_BOUNDS.max_h).unwrap();
+        assert!((h - POST_IMAGE_BOUNDS.max_h).abs() < 0.01);
+        assert!((w / h - 9.0 / 16.0).abs() < 0.01);
+        // Kommentar-Bilder bleiben kompakt.
+        let (w, h) = fit_preview(
+            1600,
+            900,
+            COMMENT_IMAGE_BOUNDS.max_w,
+            COMMENT_IMAGE_BOUNDS.max_h,
+        )
+        .unwrap();
+        assert!((w - COMMENT_IMAGE_BOUNDS.max_w).abs() < 0.01);
+        assert!((h - 180.0).abs() < 0.01);
+        // Fehlende Masse ergeben None.
+        assert_eq!(fit_preview(0, 100, 600.0, 360.0), None);
     }
 }

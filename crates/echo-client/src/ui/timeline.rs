@@ -138,8 +138,8 @@ impl ClientView {
     pub(super) fn open_thread(post: i64, window: &mut Window, cx: &mut Context<Self>) {
         let view = cx.entity();
         let pane = cx.new(|cx| ThreadPane::new(view, post, window, cx));
-        let width = f32::from(window.viewport_size().width).min(THREAD_W);
-        window.open_sheet(cx, move |sheet, _, _| {
+        window.open_sheet(cx, move |sheet, window, _| {
+            let width = f32::from(window.viewport_size().width).min(THREAD_W);
             sheet
                 .title(t!("ui_timeline.thread"))
                 .size(px(width))
@@ -635,7 +635,9 @@ impl Render for ThreadPane {
         let composer = self.composer(cx);
         v_flex()
             .id("thread")
-            .size_full()
+            .w_full()
+            .pt_1()
+            .pb_4()
             .gap_4()
             .child(body)
             .child(

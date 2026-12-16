@@ -48,7 +48,7 @@ use gpui_kit::component::{
 use gpui_kit::{
     AppContext as _, AsyncWindowContext, Context, Entity, InteractiveElement as _, IntoElement,
     ParentElement as _, Render, Styled as _, Subscription, WeakEntity, Window, WindowAppearance,
-    div, prelude::FluentBuilder as _, px,
+    deferred, div, prelude::FluentBuilder as _, px,
 };
 use rust_i18n::t;
 use tokio::sync::Notify;
@@ -537,7 +537,11 @@ impl Render for ClientView {
             .size_full()
             .relative()
             .child(layout)
-            .children(self.viewer.clone())
+            .when_some(self.viewer.clone(), |root, viewer| {
+                // Ueber Root-Sheets, damit Bilder aus dem Thread-Drawer
+                // nicht hinter dem Drawer aufgehen.
+                root.child(deferred(viewer).with_priority(10))
+            })
     }
 }
 

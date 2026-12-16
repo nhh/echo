@@ -8,8 +8,8 @@
 
 use std::rc::Rc;
 
-use gpui_kit::App;
 use gpui_kit::component::{Theme, ThemeConfig, ThemeConfigColors, ThemeRegistry};
+use gpui_kit::{App, px};
 use serde_json::{Map, Value};
 
 /// Schrift auf allen Flaechen.
@@ -80,7 +80,12 @@ pub(crate) fn install(cx: &mut App) {
         .as_ref()
         .clone();
     let dark = Rc::new(dark_gray(base));
-    Theme::update(cx, |theme| theme.dark_theme = dark);
+    Theme::update(cx, |theme| {
+        theme.dark_theme = dark;
+        // echo nutzt die native Titelleiste des Systems, nicht gpui-kits
+        // eigene TitleBar: der Drawer reicht bis an den oberen Fensterrand.
+        theme.sheet.margin_top = px(0.0);
+    });
 }
 
 /// Das eingebaute dunkle Theme mit den Flaechen aus `DARK_GRAY`.
