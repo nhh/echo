@@ -892,9 +892,11 @@ fn bubble(own: bool, body: AnyElement, cx: &Context<ChatPane>) -> AnyElement {
         (theme.muted, theme.border)
     };
     h_flex()
+        .min_w_0()
         .child(
             div()
-                .max_w_full()
+                .max_w(px(layout::BUBBLE_MAX_W))
+                .min_w_0()
                 .mt(px(layout::BUBBLE_GAP))
                 .px(px(layout::BUBBLE_PAD_X))
                 .py(px(layout::BUBBLE_PAD_Y))

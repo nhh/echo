@@ -145,7 +145,13 @@ fn empty(cx: &mut Context<ClientView>) -> AnyElement {
         .items_center()
         .justify_center()
         .text_color(cx.theme().muted_foreground)
-        .child(div().font_semibold().child(t!("ui_files.empty")))
+        .child(layout::empty_badge(IconName::FolderOpen, cx))
+        .child(
+            div()
+                .text_color(cx.theme().foreground)
+                .font_semibold()
+                .child(t!("ui_files.empty")),
+        )
         .child(
             h_flex().gap_1().child(t!("ui_files.empty_drop")).child(
                 h_flex()

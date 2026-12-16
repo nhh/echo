@@ -17,7 +17,7 @@ use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::{
     App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
     ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Styled as _,
-    Subscription, Window, div, px,
+    Subscription, Window, div, prelude::FluentBuilder as _, px,
 };
 
 use rust_i18n::t;
@@ -401,13 +401,20 @@ impl SettingsForm {
             )
             .child(
                 Field::new().label_indent(false).child(
-                    Switch::new("join-sounds")
-                        .label(t!("ui_settings.join_sounds").into_owned())
-                        .checked(d.sounds.join_leave)
-                        .on_click(cx.listener(|this, on: &bool, _, cx| {
-                            this.draft.sounds.join_leave = *on;
-                            this.preview(cx);
-                        })),
+                    div()
+                        .w_full()
+                        .pt_3()
+                        .border_t_1()
+                        .border_color(cx.theme().border)
+                        .child(
+                            Switch::new("join-sounds")
+                                .label(t!("ui_settings.join_sounds").into_owned())
+                                .checked(d.sounds.join_leave)
+                                .on_click(cx.listener(|this, on: &bool, _, cx| {
+                                    this.draft.sounds.join_leave = *on;
+                                    this.preview(cx);
+                                })),
+                        ),
                 ),
             )
             .child(
@@ -422,9 +429,18 @@ impl SettingsForm {
                 ),
             )
             .child(
-                Field::new()
-                    .label_indent(false)
-                    .child(div().note(cx).child(t!("ui_settings.hint").into_owned())),
+                Field::new().label_indent(false).child(
+                    div()
+                        .w_full()
+                        .px_3()
+                        .py_2()
+                        .rounded_md()
+                        .border_1()
+                        .border_color(cx.theme().border)
+                        .bg(cx.theme().muted)
+                        .note(cx)
+                        .child(t!("ui_settings.hint").into_owned()),
+                ),
             )
     }
 }
@@ -454,12 +470,20 @@ impl Render for SettingsForm {
                 .max_h(viewport.height - px(DIALOG_CHROME_H))
                 .overflow_y_scroll()
         } else {
-            h_flex().id("settings-body").items_start()
+            h_flex().id("settings-body").items_stretch()
         };
+        let border = cx.theme().border;
         layout
             .pt_1()
-            .gap_8()
-            .child(v_flex().flex_1().gap_3().child(sound_heading).child(sound))
+            .gap_6()
+            .child(
+                v_flex()
+                    .flex_1()
+                    .gap_3()
+                    .when(!narrow, |col| col.pr_6().border_r_1().border_color(border))
+                    .child(sound_heading)
+                    .child(sound),
+            )
             .child(
                 v_flex()
                     .flex_1()

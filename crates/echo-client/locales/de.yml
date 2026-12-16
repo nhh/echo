@@ -283,6 +283,7 @@ ui_mod:
   timeline: Timeline
   chat: Chat
   files: Dateien
+  screen: Bildschirm
 ui_dock_dialog:
   docked: "Leiste zeigen: immer oben, Klicks gehen durch"
   monitor: Bildschirm
@@ -303,6 +304,10 @@ ui_screen:
   screen_of: Bildschirm von %{owner}
   stop_watching: Nicht mehr zuschauen
   waiting: Warte auf das erste Bild …
+  lobby_title: Geteilte Bildschirme im Kanal
+  watch_action: Zuschauen
+  empty_title: Kein geteilter Bildschirm
+  empty_hint: Teile deinen Bildschirm über die Leiste oder warte, bis jemand im Kanal startet.
 cli:
   expected_one_of: "eins von %{names} erwartet"
   expected_size: "BxH erwartet, nicht „%{value}“"

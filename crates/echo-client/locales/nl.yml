@@ -283,6 +283,7 @@ ui_mod:
   timeline: Tijdlijn
   chat: Chat
   files: Bestanden
+  screen: Scherm
 ui_dock_dialog:
   docked: "Balk tonen: altijd bovenop, klikken gaan erdoor"
   monitor: Scherm
@@ -303,6 +304,10 @@ ui_screen:
   screen_of: "Scherm van %{owner}"
   stop_watching: Stoppen met kijken
   waiting: Wachten op het eerste beeld …
+  lobby_title: Gedeelde schermen in dit kanaal
+  watch_action: Kijken
+  empty_title: Geen gedeeld scherm
+  empty_hint: Deel je scherm via de balk of kijk mee zodra iemand in het kanaal deelt.
 cli:
   expected_one_of: "verwacht een van %{names}"
   expected_size: "BxH verwacht, niet “%{value}”"

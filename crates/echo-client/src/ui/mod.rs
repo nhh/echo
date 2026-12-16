@@ -48,7 +48,7 @@ use gpui_kit::component::{
 use gpui_kit::{
     AppContext as _, AsyncWindowContext, Context, Entity, InteractiveElement as _, IntoElement,
     ParentElement as _, Render, Styled as _, Subscription, WeakEntity, Window, WindowAppearance,
-    div, prelude::FluentBuilder as _, px, relative,
+    div, prelude::FluentBuilder as _, px,
 };
 use rust_i18n::t;
 use tokio::sync::Notify;
@@ -72,8 +72,6 @@ const METER_REFRESH: Duration = Duration::from_millis(50);
 /// Eigenleiste nicht mehr.
 const MIN_SIDEBAR: f32 = 240.0;
 const MAX_SIDEBAR: f32 = 640.0;
-/// So viel der Hoehe bekommt ein geteilter Bildschirm; der Chat den Rest.
-const STAGE_SHARE: f32 = 0.6;
 
 /// Wie der Client gerade aussieht; fuer `--shot` und den Start.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -95,6 +93,8 @@ pub enum Scene {
     /// Der Dateibereich ist gewaehlt (im schmalen Fenster mit dem
     /// Chat-Reiter).
     Files,
+    /// Die Bildschirm-App ist offen.
+    Screen,
     /// Die Bilder des Chats gross.
     Viewer,
     /// Der Emoji-Picker an der letzten Textnachricht.
@@ -115,13 +115,16 @@ enum Feature {
     Timeline,
     Chat,
     Files,
+    /// Geteilte Bildschirme im Kanal als eigene App statt angeklebt ueber dem Inhalt.
+    Screen,
 }
 
 /// Die Apps in der Leiste, von oben nach unten.
-const APPS: [(Feature, IconName, &str); 3] = [
+const APPS: [(Feature, IconName, &str); 4] = [
     (Feature::Timeline, IconName::LayoutDashboard, "app-timeline"),
     (Feature::Chat, IconName::MessageSquare, "app-chat"),
     (Feature::Files, IconName::Folder, "app-files"),
+    (Feature::Screen, IconName::Monitor, "app-screen"),
 ];
 
 /// So heisst die App im Tooltip der Leiste.
@@ -130,6 +133,7 @@ fn feature_label(feature: Feature) -> Cow<'static, str> {
         Feature::Timeline => t!("ui_mod.timeline"),
         Feature::Chat => t!("ui_mod.chat"),
         Feature::Files => t!("ui_mod.files"),
+        Feature::Screen => t!("ui_mod.screen"),
     }
 }
 /// Der seitliche Rand fuer den Inhalt einer App.
@@ -302,6 +306,10 @@ impl ClientView {
                 self.narrow_tab = sidebar::NarrowTab::Chat;
                 self.show_feature(Feature::Files, cx);
             }
+            Scene::Screen => {
+                self.narrow_tab = sidebar::NarrowTab::Chat;
+                self.show_feature(Feature::Screen, cx);
+            }
             Scene::Dock => self.open_dock(window, cx),
             Scene::Ban => {
                 let snapshot = self.client.snapshot();
@@ -419,16 +427,28 @@ impl ClientView {
     fn show_feature(&mut self, feature: Feature, cx: &mut Context<Self>) {
         self.feature = feature;
         match feature {
-            Feature::Timeline | Feature::Chat => self.client.hide_files(),
+            Feature::Timeline | Feature::Chat | Feature::Screen => self.client.hide_files(),
             Feature::Files => self.client.show_files(),
         }
         self.client.pump();
         cx.notify();
     }
 
+    /// Schaut einem Bildschirm zu und wechselt direkt in die Bildschirm-App.
+    pub(super) fn open_screen(&mut self, stream: u16, window: &mut Window, cx: &mut Context<Self>) {
+        self.client.watch_screen(Some(stream));
+        self.show_feature(Feature::Screen, cx);
+        self.after_change(window, cx);
+    }
+
     /// Die Apps als Leiste: senkrecht zwischen Kanalbaum und Inhalt (wie
     /// die Serverliste bei Discord), im schmalen Fenster als Zeile oben.
-    fn app_bar(&self, narrow: bool, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+    fn app_bar(
+        &self,
+        narrow: bool,
+        has_live_screen: bool,
+        cx: &mut Context<Self>,
+    ) -> gpui_kit::AnyElement {
         let (button_size, icon_size) = if narrow {
             (layout::APP_BUTTON_NARROW, layout::APP_ICON_NARROW)
         } else {
@@ -456,16 +476,28 @@ impl ClientView {
             .bg(cx.theme().sidebar);
         for (feature, icon, id) in APPS {
             let selected = self.feature == feature;
-            bar = bar.child(
-                Button::new(id)
-                    .icon(Icon::new(icon).size(px(icon_size)))
-                    .w(px(button_size))
-                    .h(px(button_size))
-                    .when(selected, ButtonVariants::primary)
-                    .when(!selected, ButtonVariants::ghost)
-                    .tooltip(feature_label(feature))
-                    .on_click(cx.listener(move |this, _, _, cx| this.show_feature(feature, cx))),
-            );
+            let live = feature == Feature::Screen && has_live_screen;
+            let button = Button::new(id)
+                .icon(Icon::new(icon).size(px(icon_size)))
+                .w(px(button_size))
+                .h(px(button_size))
+                .when(selected, ButtonVariants::primary)
+                .when(!selected, ButtonVariants::ghost)
+                .tooltip(feature_label(feature))
+                .on_click(cx.listener(move |this, _, _, cx| this.show_feature(feature, cx)));
+            bar = bar.child(div().relative().child(button).when(live, |slot| {
+                slot.child(
+                    div()
+                        .absolute()
+                        .top_0p5()
+                        .right_0p5()
+                        .size(px(layout::LIVE_DOT))
+                        .rounded_full()
+                        .bg(cx.theme().success)
+                        .border_1()
+                        .border_color(cx.theme().sidebar),
+                )
+            }));
         }
         bar.into_any_element()
     }
@@ -520,10 +552,10 @@ impl ClientView {
             let streams = self.client.screen_streams();
             let watched = self.client.watched_screen();
             let image = self.stage.update(self.client.screen_picture(), window);
-            let buttons = screen::stream_buttons(&streams, watched, narrow, cx);
-            let stage = watched
-                .and_then(|id| streams.iter().find(|s| s.id == id))
-                .map(|s| screen::stage(&s.owner, image, narrow, cx));
+            let has_live_screen = streams.iter().any(|s| !s.own) || self.client.sharing();
+            let buttons = (self.feature != Feature::Screen)
+                .then(|| screen::stream_buttons(&streams, watched, narrow, cx))
+                .flatten();
             // Die erste Seite holt, wer die Timeline sieht; `want_page`
             // verhindert, dass sie doppelt unterwegs ist.
             if self.feature == Feature::Timeline && !self.client.timeline().loaded() {
@@ -533,11 +565,12 @@ impl ClientView {
                 Feature::Timeline => timeline::render(self, window, cx),
                 Feature::Chat => self.chat.clone().into_any_element(),
                 Feature::Files => files::render(self, narrow, cx),
+                Feature::Screen => screen::render(&streams, watched, image, narrow, cx),
             };
             for path in self.client.take_opened() {
                 cx.open_with_system(&path);
             }
-            let apps = self.app_bar(narrow, cx);
+            let apps = self.app_bar(narrow, has_live_screen, cx);
             let actions =
                 (self.feature == Feature::Files).then(|| files::header_actions(self, narrow, cx));
             let header = welcome::channel_header(&snapshot, buttons, actions, narrow, cx);
@@ -546,15 +579,6 @@ impl ClientView {
                 .min_w_0()
                 .min_h_0()
                 .child(header)
-                .when_some(stage, |col, stage| {
-                    col.child(
-                        div()
-                            .h(relative(STAGE_SHARE))
-                            .flex_none()
-                            .overflow_hidden()
-                            .child(stage),
-                    )
-                })
                 .child(body);
             if narrow {
                 v_flex()

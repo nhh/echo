@@ -317,7 +317,12 @@ fn filter_row(view: &ClientView, cx: &mut Context<ClientView>) -> AnyElement {
             }
             menu
         });
-    h_flex().child(menu).into_any_element()
+    h_flex()
+        .items_center()
+        .gap_3()
+        .child(menu)
+        .child(div().flex_1().h(px(1.)).bg(cx.theme().border))
+        .into_any_element()
 }
 
 /// Die Kanaele des Servers nach ID, dazu die Tags geloeschter Kanaele nach

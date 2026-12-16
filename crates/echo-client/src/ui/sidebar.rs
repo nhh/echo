@@ -65,6 +65,7 @@ pub(super) fn render(
             panel_state(view),
             top_level_rights(snapshot),
             manages_emojis(view, snapshot),
+            is_narrow,
             cx,
         ))
         .child(action_bar(&me, view.client.sharing(), cx))
@@ -85,6 +86,7 @@ pub(super) enum NarrowTab {
 fn tabs(active: NarrowTab, cx: &mut Context<ClientView>) -> impl IntoElement {
     TabBar::new("narrow")
         .underline()
+        .bg(cx.theme().sidebar)
         .px_3()
         .selected_index(usize::from(active == NarrowTab::Chat))
         .on_click(cx.listener(|this, index: &usize, _, cx| {
@@ -173,6 +175,7 @@ fn header(
     panel: PanelState,
     rights: ChannelRights,
     emoji_admin: bool,
+    narrow: bool,
     cx: &mut Context<ClientView>,
 ) -> impl IntoElement {
     let connected = info.state != ConnectionState::Disconnected;
@@ -234,7 +237,8 @@ fn header(
             )
         });
     h_flex()
-        .h(px(layout::BAR_HEADER_H))
+        .h(layout::bar_header_h(narrow))
+        .flex_none()
         .px_3()
         .gap_3()
         .border_b_1()

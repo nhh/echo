@@ -3,12 +3,16 @@
 //! Seitenleiste und Inhalt in einer Flucht liegen; Karten, Blasen und
 //! Dialog-Fusszeilen folgen demselben Raster.
 
-use gpui_kit::component::{ActiveTheme as _, h_flex};
-use gpui_kit::{App, Div, Pixels, Styled as _, px};
+use gpui_kit::assets::IconName;
+use gpui_kit::component::{ActiveTheme as _, Icon, h_flex};
+use gpui_kit::{App, Div, ParentElement as _, Pixels, Styled as _, div, px};
 
 /// Hoehe der oberen Leisten (Serverkopf und Kanalkopf), damit ihre
 /// Trennlinien buendig durchlaufen.
 pub(super) const BAR_HEADER_H: f32 = 64.0;
+/// Kompaktere Kopfleiste im schmalen Fenster, damit mehr Platz fuer den
+/// Inhalt bleibt.
+pub(super) const BAR_HEADER_NARROW_H: f32 = 52.0;
 /// Hoehe der unteren Leisten (Eigenleiste, Chat-Eingabe, Dateifuss),
 /// damit auch unten eine durchgehende Linie entsteht.
 pub(super) const BAR_FOOTER_H: f32 = 64.0;
@@ -41,6 +45,9 @@ pub(super) const CARD_PAD_Y: f32 = 14.0;
 pub(super) const BUBBLE_PAD_X: f32 = 12.0;
 pub(super) const BUBBLE_PAD_Y: f32 = 8.0;
 pub(super) const BUBBLE_GAP: f32 = 4.0;
+/// Hoechstbreite einer Textblase im Chat fuer angenehme Zeilenlaenge auf
+/// breiten Bildschirmen.
+pub(super) const BUBBLE_MAX_W: f32 = 760.0;
 /// Toenung und Rand eigener Nachrichten und Reaktionen.
 pub(super) const OWN_TINT: f32 = 0.12;
 pub(super) const OWN_BORDER_TINT: f32 = 0.28;
@@ -49,9 +56,50 @@ pub(super) const OWN_BORDER_TINT: f32 = 0.28;
 pub(super) const REACTION_H: f32 = 26.0;
 pub(super) const REACTION_IMAGE: f32 = 18.0;
 
+/// Kantenlaenge der Plakette in leeren Ansichten (Dateien, Bildschirm).
+pub(super) const EMPTY_BADGE: f32 = 48.0;
+/// Gruener Punkt fuer aktive Bildschirm-Streams in der App-Leiste.
+pub(super) const LIVE_DOT: f32 = 8.0;
+/// Hoehe eines senkrechten Trennstrichs in Kopfleisten.
+pub(super) const HEADER_DIVIDER_H: f32 = 20.0;
+
+/// Hoehe der Kopfleiste passend zur Fensterbreite.
+pub(super) fn bar_header_h(narrow: bool) -> Pixels {
+    px(if narrow {
+        BAR_HEADER_NARROW_H
+    } else {
+        BAR_HEADER_H
+    })
+}
+
 /// Der seitliche Rand fuer den Inhalt einer App.
 pub(super) fn app_inset(narrow: bool) -> Pixels {
     px(if narrow { APP_INSET_NARROW } else { APP_INSET })
+}
+
+/// Zentrierte Symbol-Plakette ueber Leerzustaenden (Dateien, Bildschirm).
+pub(super) fn empty_badge(icon: IconName, cx: &App) -> Div {
+    div()
+        .size(px(EMPTY_BADGE))
+        .mb_2()
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded_xl()
+        .border_1()
+        .border_color(cx.theme().border)
+        .bg(cx.theme().muted)
+        .text_color(cx.theme().muted_foreground)
+        .child(Icon::new(icon).size(px(APP_ICON)))
+}
+
+/// Senkrechter Trennstrich zwischen Gruppen in einer Kopfleiste.
+pub(super) fn header_divider(cx: &App) -> Div {
+    div()
+        .w(px(1.))
+        .h(px(HEADER_DIVIDER_H))
+        .flex_none()
+        .bg(cx.theme().border)
 }
 
 /// Einheitliche Fusszeile fuer Dialoge: feine Trennlinie oben, rechtsbuendige
@@ -85,9 +133,12 @@ mod tests {
     }
 
     #[test]
-    fn app_inset_shrinks_for_narrow_windows() {
+    fn app_inset_and_header_shrink_for_narrow_windows() {
         assert_eq!(app_inset(false), px(APP_INSET));
         assert_eq!(app_inset(true), px(APP_INSET_NARROW));
         assert!(app_inset(true) < app_inset(false));
+        assert_eq!(bar_header_h(false), px(BAR_HEADER_H));
+        assert_eq!(bar_header_h(true), px(BAR_HEADER_NARROW_H));
+        assert!(bar_header_h(true) < bar_header_h(false));
     }
 }

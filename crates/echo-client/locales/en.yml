@@ -283,6 +283,7 @@ ui_mod:
   timeline: Timeline
   chat: Chat
   files: Files
+  screen: Screen
 ui_dock_dialog:
   docked: "Show bar: always on top, clicks pass through"
   monitor: Screen
@@ -303,6 +304,10 @@ ui_screen:
   screen_of: "%{owner}'s screen"
   stop_watching: Stop watching
   waiting: Waiting for the first frame …
+  lobby_title: Shared screens in this channel
+  watch_action: Watch
+  empty_title: No shared screen
+  empty_hint: Share your screen from the toolbar or watch once someone in the channel starts sharing.
 cli:
   expected_one_of: "expected one of %{names}"
   expected_size: "expected WxH, not “%{value}”"

@@ -104,7 +104,7 @@ pub(super) fn render(favorites: &[Favorite], cx: &mut Context<ClientView>) -> im
 /// `streams` sind die Knoepfe fuer geteilte Bildschirme im Kanal.
 pub(super) fn channel_header(
     snapshot: &ServerSnapshot,
-    streams: AnyElement,
+    streams: Option<AnyElement>,
     actions: Option<AnyElement>,
     narrow: bool,
     cx: &mut Context<ClientView>,
@@ -119,19 +119,12 @@ pub(super) fn channel_header(
             .join(" › ")
     });
     let members = channel.map_or_else(Vec::new, |c| clients_in(&snapshot.clients, c.id));
-    let mut stack = h_flex().gap_1();
-    for member in members.iter().take(STACK_MAX) {
-        stack = stack.child(user_avatar(&member.name, user_avatar::XSMALL, cx));
-    }
-    if members.len() > STACK_MAX {
-        stack = stack.child(
-            div()
-                .meta(cx)
-                .child(format!("+{}", members.len() - STACK_MAX)),
-        );
-    }
+    let show_presence = !(members.is_empty() || narrow && (actions.is_some() || streams.is_some()));
+    let has_context = streams.is_some() || show_presence;
+    let presence = show_presence.then(|| member_pill(&members, cx));
     h_flex()
-        .h(px(layout::BAR_HEADER_H))
+        .h(layout::bar_header_h(narrow))
+        .flex_none()
         .px(super::app_inset(narrow))
         .gap_3()
         .border_b_1()
@@ -144,8 +137,37 @@ pub(super) fn channel_header(
                 .child(div().strong().truncate().child(name))
                 .child(div().meta(cx).truncate().child(path)),
         )
-        .child(streams)
-        // Schmal verdraengen Aktionen den Stapel, damit der Kanalname lesbar bleibt.
-        .when(!(narrow && actions.is_some()), |row| row.child(stack))
+        .children(streams)
+        .children(presence)
+        .when(has_context && actions.is_some(), |row| {
+            row.child(layout::header_divider(cx))
+        })
         .children(actions)
+}
+
+/// Ueberlappende Nutzerkreise und Anzahl als kompakte Pille im Kanalkopf.
+fn member_pill(members: &[&echo_core::ClientInfo], cx: &Context<ClientView>) -> AnyElement {
+    let mut stack = h_flex().items_center();
+    for (i, member) in members.iter().take(STACK_MAX).enumerate() {
+        stack = stack.child(
+            div()
+                .when(i > 0, gpui_kit::Styled::ml_neg_1p5)
+                .rounded_full()
+                .border_2()
+                .border_color(cx.theme().muted)
+                .child(user_avatar(&member.name, user_avatar::XSMALL, cx)),
+        );
+    }
+    h_flex()
+        .flex_none()
+        .px_2()
+        .py_1()
+        .gap_1p5()
+        .rounded_full()
+        .border_1()
+        .border_color(cx.theme().border)
+        .bg(cx.theme().muted)
+        .child(stack)
+        .child(div().meta(cx).child(members.len().to_string()))
+        .into_any_element()
 }

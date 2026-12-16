@@ -42,7 +42,7 @@ const CHANNEL_DRAG_WIDE: DragPath = DragPath {
     to: (180.0, 680.0),
 };
 const CHANNEL_DRAG_NARROW: DragPath = DragPath {
-    from: (100.0, 485.0),
+    from: (100.0, 473.0),
     to: (180.0, 680.0),
 };
 /// Von "Lichkönig Phase 2.pdf" ins Leere unter der Liste.
@@ -51,7 +51,7 @@ const FILE_DRAG_WIDE: DragPath = DragPath {
     to: (600.0, 560.0),
 };
 const FILE_DRAG_NARROW: DragPath = DragPath {
-    from: (140.0, 366.0),
+    from: (140.0, 342.0),
     to: (200.0, 600.0),
 };
 
@@ -192,12 +192,10 @@ impl View {
 
     fn scene(self) -> Scene {
         match self {
-            View::Chat
-            | View::Disconnected
-            | View::HostKey
-            | View::Screen
-            | View::EdgeBar
-            | View::DragChannel => Scene::Live,
+            View::Chat | View::Disconnected | View::HostKey | View::EdgeBar | View::DragChannel => {
+                Scene::Live
+            }
+            View::Screen => Scene::Screen,
             View::Connect => Scene::Connect,
             View::Settings => Scene::Settings,
             View::Dock => Scene::Dock,
@@ -464,6 +462,7 @@ mod tests {
         assert_eq!(View::parse("kino"), None);
         assert_eq!(View::Settings.scene(), Scene::Settings);
         assert_eq!(View::Connect.scene(), Scene::Connect);
+        assert_eq!(View::Screen.scene(), Scene::Screen);
         assert!(View::HostKey.prompt().is_some());
         assert!(View::Chat.prompt().is_none());
         assert_eq!(View::DragFiles.scene(), Scene::Files);

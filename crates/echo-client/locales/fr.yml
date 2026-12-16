@@ -283,6 +283,7 @@ ui_mod:
   timeline: Timeline
   chat: Chat
   files: Fichiers
+  screen: Écran
 ui_dock_dialog:
   docked: "Afficher la barre : toujours au premier plan, les clics passent au travers"
   monitor: Écran
@@ -303,6 +304,10 @@ ui_screen:
   screen_of: Écran de %{owner}
   stop_watching: Ne plus regarder
   waiting: En attente de la première image …
+  lobby_title: Écrans partagés dans ce salon
+  watch_action: Regarder
+  empty_title: Aucun écran partagé
+  empty_hint: Partagez votre écran depuis la barre ou regardez dès que quelqu’un dans le salon partage.
 cli:
   expected_one_of: "attendu : l’un de %{names}"
   expected_size: "LxH attendu, pas « %{value} »"
