@@ -2,6 +2,32 @@
 
 All notable changes to **echo** are documented in this file.
 
+## v0.2.1 — 2026-12-16
+
+Introduces the cinema: watch local movies together with everyone in the channel, transcoded and played back in pure Rust. Server and clients must be updated together, because the wire version changes from 30 to 31.
+
+This release replaces `v0.2.0`, which was tagged without a version bump (its Windows builds still carry version 0.1.3) and shipped without the Linux server.
+
+### Features
+
+- **Cinema**
+  - Added a dedicated Cinema tab: the host opens a local MKV/WebM or MP4/M4V/MOV file and streams it to the channel.
+  - Anyone in the channel can play, pause, seek and switch audio tracks; the server forwards the action to the host together with the name of who triggered it.
+  - Members who join or switch into the channel see the running movie with its current state right away.
+- **Pure-Rust Media Pipeline**
+  - Decodes H.264 and H.265 video, including 10-bit HDR10 with tone mapping, and re-encodes it to uniform H.264.
+  - Decodes AC-3, E-AC-3, DTS (core), AAC, FLAC, MP3, Opus, Vorbis, ALAC and PCM sound, downmixes 5.1/7.1 to stereo and sends 48 kHz Opus.
+- **Smooth, Lip-Synced Playback**
+  - Viewers use an adaptive 400–1200 ms jitter buffer with rebuffering, and the sound follows the picture clock.
+
+### Protocol
+
+- Added `CinemaState`, `CinemaControl` and `CinemaControlEvent`, and raised the wire version to `31`. Clients up to v0.1.3 cannot connect to a v0.2.1 server, and vice versa.
+
+### Dependencies
+
+- Added `rusty_h265`, `matroska-demuxer`, `mp4`, `symphonia` and `rubato` for the cinema pipeline.
+
 ## v0.1.3 — 2026-12-16
 
 Maintenance release bringing all Cargo dependencies and GitHub Actions workflows up to date, migrating the pure-Rust TLS/QUIC crypto stack and Windows audio/window integrations to the latest major crate versions.
