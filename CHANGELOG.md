@@ -2,6 +2,23 @@
 
 All notable changes to **echo** are documented in this file.
 
+## v0.1.3 — 2026-12-16
+
+Maintenance release bringing all Cargo dependencies and GitHub Actions workflows up to date, migrating the pure-Rust TLS/QUIC crypto stack and Windows audio/window integrations to the latest major crate versions.
+
+### Dependencies & Maintenance
+
+- **RustCrypto & Randomness Stack Upgrades**
+  - Upgraded `aes` (`0.8` → `0.9`), `aes-gcm` (`0.10` → `0.11`), `hkdf` (`0.12` → `0.13`), `hmac` (`0.12` → `0.13`), `sha2` (`0.10` → `0.11`), `p256` (`0.13` → `0.14`), `x25519-dalek` (`2` → `3`), `x509-cert` (`0.2` → `0.3`), and `getrandom` (`0.2` → `0.4`).
+  - Removed legacy `rand_core 0.6` by switching `p256` and `x25519-dalek` to their native `getrandom` features and migrating all crypto call sites to `aead 0.6` (`AeadInOut`), `cipher 0.5` (`BlockCipherEncrypt`), `x509-cert 0.3` (`BuilderProfile`), and `getrandom::fill`.
+  - Resolved `RUSTSEC-2026-0387` (`crypto-bigint 0.5` via `p256 0.13`) and `RUSTSEC-2026-0620` (`curve25519-dalek 4`) and removed both exceptions from `deny.toml`.
+- **Windows Audio & System Crates**
+  - Upgraded `wasapi` (`0.26` → `0.28`) and `windows` (`0.62` → `0.101`), adding the explicit `Win32_System_LibraryLoader` feature and migrating WASAPI client initialization and COM teardown (`deinitialize`) accordingly.
+- **Core Runtime & Codec Updates**
+  - Upgraded `base64` (`0.22` → `0.23`), `parking_lot` (`0.12` → `0.13`), `rusty-opus` (`1.0.2` → `1.2.1`), `turso_core` (`0.8.3` → `0.8.4`), `tokio` (`1.53.3` → `1.54.2`), `rustls` (`0.23.46` → `0.23.49`), `postcard` (`1.1.3` → `1.2.0`), `clap` (`4.6.7` → `4.6.10`), `bytes`, `anyhow`, `arc-swap`, `socket2`, and `rtrb`.
+- **CI & Release Workflows**
+  - Upgraded `actions/checkout` and `actions/upload-artifact` from `v4` to `v7` across `.github/workflows/ci.yml` and `.github/workflows/release.yml`.
+
 ## v0.1.2 — 2026-12-16
 
 Bug-fix release addressing animated GIF playback in chat and custom emojis, fullscreen image viewer sizing across window aspect ratios, inline image previews, and the Social thread drawer alignment.
