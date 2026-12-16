@@ -2,6 +2,26 @@
 
 All notable changes to **echo** are documented in this file.
 
+## v0.1.2 — 2026-12-16
+
+Bug-fix release addressing animated GIF playback in chat and custom emojis, fullscreen image viewer sizing across window aspect ratios, inline image previews, and the Social thread drawer alignment.
+
+### Bug Fixes
+
+- **Animated GIFs in Chat, Lightbox & Custom Emojis**
+  - Attached stable GPUI element IDs to single chat images, chat gallery tiles, fullscreen viewer images, chat/post/comment reaction emojis, and custom emoji picker/dialog previews so GPUI advances animation frames instead of freezing on frame 0.
+  - Updated `echo-core`'s image loader (`already_shown`) to check `is_gif` before serving a cached `.klein.png` thumbnail so GIFs always retain animation even if a stale thumbnail exists on disk.
+- **Fullscreen Gallery Viewer Sizing & Layering**
+  - Calculated fullscreen stage dimensions directly from `window.viewport_size()` with header-only image dimension detection and symmetric `24 px` vertical margins, preventing bottom clipping on 1920×1080, ultrawide, and portrait images.
+  - Constrained `img(...)` via `.absolute().inset_0().size_full()` inside an `overflow_hidden()` frame sized to the exact fitted image bounds so clicks outside the image reliably close the viewer.
+  - Rendered `ImageViewer` in a deferred layer above `Root` sheets so opening an image from inside the Social thread drawer appears on top of the drawer.
+- **Proportional Image Previews & Responsive 2-Column Grids**
+  - Scaled single images in Social posts and comments proportionally within dedicated post/comment bounds without upscaling small images or adding empty letterboxing bars, and fixed aspect-ratio overflow in narrow panes.
+  - Replaced wrapping fixed/percentage tile layouts in Chat and Social multi-image galleries with true responsive 2-column rows (`flex_1` + spacer) and `absolute().inset_0()` cover images.
+- **Social Comment Drawer Alignment**
+  - Set `theme.sheet.margin_top = px(0.0)` in `palette::install` (echo uses the native OS title bar rather than gpui-kit's in-window `TitleBar`), removing the `34 px` gap at the top of the Social thread drawer.
+  - Computed thread drawer width dynamically from `window.viewport_size().width` and fixed vertical padding/scrolling in `ThreadPane`.
+
 ## v0.1.1 — 2026-12-16
 
 UI/UX and layout polish across the desktop client, moving screen sharing into its own dedicated **Screen** view in the app rail and tightening spacing, borders, and button sizes across every view and dialog. Also includes an English `README.md`.
