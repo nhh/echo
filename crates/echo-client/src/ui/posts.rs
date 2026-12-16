@@ -108,7 +108,7 @@ impl Look<'_> {
 /// Eigener Innenabstand des kleinen Ghost-Knopfs neben dem Symbol.
 const DELETE_PAD: f32 = 4.0;
 
-/// Der Kanal eines Posts als kleines Schild hinter der Zeit (echo-295).
+/// Der Kanal eines Posts als kleines Schild unter dem Namen (echo-295).
 fn channel_tag(name: &str, cx: &App) -> AnyElement {
     div()
         .flex_none()
@@ -124,7 +124,7 @@ fn channel_tag(name: &str, cx: &App) -> AnyElement {
         .into_any_element()
 }
 
-/// Kreis, Name, Zeit und Loeschen, wenn man darf.
+/// Kreis, Name mit Zeit, Kanal-Tag darunter und Loeschen, wenn man darf.
 fn head(
     id: ElementId,
     author: &str,
@@ -133,20 +133,26 @@ fn head(
     on_delete: Rc<ActFn>,
     cx: &App,
 ) -> AnyElement {
-    h_flex()
-        .items_center()
-        .gap(px(HEAD_GAP))
-        .child(user_avatar(author, user_avatar::SMALL, cx))
+    let title = v_flex()
+        .flex_1()
+        .min_w_0()
+        .gap_1()
         .child(
             h_flex()
                 .items_baseline()
                 .gap(px(NAME_GAP))
                 .min_w_0()
                 .child(div().strong().truncate().child(author.to_owned()))
-                .child(div().flex_none().meta(cx).child(when))
-                .when(!tag.is_empty(), |row| row.child(channel_tag(tag, cx))),
+                .child(div().flex_none().meta(cx).child(when)),
         )
-        .child(div().flex_1())
+        .when(!tag.is_empty(), |col| {
+            col.child(h_flex().child(channel_tag(tag, cx)))
+        });
+    h_flex()
+        .items_center()
+        .gap(px(HEAD_GAP))
+        .child(user_avatar(author, user_avatar::SMALL, cx))
+        .child(title)
         .when(deletable, |row| {
             row.child(
                 // Der Ghost-Knopf hat eigenen Innenabstand; der negative Rand
