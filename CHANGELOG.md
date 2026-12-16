@@ -2,6 +2,89 @@
 
 All notable changes to **echo** are documented in this file.
 
+## Unreleased — Layout Architecture & Dedicated Screen-Sharing App
+
+A layout-focused refinement replacing the sticky screen-sharing split with a dedicated **Screen** app in the vertical/horizontal app rail, while improving spatial grouping, vertical economy in narrow windows, reading measure, and empty-state hierarchy across the client.
+
+### Summary of Changes
+
+- **Dedicated Screen App in the App Rail (No More Sticky Split)**
+  - Added `Feature::Screen` (`IconName::Monitor`) as the 4th entry in the vertical/horizontal app bar across all seven locales (`de`, `en`, `es`, `fr`, `it`, `nl`, `pt-BR`).
+  - Removed the sticky `60%` screen-sharing overlay (`STAGE_SHARE`) that previously sat pinned above Chat, Timeline, and Files—every app now owns 100% of the viewport below the channel header.
+  - Added a green live indicator dot (`8 px`) on the Screen app-bar button whenever a screen share is active in the channel.
+  - Clicking a live stream button in the channel header now starts watching and jumps directly into the full-canvas **Screen** view; while the Screen app is active, the duplicate stream button is hidden from the channel header.
+  - Added a dedicated `44 px` stage control bar (live dot, sharer name, multi-stream switcher pills, and an outlined `Stop watching` button), a centered stream lobby when streams are live but not yet selected, and a matching empty state when nobody is sharing.
+
+- **Channel Header Grouping & Presence Pill**
+  - Grouped channel members into a compact overlapping avatar stack inside a bordered presence pill (`●●●● 4`) instead of loose floating circles.
+  - Added a `20 px` vertical hairline divider separating channel context (live stream trigger & presence pill) from app-specific actions (`New Folder`, `Upload …`).
+  - In narrow windows, hid the presence pill whenever a stream button or file action is present so the channel title stays untruncated.
+
+- **Narrow Window Vertical Economy**
+  - Compacted both the server header and channel header from `64 px` to `52 px` in narrow windows (`BAR_HEADER_NARROW_H`), reclaiming `24 px` of vertical content space.
+  - Unified the narrow `Channels | Chat` tab bar background with the sidebar surface (`cx.theme().sidebar`) to eliminate the contrasting dark stripe between adjacent bars.
+
+- **Readable Chat Measure, Editorial Timeline & Structured Settings**
+  - Capped chat text bubbles to a comfortable `760 px` maximum reading width (`BUBBLE_MAX_W`) so lines stay scannable on wide monitors.
+  - Extended the timeline filter row with a full-width hairline divider rule separating the composer from the post feed.
+  - Added a vertical column divider between `Audio` and `General` in Settings, separated notification sound toggles from appearance radios with a top border, and placed the live-preview note inside a bordered muted callout box.
+  - Added a shared `48 px` rounded icon badge (`empty_badge`) to empty states in Files and Screen for a consistent visual anchor.
+
+---
+
+### Before / After Detail Comparisons (Layout)
+
+#### Dedicated Screen App vs. Sticky Split
+Screen sharing moves out of the sticky 60% split above Chat into its own full-canvas **Screen** view in the vertical app rail (with a green live indicator dot) and a dedicated stage toolbar.
+
+| Before | After |
+| :---: | :---: |
+| ![Sticky screen share before](docs/changelog/layout-polish/screen-app-before.png) | ![Dedicated screen app after](docs/changelog/layout-polish/screen-app-after.png) |
+
+#### Channel Header Grouping & Presence Pill
+Overlapping member avatars inside a bordered presence pill, separated from file actions by a vertical hairline divider.
+
+| Before | After |
+| :---: | :---: |
+| ![Channel header before](docs/changelog/layout-polish/header-grouping-before.png) | ![Channel header after](docs/changelog/layout-polish/header-grouping-after.png) |
+
+#### Narrow Window Chrome & 4-App Bar
+Compact `52 px` headers (+24 px content space), unified tab-bar surface, 4th Screen icon with live dot, and an untruncated channel name.
+
+| Before | After |
+| :---: | :---: |
+| ![Narrow layout before](docs/changelog/layout-polish/narrow-layout-before.png) | ![Narrow layout after](docs/changelog/layout-polish/narrow-layout-after.png) |
+
+#### Settings Column Divider & Grouping
+Vertical column divider between `Audio` and `General`, horizontal separator above notification toggles, and a bordered callout box for the live-preview note.
+
+| Before | After |
+| :---: | :---: |
+| ![Settings layout before](docs/changelog/layout-polish/settings-layout-before.png) | ![Settings layout after](docs/changelog/layout-polish/settings-layout-after.png) |
+
+#### Timeline Feed Separator
+Hairline rule extending from the channel filter cleanly separates the composer from the feed.
+
+| Before | After |
+| :---: | :---: |
+| ![Timeline feed before](docs/changelog/layout-polish/timeline-feed-before.png) | ![Timeline feed after](docs/changelog/layout-polish/timeline-feed-after.png) |
+
+#### Empty State Icon Badge
+Shared `48 px` icon badge anchors the empty-folder state (and the empty Screen view).
+
+| Before | After |
+| :---: | :---: |
+| ![Empty state before](docs/changelog/layout-polish/empty-state-before.png) | ![Empty state after](docs/changelog/layout-polish/empty-state-after.png) |
+
+#### Chat Reading Measure & App Rail Live Dot
+4-item app rail with live green indicator dot, presence pill in the channel header, and capped `760 px` chat bubble measure.
+
+| Before | After |
+| :---: | :---: |
+| ![Chat layout before](docs/changelog/layout-polish/chat-measure-before.png) | ![Chat layout after](docs/changelog/layout-polish/chat-measure-after.png) |
+
+---
+
 ## Unreleased — UI/UX Polish: Spacing, Borders & Button Sizes
 
 A dedicated visual polish pass across the desktop client introducing shared layout tokens (`crates/echo-client/src/ui/layout.rs`) so headers, footers, cards, bubbles, borders, and button sizes follow a single, consistent visual rhythm in both dark and light themes as well as narrow docked windows.

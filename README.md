@@ -52,8 +52,8 @@ Portuguese (Brazil)** and follows the language of your system.
 
 | | |
 |---|---|
-| ![Screen sharing above the channel chat](docs/screenshots/bildschirm-dark.png) | ![Timeline with posts, images and comments](docs/screenshots/timeline.png) |
-| **Share your screen.** The stream appears right above the chat, so you stay in the conversation while watching. | **Timeline.** Announcements, photos from raid night and the comments on them, filtered by channel. |
+| ![Dedicated full-canvas screen sharing view](docs/screenshots/bildschirm-dark.png) | ![Timeline with posts, images and comments](docs/screenshots/timeline.png) |
+| **Share your screen.** Streams open in their own Screen view from the app bar with a live indicator dot, leaving chat, timeline and files uncluttered. | **Timeline.** Announcements, photos from raid night and the comments on them, filtered by channel. |
 | ![Emoji picker with the server's own emojis](docs/screenshots/reagieren.png) | ![File storage of a channel](docs/screenshots/dateien.png) |
 | **React.** One click is enough; next to the standard emojis there are your server's own. | **Files.** Every channel has its own storage with folders, handy for tactics, logs and videos. |
 | ![Settings for sound and appearance](docs/screenshots/einstellungen-dark.png) | ![Setting up the bar at the screen edge](docs/screenshots/andocken-dark.png) |
