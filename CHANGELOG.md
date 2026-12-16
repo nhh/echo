@@ -2,18 +2,37 @@
 
 All notable changes to **echo** are documented in this file.
 
-## v0.2.1 — 2026-12-16
+## v0.3.0 — 2026-12-16
 
-Introduces the cinema: watch local movies together with everyone in the channel, transcoded and played back in pure Rust. Server and clients must be updated together, because the wire version changes from 30 to 31.
+Introduces the cinema: watch movies and shared screens together with everyone in the channel, transcoded and played back in pure Rust. Server and clients must be updated together, because the wire version changes from 30 to 31.
 
-This release replaces `v0.2.0`, which was tagged without a version bump (its Windows builds still carry version 0.1.3) and shipped without the Linux server.
+This release replaces `v0.2.0`, which was tagged without a version bump (its Windows builds still carry version 0.1.3) and shipped without the Linux server, and `v0.2.1`, which was never published.
+
+### Screenshots
+
+| Overview | Movie |
+| --- | --- |
+| ![All streams of a channel](docs/changelog/cinema/overview.png) | ![Watching a movie together](docs/changelog/cinema/movie.png) |
+
+| Shared screen | Starting a stream |
+| --- | --- |
+| ![Watching a shared screen](docs/changelog/cinema/screen.png) | ![Empty cinema with the start button](docs/changelog/cinema/start.png) |
+
+In a narrow window the cards use the full width:
+
+![Overview in a narrow window](docs/changelog/cinema/overview-narrow.png)
 
 ### Features
 
-- **Cinema**
-  - Added a dedicated Cinema tab: the host opens a local MKV/WebM or MP4/M4V/MOV file and streams it to the channel.
+- **Cinema Tab with Several Streams**
+  - Several people can stream into a channel at once. All movies and shared screens appear side by side as cards; a click starts watching.
+  - Added a "Start stream" menu that offers a movie file, the screens and the windows in one place. The separate screen tab is gone.
+  - Hosts can watch another stream while their own movie keeps running for everyone else.
+  - The channel header opens a single stream directly and leads to the overview when there are several.
+  - Shared screens can now be watched in fullscreen.
+- **Watch Movies Together**
+  - The host opens a local MKV/WebM or MP4/M4V/MOV file and streams it to the channel.
   - Anyone in the channel can play, pause, seek and switch audio tracks; the server forwards the action to the host together with the name of who triggered it.
-  - Members who join or switch into the channel see the running movie with its current state right away.
 - **Pure-Rust Media Pipeline**
   - Decodes H.264 and H.265 video, including 10-bit HDR10 with tone mapping, and re-encodes it to uniform H.264.
   - Decodes AC-3, E-AC-3, DTS (core), AAC, FLAC, MP3, Opus, Vorbis, ALAC and PCM sound, downmixes 5.1/7.1 to stereo and sends 48 kHz Opus.
@@ -22,7 +41,7 @@ This release replaces `v0.2.0`, which was tagged without a version bump (its Win
 
 ### Protocol
 
-- Added `CinemaState`, `CinemaControl` and `CinemaControlEvent`, and raised the wire version to `31`. Clients up to v0.1.3 cannot connect to a v0.2.1 server, and vice versa.
+- Added `CinemaState`, `CinemaControl` and `CinemaControlEvent`, and raised the wire version to `31`. Clients up to v0.1.3 cannot connect to a v0.3.0 server, and vice versa.
 
 ### Dependencies
 
