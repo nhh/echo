@@ -2,7 +2,11 @@
 
 All notable changes to **echo** are documented in this file.
 
-## Unreleased — Layout Architecture & Dedicated Screen-Sharing App
+## v0.1.1 — 2026-12-16
+
+UI/UX and layout polish across the desktop client, moving screen sharing into its own dedicated **Screen** view in the app rail and tightening spacing, borders, and button sizes across every view and dialog. Also includes an English `README.md`.
+
+### Layout Architecture & Dedicated Screen-Sharing App
 
 A layout-focused refinement replacing the sticky screen-sharing split with a dedicated **Screen** app in the vertical/horizontal app rail, while improving spatial grouping, vertical economy in narrow windows, reading measure, and empty-state hierarchy across the client.
 
@@ -26,7 +30,7 @@ A layout-focused refinement replacing the sticky screen-sharing split with a ded
 
 - **Readable Chat Measure, Editorial Timeline & Structured Settings**
   - Capped chat text bubbles to a comfortable `760 px` maximum reading width (`BUBBLE_MAX_W`) so lines stay scannable on wide monitors.
-  - Extended the timeline filter row with a full-width hairline divider rule separating the composer from the post feed.
+  - Extended the timeline filter row with a full-width hairline divider rule separating the composer from the post feed, and placed post channel tags underneath the author's name so long names stay readable in both the timeline and the thread drawer.
   - Added a vertical column divider between `Audio` and `General` in Settings, separated notification sound toggles from appearance radios with a top border, and placed the live-preview note inside a bordered muted callout box.
   - Added a shared `48 px` rounded icon badge (`empty_badge`) to empty states in Files and Screen for a consistent visual anchor.
 
@@ -62,8 +66,8 @@ Vertical column divider between `Audio` and `General`, horizontal separator abov
 | :---: | :---: |
 | ![Settings layout before](docs/changelog/layout-polish/settings-layout-before.png) | ![Settings layout after](docs/changelog/layout-polish/settings-layout-after.png) |
 
-#### Timeline Feed Separator
-Hairline rule extending from the channel filter cleanly separates the composer from the feed.
+#### Timeline Feed Separator & Post Tags
+Hairline rule extending from the channel filter cleanly separates the composer from the feed, and post channel tags sit directly beneath the author's name.
 
 | Before | After |
 | :---: | :---: |
@@ -85,7 +89,7 @@ Shared `48 px` icon badge anchors the empty-folder state (and the empty Screen v
 
 ---
 
-## Unreleased — UI/UX Polish: Spacing, Borders & Button Sizes
+### UI/UX Polish: Spacing, Borders & Button Sizes
 
 A dedicated visual polish pass across the desktop client introducing shared layout tokens (`crates/echo-client/src/ui/layout.rs`) so headers, footers, cards, bubbles, borders, and button sizes follow a single, consistent visual rhythm in both dark and light themes as well as narrow docked windows.
 
