@@ -6,7 +6,7 @@
 //! Fenster pruefen; die GPUI-Ansichten in `ui` lesen nur und rufen Methoden.
 
 use std::borrow::Cow;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -15,13 +15,14 @@ use echo_core::{
     Command, ConnectOptions, ConnectionState, CustomEmoji, EventKind, Failure, ServerSnapshot,
     SystemKind, custom_name,
 };
-use echo_protocol::{Role, StreamKind};
+use echo_protocol::{CinemaCommand, CinemaStateDto, Role, StreamKind};
 use echo_storage::{ClientDatabase, Favorite};
 use rust_i18n::t;
 use time::UtcOffset;
 
 use crate::channels::{Zone, placement};
 use crate::chat::{ChatModel, ConversationKind};
+use crate::cinema::{Cinema, NoCinema, VideoQuality};
 use crate::dock::{BarInfo, Edge, MuteLevel, Person};
 use crate::files::{FilesModel, Transfers};
 use crate::link::{Action, ChatTarget, Link};
@@ -182,11 +183,21 @@ pub struct ScreenStream {
     pub own: bool,
 }
 
+/// Ein laufender Kinofilm im eigenen Kanal.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CinemaStream {
+    pub id: u16,
+    pub owner: String,
+    pub title: String,
+    pub own: bool,
+}
+
 /// Der Client mit allem, was er zwischen zwei Bildern behaelt.
 pub struct Client {
     link: Box<dyn Link>,
     voice: Box<dyn Voice>,
     screen: Box<dyn Screen>,
+    cinema: Box<dyn Cinema>,
     channel_cues: ChannelCues,
     store: Store,
     settings: Settings,
@@ -234,6 +245,7 @@ impl Client {
             link,
             voice,
             screen: Box::new(NoScreen::default()),
+            cinema: Box::new(NoCinema::default()),
             channel_cues: ChannelCues::default(),
             store,
             settings: Settings::default(),
@@ -264,6 +276,13 @@ impl Client {
     #[must_use]
     pub fn with_screen(mut self, screen: Box<dyn Screen>) -> Self {
         self.screen = screen;
+        self
+    }
+
+    /// Mit gemeinsamem Kino (Host und Zuschauer).
+    #[must_use]
+    pub fn with_cinema(mut self, cinema: Box<dyn Cinema>) -> Self {
+        self.cinema = cinema;
         self
     }
 
@@ -442,6 +461,124 @@ impl Client {
         }
     }
 
+    // --- Gemeinsames Kino -----------------------------------------------------------
+
+    /// Oeffnet eine lokale MKV/MP4-Datei fuer das gemeinsame Kino im Kanal.
+    pub fn open_cinema(&mut self, path: &Path) {
+        if self.connected() {
+            self.cinema.open_file(path);
+        }
+    }
+
+    pub fn stop_cinema(&mut self) {
+        self.cinema.stop_hosting();
+    }
+
+    #[must_use]
+    pub fn hosting_cinema(&self) -> bool {
+        self.cinema.hosting()
+    }
+
+    /// Laufende Kinostreams im eigenen Kanal.
+    #[must_use]
+    pub fn cinema_streams(&self) -> Vec<CinemaStream> {
+        let snapshot = self.link.snapshot();
+        let Some(channel) = snapshot.own_channel().map(|c| c.id) else {
+            return Vec::new();
+        };
+        let own = snapshot.own_client_id;
+        snapshot
+            .streams
+            .iter()
+            .filter(|s| s.kind == StreamKind::Kino)
+            .filter_map(|s| {
+                let owner = snapshot.client(s.owner).filter(|o| o.channel == channel)?;
+                Some(CinemaStream {
+                    id: s.id,
+                    owner: owner.name.clone(),
+                    title: s.title.clone(),
+                    own: s.owner == own,
+                })
+            })
+            .collect()
+    }
+
+    pub fn watch_cinema(&mut self, stream: Option<u16>) {
+        self.cinema.watch(stream);
+    }
+
+    #[must_use]
+    pub fn watched_cinema(&self) -> Option<u16> {
+        self.cinema.watching()
+    }
+
+    #[must_use]
+    pub fn cinema_picture(&self) -> Option<Arc<DecodedPicture>> {
+        self.cinema.picture()
+    }
+
+    #[must_use]
+    pub fn cinema_state(&self) -> Option<CinemaStateDto> {
+        self.cinema.state()
+    }
+
+    /// WatchTogether-Aktion (Play, Pause, Seek, Tonspur) fuer alle im Kanal.
+    pub fn cinema_control(&mut self, command: CinemaCommand) {
+        let snapshot = self.link.snapshot();
+        let actor = self.me(&snapshot).name;
+        self.cinema.send_control(&actor, command);
+    }
+
+    #[must_use]
+    pub fn cinema_quality(&self) -> VideoQuality {
+        self.cinema.quality()
+    }
+
+    pub fn set_cinema_quality(&mut self, quality: VideoQuality) {
+        self.cinema.set_quality(quality);
+    }
+
+    #[must_use]
+    pub fn cinema_volume(&self) -> f32 {
+        self.cinema.volume()
+    }
+
+    pub fn set_cinema_volume(&mut self, volume: f32) {
+        self.cinema.set_volume(volume);
+    }
+
+    #[must_use]
+    pub fn cinema_muted(&self) -> bool {
+        self.cinema.muted()
+    }
+
+    pub fn set_cinema_muted(&mut self, muted: bool) {
+        self.cinema.set_muted(muted);
+    }
+
+    fn forget_vanished_cinema(&mut self, snapshot: &ServerSnapshot) {
+        let channel = snapshot.own_channel().map(|c| c.id);
+        let exists_in_channel = |id: u16| {
+            snapshot.streams.iter().any(|s| {
+                s.id == id
+                    && s.kind == StreamKind::Kino
+                    && snapshot
+                        .client(s.owner)
+                        .is_some_and(|o| Some(o.channel) == channel)
+            })
+        };
+        if let Some(watched) = self.cinema.watching()
+            && !exists_in_channel(watched)
+        {
+            self.cinema.clear_remote();
+        } else if !self.cinema.hosting()
+            && let Some(state) = self.cinema.state()
+            && !exists_in_channel(state.stream_id)
+        {
+            self.cinema.clear_remote();
+        }
+    }
+
     /// Spricht jemand oder ist das Mikrofon laut? Dann laufen Pegel und
     /// Sprechringe ohne Ereignis weiter, und die Oberflaeche zeichnet nach.
     #[must_use]
@@ -537,6 +674,9 @@ impl Client {
         while let Some(error) = self.screen.poll() {
             self.error(&t!("client.title_screen"), &error);
         }
+        while let Some(error) = self.cinema.poll() {
+            self.error(&t!("client.title_cinema"), &error);
+        }
         while let Some(event) = self.link.next_event() {
             self.handle(event);
         }
@@ -558,6 +698,7 @@ impl Client {
         self.chat
             .set_current_channel(snapshot.own_channel().map_or(0, |c| c.id));
         self.forget_vanished_screen(&snapshot);
+        self.forget_vanished_cinema(&snapshot);
         self.tick_files();
         let _ = self.image_sends.sweep();
         if let Some(cue) = self.channel_cues.update(&snapshot)
@@ -600,6 +741,8 @@ impl Client {
         self.voice.reset();
         self.screen.stop_sharing();
         self.screen.watch(None);
+        self.cinema.stop_hosting();
+        self.cinema.clear_remote();
         let kind = if was_error {
             SystemKind::Error
         } else {
@@ -627,6 +770,8 @@ impl Client {
                 self.voice.reset();
                 self.screen.stop_sharing();
                 self.screen.watch(None);
+                self.cinema.stop_hosting();
+                self.cinema.clear_remote();
                 self.chat.clear();
                 self.files.clear();
                 self.timeline.clear();
@@ -673,6 +818,16 @@ impl Client {
                 stream_id,
                 kind: StreamKind::Screen,
             } => self.screen.keyframe_requested(stream_id),
+            EventKind::KeyframeRequested {
+                stream_id,
+                kind: StreamKind::Kino,
+            } => self.cinema.keyframe_requested(stream_id),
+            EventKind::CinemaState(state) => self.cinema.apply_remote_state(state),
+            EventKind::CinemaControl {
+                stream_id,
+                by_name,
+                command,
+            } => self.cinema.apply_control(stream_id, by_name, command),
             later @ (EventKind::OlderHistory { .. }
             | EventKind::Reactions { .. }
             | EventKind::Emojis(_)

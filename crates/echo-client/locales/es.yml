@@ -195,6 +195,7 @@ client:
   image_unavailable: Imagen no disponible.
   title_sound: Sonido
   title_screen: Pantalla
+  title_cinema: Cine
   title_left: Desconectado
   title_connected: Conectado
   connected_to: Conectado a %{server}.
@@ -284,6 +285,7 @@ ui_mod:
   chat: Chat
   files: Archivos
   screen: Pantalla
+  cinema: Cine
 ui_dock_dialog:
   docked: "Mostrar barra: siempre encima, los clics la atraviesan"
   monitor: Pantalla
@@ -308,6 +310,34 @@ ui_screen:
   watch_action: Ver
   empty_title: Ninguna pantalla compartida
   empty_hint: Comparte tu pantalla desde la barra o mira cuando alguien del canal empiece a compartir.
+ui_cinema:
+  title: Cine
+  watch_tooltip: "Cine de %{owner}: %{title}"
+  open_file: Abrir película …
+  stop: Detener
+  leave: Salir
+  buffering: Almacenando en búfer …
+  paused_badge: En pausa
+  play: Reproducir (Espacio)
+  pause: Pausar (Espacio)
+  seek_back: Retroceder 10 segundos (←)
+  seek_forward: Avanzar 10 segundos (→)
+  mute: Silenciar (M)
+  unmute: Activar sonido (M)
+  fullscreen: Pantalla completa (F)
+  exit_fullscreen: Salir de pantalla completa (Esc)
+  audio_track: Pista de audio
+  quality: Calidad del stream
+  hosted_by: "Transmitido por %{owner}"
+  join: Ver
+  lobby_heading: Cine compartido en este canal
+  lobby_hint: Ve la película junto al canal — todos pueden controlar la reproducción.
+  empty_heading: Cine compartido
+  empty_hint: Abre un archivo local MKV o MP4 (H.264, H.265, AC-3, E-AC-3, DTS, AAC, FLAC) — sin códecs externos.
+  action_play: "%{by} reanudó"
+  action_pause: "%{by} pausó"
+  action_seek: "%{by} saltó a %{time}"
+  action_audio: "%{by} cambió la pista de audio"
 cli:
   expected_one_of: "se esperaba uno de %{names}"
   expected_size: "se esperaba AnxAl, no «%{value}»"

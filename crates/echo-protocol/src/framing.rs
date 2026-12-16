@@ -155,4 +155,51 @@ mod tests {
             Err(ProtocolError::Malformed(_))
         ));
     }
+
+    #[test]
+    fn cinema_messages_round_trip() {
+        use crate::{AudioTrackDto, CinemaActionDto, CinemaCommand, CinemaStateDto};
+
+        let state = Envelope {
+            request_id: 0,
+            message: Message::CinemaState {
+                state: CinemaStateDto {
+                    stream_id: 7,
+                    title: "Interstellar".into(),
+                    duration_ms: 10_140_000,
+                    position_ms: 42_500,
+                    paused: true,
+                    audio_tracks: vec![
+                        AudioTrackDto {
+                            id: 2,
+                            label: "Deutsch · AC-3 5.1".into(),
+                        },
+                        AudioTrackDto {
+                            id: 3,
+                            label: "Englisch · DTS 5.1".into(),
+                        },
+                    ],
+                    active_audio: Some(2),
+                    last_action: Some(CinemaActionDto {
+                        by_name: "Arthas".into(),
+                        command: CinemaCommand::Pause,
+                    }),
+                },
+            },
+        };
+        let bytes = encode(&state).unwrap();
+        assert_eq!(decode(&bytes[4..]).unwrap(), state);
+
+        let ctrl = Envelope {
+            request_id: 12,
+            message: Message::CinemaControl {
+                stream_id: 7,
+                command: CinemaCommand::Seek {
+                    position_ms: 90_000,
+                },
+            },
+        };
+        let bytes = encode(&ctrl).unwrap();
+        assert_eq!(decode(&bytes[4..]).unwrap(), ctrl);
+    }
 }

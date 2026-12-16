@@ -11,6 +11,7 @@ rust_i18n::i18n!("locales", fallback = "de");
 pub mod channels;
 pub mod chat;
 pub mod chat_images;
+pub mod cinema;
 pub mod cli;
 pub mod client;
 pub mod demo;

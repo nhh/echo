@@ -13,6 +13,7 @@ use std::sync::Arc;
 
 use anyhow::{Context as _, anyhow};
 use clap::Parser;
+use echo_client::cinema::{CinemaPictureClock, LiveCinema};
 use echo_client::cli::{self, parse_lang, parse_size, parse_view};
 use echo_client::paths::ClientPaths;
 use echo_client::screen::LiveScreen;
@@ -110,14 +111,32 @@ fn run(args: &Args) -> anyhow::Result<ExitCode> {
     let wake = WakeCell::new();
     let to_notify = Arc::clone(&notify);
     wake.set(Box::new(move || to_notify.notify_one()));
+    let cinema_clock = CinemaPictureClock::new();
+    let cinema_audio: Arc<
+        parking_lot::Mutex<Option<Arc<dyn echo_client::cinema::CinemaAudioOut>>>,
+    > = Arc::new(parking_lot::Mutex::new(None));
     let started = start::open(&paths, runtime.handle().clone(), |session| {
-        Box::new(LiveVoice::new(session.clone(), Arc::clone(&wake)))
+        let clock: Arc<dyn echo_media::voice::PictureClock> = cinema_clock.clone();
+        let voice = LiveVoice::new(session.clone(), Arc::clone(&wake)).with_picture_clock(clock);
+        *cinema_audio.lock() = Some(voice.cinema_audio());
+        Box::new(voice)
     })?;
     let session_wake = Arc::clone(&wake);
     started.session.on_change(move || session_wake.wake());
     let screen = LiveScreen::new(
         started.session.clone(),
         runtime.handle().clone(),
+        Arc::clone(&wake),
+    );
+    let audio_out = cinema_audio
+        .lock()
+        .take()
+        .unwrap_or_else(|| Arc::new(echo_client::cinema::NoCinemaAudio));
+    let cinema = LiveCinema::new(
+        started.session.clone(),
+        runtime.handle().clone(),
+        cinema_clock,
+        audio_out,
         Arc::clone(&wake),
     );
     let images = ChatImageLoader::for_session(
@@ -130,6 +149,7 @@ fn run(args: &Args) -> anyhow::Result<ExitCode> {
     let client = started
         .client
         .with_screen(Box::new(screen))
+        .with_cinema(Box::new(cinema))
         .with_images(images);
     gpui_kit::application()
         .with_assets(gpui_kit::assets::AllAssets)

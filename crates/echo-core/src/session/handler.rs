@@ -61,13 +61,11 @@ impl Session {
             Message::ClientChanged { client } => self.mutate(|m| {
                 m.clients.insert(client.id, client);
             }),
-            Message::StreamStarted { stream } => self.mutate(|m| {
-                m.streams.insert(stream.id, stream);
-            }),
-            Message::StreamEnded { stream_id } => self.mutate(|m| {
-                m.streams.remove(&stream_id);
-            }),
-            Message::KeyframeRequest { stream_id } => self.keyframe_requested(stream_id),
+            stream @ (Message::StreamStarted { .. }
+            | Message::StreamEnded { .. }
+            | Message::KeyframeRequest { .. }
+            | Message::CinemaState { .. }
+            | Message::CinemaControlEvent { .. }) => self.stream_event(stream),
             Message::ClientJoined { client } => self.client_joined(client),
             Message::ClientLeft {
                 client_id,
@@ -129,6 +127,26 @@ impl Session {
         }
     }
 
+    /// Ereignisse laufender Streams (Radio, Kino, Bildschirm).
+    fn stream_event(&self, message: Message) {
+        match message {
+            Message::StreamStarted { stream } => self.mutate(|m| {
+                m.streams.insert(stream.id, stream);
+            }),
+            Message::StreamEnded { stream_id } => self.mutate(|m| {
+                m.streams.remove(&stream_id);
+            }),
+            Message::KeyframeRequest { stream_id } => self.keyframe_requested(stream_id),
+            Message::CinemaState { state } => self.publish(EventKind::CinemaState(state)),
+            Message::CinemaControlEvent {
+                stream_id,
+                by_name,
+                command,
+            } => self.cinema_control_received(stream_id, by_name, command),
+            _ => {}
+        }
+    }
+
     /// Nur fuer eigene Streams; um fremde muss sich ihr Besitzer kuemmern.
     fn keyframe_requested(&self, stream_id: u16) {
         let snapshot = self.snapshot();
@@ -140,6 +158,27 @@ impl Session {
             self.publish(EventKind::KeyframeRequested {
                 stream_id,
                 kind: stream.kind,
+            });
+        }
+    }
+
+    /// Nur fuer den eigenen Kinostream; der Server hat den Kanal geprueft.
+    fn cinema_control_received(
+        &self,
+        stream_id: u16,
+        by_name: String,
+        command: echo_protocol::CinemaCommand,
+    ) {
+        let snapshot = self.snapshot();
+        let is_own = snapshot
+            .streams
+            .iter()
+            .any(|s| s.id == stream_id && s.owner == snapshot.own_client_id);
+        if is_own {
+            self.publish(EventKind::CinemaControl {
+                stream_id,
+                by_name,
+                command,
             });
         }
     }

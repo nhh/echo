@@ -195,6 +195,7 @@ client:
   image_unavailable: Afbeelding niet beschikbaar.
   title_sound: Geluid
   title_screen: Scherm
+  title_cinema: Bioscoop
   title_left: Verbinding verbroken
   title_connected: Verbonden
   connected_to: Verbonden met %{server}.
@@ -284,6 +285,7 @@ ui_mod:
   chat: Chat
   files: Bestanden
   screen: Scherm
+  cinema: Bioscoop
 ui_dock_dialog:
   docked: "Balk tonen: altijd bovenop, klikken gaan erdoor"
   monitor: Scherm
@@ -308,6 +310,34 @@ ui_screen:
   watch_action: Kijken
   empty_title: Geen gedeeld scherm
   empty_hint: Deel je scherm via de balk of kijk mee zodra iemand in het kanaal deelt.
+ui_cinema:
+  title: Bioscoop
+  watch_tooltip: "Bioscoop van %{owner}: %{title}"
+  open_file: Film openen …
+  stop: Stoppen
+  leave: Verlaten
+  buffering: Film bufferen …
+  paused_badge: Gepauzeerd
+  play: Afspelen (Spatie)
+  pause: Pauzeren (Spatie)
+  seek_back: 10 seconden terug (←)
+  seek_forward: 10 seconden vooruit (→)
+  mute: Dempen (M)
+  unmute: Geluid aanzetten (M)
+  fullscreen: Volledig scherm (F)
+  exit_fullscreen: Volledig scherm sluiten (Esc)
+  audio_track: Audiospoor
+  quality: Streamkwaliteit
+  hosted_by: "Gestart door %{owner}"
+  join: Kijken
+  lobby_heading: Gezamenlijke bioscoop in dit kanaal
+  lobby_hint: Kijk samen met het kanaal — iedereen kan bedienen.
+  empty_heading: Gezamenlijke bioscoop
+  empty_hint: Open een lokaal MKV- of MP4-bestand (H.264, H.265, AC-3, E-AC-3, DTS, AAC, FLAC) — zonder externe codecs.
+  action_play: "%{by} hervatte"
+  action_pause: "%{by} pauzeerde"
+  action_seek: "%{by} sprong naar %{time}"
+  action_audio: "%{by} wisselde van audiospoor"
 cli:
   expected_one_of: "verwacht een van %{names}"
   expected_size: "BxH verwacht, niet “%{value}”"

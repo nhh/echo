@@ -14,8 +14,9 @@ use gpui_kit::{
     size,
 };
 
+use crate::cinema::DemoCinema;
 use crate::client::{Client, HostKeyPrompt, Prompt};
-use crate::demo::{DEMO_SCREEN, DemoLink, DemoScreen, DemoVoice};
+use crate::demo::{DEMO_CINEMA, DEMO_SCREEN, DemoLink, DemoScreen, DemoVoice};
 use crate::settings::Appearance;
 use crate::ui::{ClientView, EdgeBar, Scene};
 use crate::voice::{Silent, Voice};
@@ -70,6 +71,10 @@ pub enum View {
     Settings,
     /// Man schaut dem Bildschirm von Sylvanas zu.
     Screen,
+    /// Gemeinsames Kino mit laufendem Film und WatchTogether-Leiste.
+    Cinema,
+    /// Gemeinsames Kino im Leerzustand.
+    CinemaEmpty,
     /// Das schmale Fenster (wie das Panel am Rand) mit dem Chat-Reiter.
     NarrowChat,
     /// Die Leiste am rechten Bildschirmrand, Thrall und Jaina sprechen.
@@ -108,13 +113,15 @@ pub enum View {
 const SHOT_LOADING_MS: u64 = 60_000;
 
 impl View {
-    pub const ALL: [View; 22] = [
+    pub const ALL: [View; 24] = [
         View::Chat,
         View::Disconnected,
         View::Connect,
         View::HostKey,
         View::Settings,
         View::Screen,
+        View::Cinema,
+        View::CinemaEmpty,
         View::NarrowChat,
         View::EdgeBar,
         View::Dock,
@@ -142,6 +149,8 @@ impl View {
             View::HostKey => "hostschluessel",
             View::Settings => "einstellungen",
             View::Screen => "bildschirm",
+            View::Cinema => "kino",
+            View::CinemaEmpty => "kino-leer",
             View::NarrowChat => "schmal",
             View::EdgeBar => "leiste",
             View::Dock => "andocken",
@@ -172,6 +181,8 @@ impl View {
             View::Chat
                 | View::Settings
                 | View::Screen
+                | View::Cinema
+                | View::CinemaEmpty
                 | View::NarrowChat
                 | View::EdgeBar
                 | View::Channel
@@ -196,6 +207,8 @@ impl View {
                 Scene::Live
             }
             View::Screen => Scene::Screen,
+            View::Cinema => Scene::Cinema,
+            View::CinemaEmpty => Scene::CinemaEmpty,
             View::Connect => Scene::Connect,
             View::Settings => Scene::Settings,
             View::Dock => Scene::Dock,
@@ -214,6 +227,8 @@ impl View {
     fn client(self, dark: bool) -> Client {
         let link = if self == View::FilesEmpty {
             DemoLink::connected().with_empty_folders()
+        } else if self == View::Cinema {
+            DemoLink::connected().with_cinema()
         } else if self.connected() {
             DemoLink::connected()
         } else {
@@ -248,6 +263,11 @@ impl View {
         if self == View::Screen {
             client = client.with_screen(Box::new(DemoScreen::default()));
             client.watch_screen(Some(DEMO_SCREEN));
+        }
+        if self == View::Cinema {
+            client = client.with_cinema(Box::new(DemoCinema::playing(DEMO_CINEMA)));
+        } else if self == View::CinemaEmpty {
+            client = client.with_cinema(Box::new(DemoCinema::empty()));
         }
         client
     }
@@ -459,10 +479,12 @@ mod tests {
         for v in View::ALL {
             assert_eq!(View::parse(v.name()), Some(v));
         }
-        assert_eq!(View::parse("kino"), None);
+        assert_eq!(View::parse("unbekannt"), None);
+        assert_eq!(View::parse("kino"), Some(View::Cinema));
         assert_eq!(View::Settings.scene(), Scene::Settings);
         assert_eq!(View::Connect.scene(), Scene::Connect);
         assert_eq!(View::Screen.scene(), Scene::Screen);
+        assert_eq!(View::Cinema.scene(), Scene::Cinema);
         assert!(View::HostKey.prompt().is_some());
         assert!(View::Chat.prompt().is_none());
         assert_eq!(View::DragFiles.scene(), Scene::Files);

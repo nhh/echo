@@ -195,6 +195,7 @@ client:
   image_unavailable: Bild nicht verfügbar.
   title_sound: Ton
   title_screen: Bildschirm
+  title_cinema: Kino
   title_left: Getrennt
   title_connected: Verbunden
   connected_to: Verbunden mit %{server}.
@@ -284,6 +285,7 @@ ui_mod:
   chat: Chat
   files: Dateien
   screen: Bildschirm
+  cinema: Kino
 ui_dock_dialog:
   docked: "Leiste zeigen: immer oben, Klicks gehen durch"
   monitor: Bildschirm
@@ -308,6 +310,34 @@ ui_screen:
   watch_action: Zuschauen
   empty_title: Kein geteilter Bildschirm
   empty_hint: Teile deinen Bildschirm über die Leiste oder warte, bis jemand im Kanal startet.
+ui_cinema:
+  title: Kino
+  watch_tooltip: "Kino von %{owner}: %{title}"
+  open_file: Film öffnen …
+  stop: Beenden
+  leave: Verlassen
+  buffering: Film wird gepuffert …
+  paused_badge: Pausiert
+  play: Abspielen (Leertaste)
+  pause: Pausieren (Leertaste)
+  seek_back: 10 Sekunden zurück (←)
+  seek_forward: 10 Sekunden vor (→)
+  mute: Stummschalten (M)
+  unmute: Ton aktivieren (M)
+  fullscreen: Vollbild (F)
+  exit_fullscreen: Vollbild beenden (Esc)
+  audio_track: Tonspur
+  quality: Stream-Qualität
+  hosted_by: "Läuft bei %{owner}"
+  join: Zuschauen
+  lobby_heading: Gemeinsames Kino im Kanal
+  lobby_hint: Schau gemeinsam mit dem Kanal zu — alle können steuern.
+  empty_heading: Gemeinsames Kino
+  empty_hint: Öffne eine lokale MKV- oder MP4-Datei (H.264, H.265, AC-3, E-AC-3, DTS, AAC, FLAC) — komplett ohne externe Codecs.
+  action_play: "%{by} spielt ab"
+  action_pause: "%{by} hat pausiert"
+  action_seek: "%{by} spult zu %{time}"
+  action_audio: "%{by} wechselt Tonspur"
 cli:
   expected_one_of: "eins von %{names} erwartet"
   expected_size: "BxH erwartet, nicht „%{value}“"

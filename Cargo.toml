@@ -105,6 +105,20 @@ png = "0.18"
 # `windows`-Crate: WASAPI fuer Aufnahme, Wiedergabe und Process Loopback.
 cpal = "0.18.2"
 rusty_h264 = { version = "0.17.4", default-features = false, features = ["std", "asm"] }
+rusty_h265 = "1.0"
+matroska-demuxer = "0.8"
+mp4 = "0.14"
+symphonia = { version = "0.6", default-features = false, features = [
+  "opt-simd",
+  "aac",
+  "adpcm",
+  "alac",
+  "flac",
+  "mp3",
+  "pcm",
+  "vorbis",
+] }
+rubato = "5.1"
 wasapi = "0.28"
 # Windows Graphics Capture: Bildschirm, einzelnes Fenster, Mauszeiger. Das
 # Crate bringt auch einen Kodierer ueber Media Foundation mit; echo ruft ihn

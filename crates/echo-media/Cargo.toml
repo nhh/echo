@@ -10,12 +10,17 @@ authors.workspace = true
 publish.workspace = true
 
 [dependencies]
-rusty_h264.workspace = true
 echo-protocol.workspace = true
+matroska-demuxer.workspace = true
+mp4.workspace = true
 nnnoiseless.workspace = true
 parking_lot.workspace = true
 rtrb.workspace = true
+rubato.workspace = true
 rusty-opus.workspace = true
+rusty_h264.workspace = true
+rusty_h265.workspace = true
+symphonia.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]

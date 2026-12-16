@@ -4,7 +4,7 @@
 
 use std::time::SystemTime;
 
-use echo_protocol::{ShapeDto, StreamKind};
+use echo_protocol::{CinemaCommand, CinemaStateDto, ShapeDto, StreamKind};
 
 use crate::chat::{ChatArchive, ChatLine};
 use crate::session::ConnectOptions;
@@ -137,6 +137,14 @@ pub enum EventKind {
     KeyframeRequested {
         stream_id: u16,
         kind: StreamKind,
+    },
+    /// Aktueller Zustand eines laufenden Kinofilms im Kanal.
+    CinemaState(CinemaStateDto),
+    /// WatchTogether-Steuerbefehl eines Kanalmitglieds an den eigenen Kinostream.
+    CinemaControl {
+        stream_id: u16,
+        by_name: String,
+        command: CinemaCommand,
     },
     Error(crate::Failure),
     Info(crate::Notice),

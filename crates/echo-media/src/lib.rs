@@ -3,6 +3,7 @@
 //! und Video im Netz. Geraete (WASAPI, Bildschirmaufnahme) liegen nicht hier;
 //! dieses Crate rechnet nur mit Samples und Bildern, die man ihm gibt.
 
+pub mod cinema;
 pub mod codec;
 pub mod dsp;
 mod speaker;

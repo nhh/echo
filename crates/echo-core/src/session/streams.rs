@@ -5,7 +5,7 @@
 
 use std::collections::HashMap;
 
-use echo_protocol::{Message, StreamKind};
+use echo_protocol::{CinemaCommand, CinemaStateDto, Message, StreamKind};
 use parking_lot::Mutex;
 use tokio::sync::{mpsc, oneshot};
 
@@ -94,6 +94,16 @@ impl Session {
     /// neu einsteigt (echo-83).
     pub fn request_keyframe(&self, stream_id: u16) {
         self.tell(Message::KeyframeRequest { stream_id });
+    }
+
+    /// Meldet den aktuellen Filmzustand des eigenen Kinostreams an den Kanal.
+    pub fn send_cinema_state(&self, state: CinemaStateDto) {
+        self.tell(Message::CinemaState { state });
+    }
+
+    /// Sendet einen WatchTogether-Steuerbefehl fuer den laufenden Kinostream.
+    pub fn send_cinema_control(&self, stream_id: u16, command: CinemaCommand) {
+        self.tell(Message::CinemaControl { stream_id, command });
     }
 
     /// `None`, wenn es nichts zu melden gibt.

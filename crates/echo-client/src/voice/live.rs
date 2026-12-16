@@ -10,7 +10,7 @@
 //! der Wiedergabe-Thread liest nur die Mixer. Alles andere laeuft auf dem
 //! UI-Thread in `apply` und `poll`.
 
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
@@ -25,14 +25,15 @@ use echo_devices::hotkey::{Edge, HotkeyPoller, SystemKeys};
 use echo_devices::{DeviceError, OsContext};
 use echo_media::voice::{
     CaptureControls, CaptureHost, CapturePipeline, CaptureSettings, Cue, CueTrigger, Opus,
-    PlaybackControls, PlaybackPipeline, TalkingTracker, VoiceReceiver, cue_player, music_mixer,
-    voice_mixer,
+    PictureClock, PlaybackControls, PlaybackPipeline, TalkingTracker, VoiceReceiver, cue_player,
+    music_mixer, voice_mixer,
 };
 use echo_protocol::VoiceFrame;
 use parking_lot::Mutex;
 use rust_i18n::t;
 
 use super::{Voice, WakeCell};
+use crate::cinema::CinemaAudioOut;
 use crate::settings::{Settings, Transmit};
 
 /// Was die Aufnahme-Pipeline von der Session braucht. Laeuft auf dem
@@ -115,6 +116,8 @@ pub struct LiveVoice {
     cues: Option<CueTrigger>,
     hotkey: Option<(u16, HotkeyPoller)>,
     watcher: Option<DeviceWatcher>,
+    picture_clock: Option<Arc<dyn PictureClock>>,
+    music_volumes: Arc<Mutex<HashMap<u16, f32>>>,
     settings: Settings,
 }
 
@@ -171,6 +174,8 @@ impl LiveVoice {
             cues: None,
             hotkey: None,
             watcher: None,
+            picture_clock: None,
+            music_volumes: Arc::new(Mutex::new(HashMap::new())),
             settings: Settings::default(),
         };
         match watcher {
@@ -179,6 +184,24 @@ impl LiveVoice {
             Err(e) => voice.report(&t!("voice_live.device_change"), &e),
         }
         voice
+    }
+
+    /// Verbindet eine Bild-Uhr (Kino) mit dem Musik-Mixer, damit Filmton
+    /// lippensynchron zum angezeigten Bild spielt.
+    #[must_use]
+    pub fn with_picture_clock(mut self, clock: Arc<dyn PictureClock>) -> Self {
+        self.picture_clock = Some(clock);
+        self
+    }
+
+    /// Griff auf den synchronisierten Musik-Mixer fuer das gemeinsame Kino
+    /// (Host-Mithoeren und persoenliche Lautstaerke).
+    #[must_use]
+    pub fn cinema_audio(&self) -> Arc<dyn CinemaAudioOut> {
+        Arc::new(VoiceCinemaAudio {
+            receiver: Arc::clone(&self.receiver),
+            volumes: Arc::clone(&self.music_volumes),
+        })
     }
 
     fn report(&mut self, context: &str, error: &DeviceError) {
@@ -239,7 +262,10 @@ impl LiveVoice {
         self.render = None;
         self.playback_controls = None;
         let (voice_in, voice_mix) = voice_mixer(Arc::new(Opus));
-        let (music_in, music_mix) = music_mixer(Arc::new(Opus), None);
+        let (mut music_in, music_mix) = music_mixer(Arc::new(Opus), self.picture_clock.clone());
+        for (&sender, &volume) in self.music_volumes.lock().iter() {
+            music_in.set_volume(sender, volume);
+        }
         let (trigger, player) = cue_player();
         let mut receiver = VoiceReceiver::new(voice_in, music_in, Arc::clone(&self.talking));
         receiver.set_speaker_muted(self.settings.speaker_muted);
@@ -445,6 +471,33 @@ impl Voice for LiveVoice {
             self.pending.push_back(e);
         }
         self.pending.pop_front()
+    }
+}
+
+struct VoiceCinemaAudio {
+    receiver: Arc<Mutex<Option<VoiceReceiver>>>,
+    volumes: Arc<Mutex<HashMap<u16, f32>>>,
+}
+
+impl CinemaAudioOut for VoiceCinemaAudio {
+    fn push(&self, sender: u16, sequence: u16, stamp_ms: u32, opus: &[u8]) {
+        if let Some(receiver) = self.receiver.lock().as_mut() {
+            let _ = receiver.music().push(sender, sequence, opus, stamp_ms);
+        }
+    }
+
+    fn set_volume(&self, sender: u16, volume: f32) {
+        let clamped = volume.clamp(0.0, 1.0);
+        self.volumes.lock().insert(sender, clamped);
+        if let Some(receiver) = self.receiver.lock().as_mut() {
+            receiver.music().set_volume(sender, clamped);
+        }
+    }
+
+    fn forget(&self, sender: u16) {
+        if let Some(receiver) = self.receiver.lock().as_mut() {
+            receiver.music().forget(sender);
+        }
     }
 }
 

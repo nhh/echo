@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use bytes::Bytes;
-use echo_protocol::{Message, Rights, StreamKind};
+use echo_protocol::{CinemaCommand, CinemaStateDto, Message, Rights, StreamKind};
 
 use super::{Inner, Refusal, ServerState, broadcast};
 use crate::client::Client;
@@ -104,6 +104,61 @@ impl ServerState {
         if stream.add_viewer(viewer.id()) && stream.has_video() {
             ask_for_keyframe(&mut inner, &stream);
         }
+        if stream.kind == StreamKind::Kino
+            && let Some(state) = stream.cinema_state()
+        {
+            viewer.send(Message::CinemaState { state });
+        }
+        Ok(())
+    }
+
+    /// Aktualisiert den Zustand eines laufenden Kinostreams (nur durch den
+    /// Besitzer) und verteilt ihn an alle Kanalmitglieder.
+    pub(crate) fn update_cinema_state(
+        &self,
+        owner: &Client,
+        state: CinemaStateDto,
+    ) -> Result<(), Refusal> {
+        let inner = self.inner.lock();
+        let stream = inner
+            .streams
+            .get(state.stream_id)
+            .filter(|s| s.kind == StreamKind::Kino && s.owner == owner.id())
+            .ok_or("Diesen Kinostream besitzt du nicht.")?;
+        stream.set_cinema_state(state.clone());
+        let msg = Message::CinemaState { state };
+        for member in inner.clients.in_channel(stream.channel()) {
+            member.send(msg.clone());
+        }
+        Ok(())
+    }
+
+    /// WatchTogether-Steuerung: jedes Mitglied im selben Kanal darf
+    /// abspielen, pausieren, springen oder die Tonspur wechseln. Der Server
+    /// traegt den Namen des Ausloesers ein und reicht an den Host weiter.
+    pub(crate) fn control_cinema(
+        &self,
+        actor: &Client,
+        stream_id: u16,
+        command: CinemaCommand,
+    ) -> Result<(), Refusal> {
+        let inner = self.inner.lock();
+        let stream = inner
+            .streams
+            .get(stream_id)
+            .filter(|s| s.kind == StreamKind::Kino)
+            .ok_or("Diesen Kinostream gibt es nicht.")?;
+        if stream.channel() != actor.channel() {
+            return Err("Der Kinostream läuft in einem anderen Kanal.".into());
+        }
+        let Some(owner) = inner.clients.get(stream.owner) else {
+            return Err("Der Host ist nicht mehr verbunden.".into());
+        };
+        owner.send(Message::CinemaControlEvent {
+            stream_id,
+            by_name: actor.name(),
+            command,
+        });
         Ok(())
     }
 
@@ -200,6 +255,20 @@ pub(super) fn stop_watching(inner: &Inner, viewer: u16) {
 pub(super) fn move_streams_of(inner: &Inner, owner: &Client) {
     for stream in inner.streams.of(owner.id()) {
         stream.set_channel(owner.channel());
+    }
+}
+
+/// Schickt einem Client den aktuellen Zustand aller Kinostreams seines Kanals,
+/// damit der Kino-Tab beim Beitreten oder Kanalwechsel direkt den Film zeigt.
+pub(super) fn send_channel_cinema_states(inner: &Inner, client: &Client) {
+    let channel = client.channel();
+    for stream in inner.streams.active() {
+        if stream.kind == StreamKind::Kino
+            && stream.channel() == channel
+            && let Some(state) = stream.cinema_state()
+        {
+            client.send(Message::CinemaState { state });
+        }
     }
 }
 

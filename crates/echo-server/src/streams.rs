@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 use arc_swap::ArcSwap;
 use bytes::Bytes;
-use echo_protocol::{StreamDto, StreamKind};
+use echo_protocol::{CinemaStateDto, StreamDto, StreamKind};
 use parking_lot::Mutex;
 use tokio_util::sync::CancellationToken;
 
@@ -62,6 +62,8 @@ pub(crate) struct MediaStream {
     /// Legt die Medienverbindung auf, sobald der Stream endet; sonst liefe
     /// ein ersetzter Stream unbemerkt weiter.
     closing: CancellationToken,
+    /// Aktueller Filmzustand (nur fuer `StreamKind::Kino`).
+    cinema_state: Mutex<Option<CinemaStateDto>>,
 }
 
 impl MediaStream {
@@ -76,6 +78,7 @@ impl MediaStream {
             ended: AtomicBool::new(false),
             sound_limiter: PacketLimiter::for_audio(),
             closing: CancellationToken::new(),
+            cinema_state: Mutex::new(None),
         }
     }
 
@@ -152,6 +155,15 @@ impl MediaStream {
     fn end(&self) {
         self.ended.store(true, Ordering::Release);
         self.closing.cancel();
+    }
+
+    #[must_use]
+    pub(crate) fn cinema_state(&self) -> Option<CinemaStateDto> {
+        self.cinema_state.lock().clone()
+    }
+
+    pub(crate) fn set_cinema_state(&self, state: CinemaStateDto) {
+        *self.cinema_state.lock() = Some(state);
     }
 
     #[must_use]

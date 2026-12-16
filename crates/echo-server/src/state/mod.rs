@@ -314,6 +314,7 @@ impl ServerState {
             })
             .collect();
         client.send(Message::DmConversations { conversations });
+        streams::send_channel_cinema_states(&inner, client);
     }
 
     pub(crate) fn remove(&self, client: &Client, reason: LeaveReason, detail: Option<String>) {
@@ -894,6 +895,7 @@ fn join_locked(
         None,
     );
     streams::move_streams_of(inner, client);
+    streams::send_channel_cinema_states(inner, client);
     cleanup_temporary(inner, previous);
     Ok(())
 }

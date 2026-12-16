@@ -195,6 +195,7 @@ client:
   image_unavailable: Image not available.
   title_sound: Sound
   title_screen: Screen
+  title_cinema: Cinema
   title_left: Disconnected
   title_connected: Connected
   connected_to: Connected to %{server}.
@@ -284,6 +285,7 @@ ui_mod:
   chat: Chat
   files: Files
   screen: Screen
+  cinema: Cinema
 ui_dock_dialog:
   docked: "Show bar: always on top, clicks pass through"
   monitor: Screen
@@ -308,6 +310,34 @@ ui_screen:
   watch_action: Watch
   empty_title: No shared screen
   empty_hint: Share your screen from the toolbar or watch once someone in the channel starts sharing.
+ui_cinema:
+  title: Cinema
+  watch_tooltip: "Cinema by %{owner}: %{title}"
+  open_file: Open movie …
+  stop: Stop
+  leave: Leave
+  buffering: Buffering movie …
+  paused_badge: Paused
+  play: Play (Space)
+  pause: Pause (Space)
+  seek_back: Back 10 seconds (←)
+  seek_forward: Forward 10 seconds (→)
+  mute: Mute (M)
+  unmute: Unmute (M)
+  fullscreen: Fullscreen (F)
+  exit_fullscreen: Exit fullscreen (Esc)
+  audio_track: Audio track
+  quality: Stream quality
+  hosted_by: "Hosted by %{owner}"
+  join: Watch
+  lobby_heading: Shared cinema in this channel
+  lobby_hint: Watch together with the channel — everyone can control playback.
+  empty_heading: Shared Cinema
+  empty_hint: Open a local MKV or MP4 file (H.264, H.265, AC-3, E-AC-3, DTS, AAC, FLAC) — no external codecs needed.
+  action_play: "%{by} resumed"
+  action_pause: "%{by} paused"
+  action_seek: "%{by} jumped to %{time}"
+  action_audio: "%{by} switched audio track"
 cli:
   expected_one_of: "expected one of %{names}"
   expected_size: "expected WxH, not “%{value}”"

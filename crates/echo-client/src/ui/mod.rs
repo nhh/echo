@@ -6,6 +6,7 @@
 
 mod channel_dialog;
 mod chat;
+mod cinema;
 mod dialogs;
 mod dock_dialog;
 mod docking;
@@ -95,6 +96,10 @@ pub enum Scene {
     Files,
     /// Die Bildschirm-App ist offen.
     Screen,
+    /// Das gemeinsame Kino mit laufendem Film.
+    Cinema,
+    /// Das gemeinsame Kino im Leerzustand.
+    CinemaEmpty,
     /// Die Bilder des Chats gross.
     Viewer,
     /// Der Emoji-Picker an der letzten Textnachricht.
@@ -117,14 +122,17 @@ enum Feature {
     Files,
     /// Geteilte Bildschirme im Kanal als eigene App statt angeklebt ueber dem Inhalt.
     Screen,
+    /// Gemeinsames Kino (WatchTogether).
+    Cinema,
 }
 
 /// Die Apps in der Leiste, von oben nach unten.
-const APPS: [(Feature, IconName, &str); 4] = [
+const APPS: [(Feature, IconName, &str); 5] = [
     (Feature::Timeline, IconName::LayoutDashboard, "app-timeline"),
     (Feature::Chat, IconName::MessageSquare, "app-chat"),
     (Feature::Files, IconName::Folder, "app-files"),
     (Feature::Screen, IconName::Monitor, "app-screen"),
+    (Feature::Cinema, IconName::Clapperboard, "app-cinema"),
 ];
 
 /// So heisst die App im Tooltip der Leiste.
@@ -134,6 +142,7 @@ fn feature_label(feature: Feature) -> Cow<'static, str> {
         Feature::Chat => t!("ui_mod.chat"),
         Feature::Files => t!("ui_mod.files"),
         Feature::Screen => t!("ui_mod.screen"),
+        Feature::Cinema => t!("ui_mod.cinema"),
     }
 }
 /// Der seitliche Rand fuer den Inhalt einer App.
@@ -147,6 +156,7 @@ pub struct ClientView {
     tree: TreeState,
     chat: Entity<ChatPane>,
     stage: screen::StageImage,
+    cinema_ui: cinema::CinemaUi,
     narrow_tab: sidebar::NarrowTab,
     feature: Feature,
     /// Zuletzt gezeichnete Pegel und Sprechringe.
@@ -196,11 +206,13 @@ impl ClientView {
         let docking = docking::Docking::new(client.settings().docked, docking::native(window));
         // Die Leiste erst, wenn das Hauptfenster steht.
         cx.defer_in(window, |this, _, cx| this.sync_dock(cx));
+        let cinema_ui = cinema::CinemaUi::new(client.cinema_volume(), cx);
         let mut view = Self {
             client,
             tree: TreeState::default(),
             chat,
             stage: screen::StageImage::default(),
+            cinema_ui,
             narrow_tab: sidebar::NarrowTab::default(),
             feature: Feature::default(),
             sound: SoundFrame::default(),
@@ -309,6 +321,10 @@ impl ClientView {
             Scene::Screen => {
                 self.narrow_tab = sidebar::NarrowTab::Chat;
                 self.show_feature(Feature::Screen, cx);
+            }
+            Scene::Cinema | Scene::CinemaEmpty => {
+                self.narrow_tab = sidebar::NarrowTab::Chat;
+                self.show_feature(Feature::Cinema, cx);
             }
             Scene::Dock => self.open_dock(window, cx),
             Scene::Ban => {
@@ -427,7 +443,9 @@ impl ClientView {
     fn show_feature(&mut self, feature: Feature, cx: &mut Context<Self>) {
         self.feature = feature;
         match feature {
-            Feature::Timeline | Feature::Chat | Feature::Screen => self.client.hide_files(),
+            Feature::Timeline | Feature::Chat | Feature::Screen | Feature::Cinema => {
+                self.client.hide_files();
+            }
             Feature::Files => self.client.show_files(),
         }
         self.client.pump();
@@ -441,12 +459,27 @@ impl ClientView {
         self.after_change(window, cx);
     }
 
+    /// Schaut einem Kinofilm zu und wechselt direkt in die Kino-App.
+    pub(super) fn open_cinema_stream(
+        &mut self,
+        stream: u16,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.client.hosting_cinema() {
+            self.client.watch_cinema(Some(stream));
+        }
+        self.show_feature(Feature::Cinema, cx);
+        self.after_change(window, cx);
+    }
+
     /// Die Apps als Leiste: senkrecht zwischen Kanalbaum und Inhalt (wie
     /// die Serverliste bei Discord), im schmalen Fenster als Zeile oben.
     fn app_bar(
         &self,
         narrow: bool,
         has_live_screen: bool,
+        has_live_cinema: bool,
         cx: &mut Context<Self>,
     ) -> gpui_kit::AnyElement {
         let (button_size, icon_size) = if narrow {
@@ -476,7 +509,8 @@ impl ClientView {
             .bg(cx.theme().sidebar);
         for (feature, icon, id) in APPS {
             let selected = self.feature == feature;
-            let live = feature == Feature::Screen && has_live_screen;
+            let live = (feature == Feature::Screen && has_live_screen)
+                || (feature == Feature::Cinema && has_live_cinema);
             let button = Button::new(id)
                 .icon(Icon::new(icon).size(px(icon_size)))
                 .w(px(button_size))
@@ -532,11 +566,16 @@ impl Render for ClientView {
         self.image_cache
             .update(cx, |cache, cx| cache.sweep(window, cx));
         let layout = self.layout(window, cx);
+        let cinema_streams = self.client.cinema_streams();
+        let cinema_fullscreen = cinema::render_fullscreen(self, &cinema_streams, window, cx);
         div()
             .image_cache(self.image_cache.clone())
             .size_full()
             .relative()
             .child(layout)
+            .when_some(cinema_fullscreen, |root, overlay| {
+                root.child(deferred(overlay).with_priority(9))
+            })
             .when_some(self.viewer.clone(), |root, viewer| {
                 // Ueber Root-Sheets, damit Bilder aus dem Thread-Drawer
                 // nicht hinter dem Drawer aufgehen.
@@ -546,58 +585,99 @@ impl Render for ClientView {
 }
 
 impl ClientView {
+    fn header_stream_buttons(
+        &self,
+        streams: &[crate::client::ScreenStream],
+        watched: Option<u16>,
+        cinema_streams: &[crate::client::CinemaStream],
+        watched_cinema: Option<u16>,
+        narrow: bool,
+        cx: &mut Context<Self>,
+    ) -> Option<gpui_kit::AnyElement> {
+        let screen_btn = (self.feature != Feature::Screen)
+            .then(|| screen::stream_buttons(streams, watched, narrow, cx))
+            .flatten();
+        let cinema_btn = (self.feature != Feature::Cinema)
+            .then(|| cinema::header_button(cinema_streams, watched_cinema, narrow, cx))
+            .flatten();
+        match (screen_btn, cinema_btn) {
+            (Some(a), Some(b)) => Some(h_flex().gap_2().child(a).child(b).into_any_element()),
+            (Some(a), None) => Some(a),
+            (None, Some(b)) => Some(b),
+            (None, None) => None,
+        }
+    }
+
+    fn connected_main(
+        &mut self,
+        snapshot: &echo_core::ServerSnapshot,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> gpui_kit::AnyElement {
+        self.chat
+            .update(cx, |pane, cx| pane.sync(&self.client, window, cx));
+        let narrow = crate::dock::is_narrow(f32::from(window.viewport_size().width));
+        let streams = self.client.screen_streams();
+        let watched = self.client.watched_screen();
+        let image = self.stage.update(self.client.screen_picture(), window);
+        let has_live_screen = streams.iter().any(|s| !s.own) || self.client.sharing();
+        let cinema_streams = self.client.cinema_streams();
+        let watched_cinema = self.client.watched_cinema();
+        let has_live_cinema = !cinema_streams.is_empty() || self.client.hosting_cinema();
+        let buttons = self.header_stream_buttons(
+            &streams,
+            watched,
+            &cinema_streams,
+            watched_cinema,
+            narrow,
+            cx,
+        );
+        // Die erste Seite holt, wer die Timeline sieht; `want_page`
+        // verhindert, dass sie doppelt unterwegs ist.
+        if self.feature == Feature::Timeline && !self.client.timeline().loaded() {
+            self.client.load_posts();
+        }
+        let body = match self.feature {
+            Feature::Timeline => timeline::render(self, window, cx),
+            Feature::Chat => self.chat.clone().into_any_element(),
+            Feature::Files => files::render(self, narrow, cx),
+            Feature::Screen => screen::render(&streams, watched, image, narrow, cx),
+            Feature::Cinema => cinema::render(self, &cinema_streams, narrow, window, cx),
+        };
+        for path in self.client.take_opened() {
+            cx.open_with_system(&path);
+        }
+        let apps = self.app_bar(narrow, has_live_screen, has_live_cinema, cx);
+        let actions =
+            (self.feature == Feature::Files).then(|| files::header_actions(self, narrow, cx));
+        let header = welcome::channel_header(snapshot, buttons, actions, narrow, cx);
+        let content = v_flex()
+            .flex_1()
+            .min_w_0()
+            .min_h_0()
+            .child(header)
+            .child(body);
+        if narrow {
+            v_flex()
+                .size_full()
+                .child(apps)
+                .child(content)
+                .into_any_element()
+        } else {
+            h_flex()
+                .size_full()
+                .child(apps)
+                .items_start()
+                .child(content.h_full())
+                .into_any_element()
+        }
+    }
+
     /// Alles ausser der Bildansicht, die darueber liegt.
     fn layout(&mut self, window: &mut Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let snapshot = self.client.snapshot();
         let main = if self.client.connected() {
-            self.chat
-                .update(cx, |pane, cx| pane.sync(&self.client, window, cx));
-            let narrow = crate::dock::is_narrow(f32::from(window.viewport_size().width));
-            let streams = self.client.screen_streams();
-            let watched = self.client.watched_screen();
-            let image = self.stage.update(self.client.screen_picture(), window);
-            let has_live_screen = streams.iter().any(|s| !s.own) || self.client.sharing();
-            let buttons = (self.feature != Feature::Screen)
-                .then(|| screen::stream_buttons(&streams, watched, narrow, cx))
-                .flatten();
-            // Die erste Seite holt, wer die Timeline sieht; `want_page`
-            // verhindert, dass sie doppelt unterwegs ist.
-            if self.feature == Feature::Timeline && !self.client.timeline().loaded() {
-                self.client.load_posts();
-            }
-            let body = match self.feature {
-                Feature::Timeline => timeline::render(self, window, cx),
-                Feature::Chat => self.chat.clone().into_any_element(),
-                Feature::Files => files::render(self, narrow, cx),
-                Feature::Screen => screen::render(&streams, watched, image, narrow, cx),
-            };
-            for path in self.client.take_opened() {
-                cx.open_with_system(&path);
-            }
-            let apps = self.app_bar(narrow, has_live_screen, cx);
-            let actions =
-                (self.feature == Feature::Files).then(|| files::header_actions(self, narrow, cx));
-            let header = welcome::channel_header(&snapshot, buttons, actions, narrow, cx);
-            let content = v_flex()
-                .flex_1()
-                .min_w_0()
-                .min_h_0()
-                .child(header)
-                .child(body);
-            if narrow {
-                v_flex()
-                    .size_full()
-                    .child(apps)
-                    .child(content)
-                    .into_any_element()
-            } else {
-                h_flex()
-                    .size_full()
-                    .child(apps)
-                    .items_start()
-                    .child(content.h_full())
-                    .into_any_element()
-            }
+            self.connected_main(&snapshot, window, cx)
         } else {
             welcome::render(self.client.favorites(), cx).into_any_element()
         };

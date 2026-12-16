@@ -488,7 +488,9 @@ fn answer(state: &Arc<ServerState>, client: &Client, message: Message) -> Answer
         request @ (Message::RequestStream { .. }
         | Message::WatchStream { .. }
         | Message::UnwatchStream { .. }
-        | Message::KeyframeRequest { .. }) => stream_request(state, client, request),
+        | Message::KeyframeRequest { .. }
+        | Message::CinemaState { .. }
+        | Message::CinemaControl { .. }) => stream_request(state, client, request),
         _ => Err(UNKNOWN.into()),
     }
 }
@@ -586,6 +588,10 @@ fn stream_request(state: &ServerState, client: &Client, message: Message) -> Ans
         Message::KeyframeRequest { stream_id } => {
             state.request_keyframe(Some(client), stream_id);
             Ok(None)
+        }
+        Message::CinemaState { state: cinema } => done(state.update_cinema_state(client, cinema)),
+        Message::CinemaControl { stream_id, command } => {
+            done(state.control_cinema(client, stream_id, command))
         }
         _ => Err(UNKNOWN.into()),
     }

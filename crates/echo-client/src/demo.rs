@@ -614,6 +614,20 @@ impl DemoLink {
         }
     }
 
+    /// Fuegt dem Kanal einen laufenden Demo-Kinofilm hinzu (fuer `--view kino`).
+    #[must_use]
+    pub fn with_cinema(mut self) -> Self {
+        let mut snap = (*self.snapshot).clone();
+        snap.streams.push(StreamInfo {
+            id: DEMO_CINEMA,
+            owner: 4,
+            kind: StreamKind::Kino,
+            title: "Interstellar (2014) · 1080p BluRay".into(),
+        });
+        self.snapshot = Arc::new(snap);
+        self
+    }
+
     /// Jeder Ordner antwortet leer, damit `--shot` den leeren Ordner zeigt.
     #[must_use]
     pub fn with_empty_folders(mut self) -> Self {
@@ -632,6 +646,9 @@ impl DemoLink {
         }
     }
 }
+
+/// Kennung des Demo-Kinostreams im Raid-Kanal.
+pub const DEMO_CINEMA: u16 = 22;
 
 impl Link for DemoLink {
     fn state(&self) -> ConnectionState {

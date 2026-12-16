@@ -195,6 +195,7 @@ client:
   image_unavailable: Image indisponible.
   title_sound: Son
   title_screen: Écran
+  title_cinema: Cinéma
   title_left: Déconnecté
   title_connected: Connecté
   connected_to: Connecté à %{server}.
@@ -284,6 +285,7 @@ ui_mod:
   chat: Chat
   files: Fichiers
   screen: Écran
+  cinema: Cinéma
 ui_dock_dialog:
   docked: "Afficher la barre : toujours au premier plan, les clics passent au travers"
   monitor: Écran
@@ -308,6 +310,34 @@ ui_screen:
   watch_action: Regarder
   empty_title: Aucun écran partagé
   empty_hint: Partagez votre écran depuis la barre ou regardez dès que quelqu’un dans le salon partage.
+ui_cinema:
+  title: Cinéma
+  watch_tooltip: "Cinéma de %{owner} : %{title}"
+  open_file: Ouvrir un film …
+  stop: Arrêter
+  leave: Quitter
+  buffering: Mise en mémoire tampon …
+  paused_badge: En pause
+  play: Lecture (Espace)
+  pause: Pause (Espace)
+  seek_back: Reculer de 10 secondes (←)
+  seek_forward: Avancer de 10 secondes (→)
+  mute: Couper le son (M)
+  unmute: Rétablir le son (M)
+  fullscreen: Plein écran (F)
+  exit_fullscreen: Quitter le plein écran (Échap)
+  audio_track: Piste audio
+  quality: Qualité du flux
+  hosted_by: "Diffusé par %{owner}"
+  join: Regarder
+  lobby_heading: Cinéma partagé dans ce salon
+  lobby_hint: Regardez ensemble avec le salon — tout le monde peut contrôler la lecture.
+  empty_heading: Cinéma partagé
+  empty_hint: Ouvrez un fichier local MKV ou MP4 (H.264, H.265, AC-3, E-AC-3, DTS, AAC, FLAC) — sans codecs externes.
+  action_play: "%{by} a repris"
+  action_pause: "%{by} a mis en pause"
+  action_seek: "%{by} a sauté à %{time}"
+  action_audio: "%{by} a changé de piste audio"
 cli:
   expected_one_of: "attendu : l’un de %{names}"
   expected_size: "LxH attendu, pas « %{value} »"

@@ -88,6 +88,42 @@ pub struct StreamDto {
     pub title: String,
 }
 
+/// Eine waehlbare Tonspur eines laufenden Kinofilms.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AudioTrackDto {
+    pub id: u32,
+    pub label: String,
+}
+
+/// Steuerbefehl im gemeinsamen Kino (WatchTogether).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum CinemaCommand {
+    Play,
+    Pause,
+    Seek { position_ms: u64 },
+    SelectAudio { track_id: u32 },
+}
+
+/// Wer die letzte Steueraktion im gemeinsamen Kino ausgeloest hat.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CinemaActionDto {
+    pub by_name: String,
+    pub command: CinemaCommand,
+}
+
+/// Aktueller Zustand eines laufenden Kinofilms fuer alle im Kanal.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CinemaStateDto {
+    pub stream_id: u16,
+    pub title: String,
+    pub duration_ms: u64,
+    pub position_ms: u64,
+    pub paused: bool,
+    pub audio_tracks: Vec<AudioTrackDto>,
+    pub active_audio: Option<u32>,
+    pub last_action: Option<CinemaActionDto>,
+}
+
 /// Ein Eintrag im Dateibereich eines Kanals (echo-20). Ordner tragen keine Groesse.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FileEntryDto {
@@ -696,5 +732,21 @@ pub enum Message {
         reason: String,
         invoker_id: u16,
         invoker_name: Option<String>,
+    },
+    /// WatchTogether-Steuerung im gemeinsamen Kino: jedes Kanalmitglied darf
+    /// steuern; der Server prueft den Kanal und reicht an den Host weiter.
+    CinemaControl {
+        stream_id: u16,
+        command: CinemaCommand,
+    },
+    /// Vom Server bestaetigte Steueraktion an den Host des Kinostreams.
+    CinemaControlEvent {
+        stream_id: u16,
+        by_name: String,
+        command: CinemaCommand,
+    },
+    /// Filmzustand vom Host an alle Kanalmitglieder (Position, Pause, Spuren).
+    CinemaState {
+        state: CinemaStateDto,
     },
 }

@@ -561,3 +561,82 @@ async fn guests_may_not_stream_and_tickets_count_once() {
         .await
         .unwrap();
 }
+
+#[tokio::test]
+async fn cinema_watch_together_state_and_controls_work_across_channel() {
+    use echo_protocol::{AudioTrackDto, CinemaCommand, CinemaStateDto};
+
+    let server = TestServer::start(settings());
+    let mut host = connect(&server, Login::named("Host")).await.unwrap();
+    let mut viewer = connect(&server, Login::named("Arthas")).await.unwrap();
+    let (id, _media) = start_stream(&mut host, server.address(), StreamKind::Kino).await;
+    started(&mut viewer).await;
+
+    let state = CinemaStateDto {
+        stream_id: id,
+        title: "Dune".into(),
+        duration_ms: 9_000_000,
+        position_ms: 12_000,
+        paused: false,
+        audio_tracks: vec![AudioTrackDto {
+            id: 2,
+            label: "Deutsch · AC-3 5.1".into(),
+        }],
+        active_audio: Some(2),
+        last_action: None,
+    };
+
+    // Nur der Besitzer darf den Zustand setzen.
+    assert!(
+        viewer
+            .ask(Message::CinemaState {
+                state: state.clone(),
+            })
+            .await
+            .is_err()
+    );
+
+    host.ask(Message::CinemaState {
+        state: state.clone(),
+    })
+    .await
+    .unwrap();
+
+    // Zuschauer im Kanal erhaelt den Zustand.
+    let received = viewer
+        .event(|m| matches!(m, Message::CinemaState { .. }))
+        .await;
+    assert_eq!(
+        received,
+        Message::CinemaState {
+            state: state.clone()
+        }
+    );
+
+    // Jeder im Kanal darf steuern; der Host erhaelt den Namen des Ausloesers.
+    viewer
+        .ask(Message::CinemaControl {
+            stream_id: id,
+            command: CinemaCommand::Pause,
+        })
+        .await
+        .unwrap();
+    let control = host
+        .event(|m| matches!(m, Message::CinemaControlEvent { .. }))
+        .await;
+    assert_eq!(
+        control,
+        Message::CinemaControlEvent {
+            stream_id: id,
+            by_name: "Arthas".into(),
+            command: CinemaCommand::Pause,
+        }
+    );
+
+    // Ein Spaetkommer im Kanal bekommt beim Betreten den gespeicherten Zustand.
+    let mut late = connect(&server, Login::named("Jaina")).await.unwrap();
+    let late_state = late
+        .event(|m| matches!(m, Message::CinemaState { .. }))
+        .await;
+    assert_eq!(late_state, Message::CinemaState { state });
+}
