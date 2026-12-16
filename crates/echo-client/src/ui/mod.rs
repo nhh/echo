@@ -15,6 +15,7 @@ mod edge;
 mod emoji_dialog;
 mod emoji_picker;
 mod files;
+mod gallery;
 mod image_cache;
 mod layout;
 pub(crate) mod palette;
@@ -94,7 +95,7 @@ pub enum Scene {
     /// Der Dateibereich ist gewaehlt (im schmalen Fenster mit dem
     /// Chat-Reiter).
     Files,
-    /// Die Bildschirm-App ist offen.
+    /// Das Kino zeigt einen geteilten Bildschirm.
     Screen,
     /// Das gemeinsame Kino mit laufendem Film.
     Cinema,
@@ -120,18 +121,15 @@ enum Feature {
     Timeline,
     Chat,
     Files,
-    /// Geteilte Bildschirme im Kanal als eigene App statt angeklebt ueber dem Inhalt.
-    Screen,
-    /// Gemeinsames Kino (WatchTogether).
+    /// Alle Streams mit Bild im Kanal: Filme und Bildschirme (echo-172).
     Cinema,
 }
 
 /// Die Apps in der Leiste, von oben nach unten.
-const APPS: [(Feature, IconName, &str); 5] = [
+const APPS: [(Feature, IconName, &str); 4] = [
     (Feature::Timeline, IconName::LayoutDashboard, "app-timeline"),
     (Feature::Chat, IconName::MessageSquare, "app-chat"),
     (Feature::Files, IconName::Folder, "app-files"),
-    (Feature::Screen, IconName::Monitor, "app-screen"),
     (Feature::Cinema, IconName::Clapperboard, "app-cinema"),
 ];
 
@@ -141,7 +139,6 @@ fn feature_label(feature: Feature) -> Cow<'static, str> {
         Feature::Timeline => t!("ui_mod.timeline"),
         Feature::Chat => t!("ui_mod.chat"),
         Feature::Files => t!("ui_mod.files"),
-        Feature::Screen => t!("ui_mod.screen"),
         Feature::Cinema => t!("ui_mod.cinema"),
     }
 }
@@ -155,7 +152,6 @@ pub struct ClientView {
     client: Client,
     tree: TreeState,
     chat: Entity<ChatPane>,
-    stage: screen::StageImage,
     cinema_ui: cinema::CinemaUi,
     narrow_tab: sidebar::NarrowTab,
     feature: Feature,
@@ -211,7 +207,6 @@ impl ClientView {
             client,
             tree: TreeState::default(),
             chat,
-            stage: screen::StageImage::default(),
             cinema_ui,
             narrow_tab: sidebar::NarrowTab::default(),
             feature: Feature::default(),
@@ -318,11 +313,7 @@ impl ClientView {
                 self.narrow_tab = sidebar::NarrowTab::Chat;
                 self.show_feature(Feature::Files, cx);
             }
-            Scene::Screen => {
-                self.narrow_tab = sidebar::NarrowTab::Chat;
-                self.show_feature(Feature::Screen, cx);
-            }
-            Scene::Cinema | Scene::CinemaEmpty => {
+            Scene::Screen | Scene::Cinema | Scene::CinemaEmpty => {
                 self.narrow_tab = sidebar::NarrowTab::Chat;
                 self.show_feature(Feature::Cinema, cx);
             }
@@ -443,7 +434,7 @@ impl ClientView {
     fn show_feature(&mut self, feature: Feature, cx: &mut Context<Self>) {
         self.feature = feature;
         match feature {
-            Feature::Timeline | Feature::Chat | Feature::Screen | Feature::Cinema => {
+            Feature::Timeline | Feature::Chat | Feature::Cinema => {
                 self.client.hide_files();
             }
             Feature::Files => self.client.show_files(),
@@ -452,23 +443,10 @@ impl ClientView {
         cx.notify();
     }
 
-    /// Schaut einem Bildschirm zu und wechselt direkt in die Bildschirm-App.
-    pub(super) fn open_screen(&mut self, stream: u16, window: &mut Window, cx: &mut Context<Self>) {
-        self.client.watch_screen(Some(stream));
-        self.show_feature(Feature::Screen, cx);
-        self.after_change(window, cx);
-    }
-
-    /// Schaut einem Kinofilm zu und wechselt direkt in die Kino-App.
-    pub(super) fn open_cinema_stream(
-        &mut self,
-        stream: u16,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if !self.client.hosting_cinema() {
-            self.client.watch_cinema(Some(stream));
-        }
+    /// Bringt einen Stream auf die Buehne des Kinos.
+    pub(super) fn open_stream(&mut self, stream: u16, window: &mut Window, cx: &mut Context<Self>) {
+        self.client.play_stream(stream);
+        self.cinema_ui.show_overview(false);
         self.show_feature(Feature::Cinema, cx);
         self.after_change(window, cx);
     }
@@ -478,8 +456,7 @@ impl ClientView {
     fn app_bar(
         &self,
         narrow: bool,
-        has_live_screen: bool,
-        has_live_cinema: bool,
+        has_live_stream: bool,
         cx: &mut Context<Self>,
     ) -> gpui_kit::AnyElement {
         let (button_size, icon_size) = if narrow {
@@ -509,8 +486,7 @@ impl ClientView {
             .bg(cx.theme().sidebar);
         for (feature, icon, id) in APPS {
             let selected = self.feature == feature;
-            let live = (feature == Feature::Screen && has_live_screen)
-                || (feature == Feature::Cinema && has_live_cinema);
+            let live = feature == Feature::Cinema && has_live_stream;
             let button = Button::new(id)
                 .icon(Icon::new(icon).size(px(icon_size)))
                 .w(px(button_size))
@@ -566,8 +542,8 @@ impl Render for ClientView {
         self.image_cache
             .update(cx, |cache, cx| cache.sweep(window, cx));
         let layout = self.layout(window, cx);
-        let cinema_streams = self.client.cinema_streams();
-        let cinema_fullscreen = cinema::render_fullscreen(self, &cinema_streams, window, cx);
+        let streams = self.client.video_streams();
+        let cinema_fullscreen = cinema::render_fullscreen(self, &streams, window, cx);
         div()
             .image_cache(self.image_cache.clone())
             .size_full()
@@ -585,29 +561,6 @@ impl Render for ClientView {
 }
 
 impl ClientView {
-    fn header_stream_buttons(
-        &self,
-        streams: &[crate::client::ScreenStream],
-        watched: Option<u16>,
-        cinema_streams: &[crate::client::CinemaStream],
-        watched_cinema: Option<u16>,
-        narrow: bool,
-        cx: &mut Context<Self>,
-    ) -> Option<gpui_kit::AnyElement> {
-        let screen_btn = (self.feature != Feature::Screen)
-            .then(|| screen::stream_buttons(streams, watched, narrow, cx))
-            .flatten();
-        let cinema_btn = (self.feature != Feature::Cinema)
-            .then(|| cinema::header_button(cinema_streams, watched_cinema, narrow, cx))
-            .flatten();
-        match (screen_btn, cinema_btn) {
-            (Some(a), Some(b)) => Some(h_flex().gap_2().child(a).child(b).into_any_element()),
-            (Some(a), None) => Some(a),
-            (None, Some(b)) => Some(b),
-            (None, None) => None,
-        }
-    }
-
     fn connected_main(
         &mut self,
         snapshot: &echo_core::ServerSnapshot,
@@ -617,21 +570,11 @@ impl ClientView {
         self.chat
             .update(cx, |pane, cx| pane.sync(&self.client, window, cx));
         let narrow = crate::dock::is_narrow(f32::from(window.viewport_size().width));
-        let streams = self.client.screen_streams();
-        let watched = self.client.watched_screen();
-        let image = self.stage.update(self.client.screen_picture(), window);
-        let has_live_screen = streams.iter().any(|s| !s.own) || self.client.sharing();
-        let cinema_streams = self.client.cinema_streams();
-        let watched_cinema = self.client.watched_cinema();
-        let has_live_cinema = !cinema_streams.is_empty() || self.client.hosting_cinema();
-        let buttons = self.header_stream_buttons(
-            &streams,
-            watched,
-            &cinema_streams,
-            watched_cinema,
-            narrow,
-            cx,
-        );
+        let streams = self.client.video_streams();
+        let has_live_stream = !streams.is_empty() || self.client.hosting_cinema();
+        let buttons = (self.feature != Feature::Cinema)
+            .then(|| cinema::header_button(&streams, self.client.watched_stream(), narrow, cx))
+            .flatten();
         // Die erste Seite holt, wer die Timeline sieht; `want_page`
         // verhindert, dass sie doppelt unterwegs ist.
         if self.feature == Feature::Timeline && !self.client.timeline().loaded() {
@@ -641,13 +584,12 @@ impl ClientView {
             Feature::Timeline => timeline::render(self, window, cx),
             Feature::Chat => self.chat.clone().into_any_element(),
             Feature::Files => files::render(self, narrow, cx),
-            Feature::Screen => screen::render(&streams, watched, image, narrow, cx),
-            Feature::Cinema => cinema::render(self, &cinema_streams, narrow, window, cx),
+            Feature::Cinema => cinema::render(self, &streams, narrow, window, cx),
         };
         for path in self.client.take_opened() {
             cx.open_with_system(&path);
         }
-        let apps = self.app_bar(narrow, has_live_screen, has_live_cinema, cx);
+        let apps = self.app_bar(narrow, has_live_stream, cx);
         let actions =
             (self.feature == Feature::Files).then(|| files::header_actions(self, narrow, cx));
         let header = welcome::channel_header(snapshot, buttons, actions, narrow, cx);

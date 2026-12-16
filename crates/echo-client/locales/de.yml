@@ -284,7 +284,6 @@ ui_mod:
   timeline: Timeline
   chat: Chat
   files: Dateien
-  screen: Bildschirm
   cinema: Kino
 ui_dock_dialog:
   docked: "Leiste zeigen: immer oben, Klicks gehen durch"
@@ -302,16 +301,21 @@ ui_screen:
   stop: Teilen beenden
   share: Bildschirm teilen
   unavailable: Auf diesem System nicht verfügbar
-  watch: Bildschirm von %{owner} ansehen
   screen_of: Bildschirm von %{owner}
-  stop_watching: Nicht mehr zuschauen
   waiting: Warte auf das erste Bild …
-  lobby_title: Geteilte Bildschirme im Kanal
-  watch_action: Zuschauen
-  empty_title: Kein geteilter Bildschirm
-  empty_hint: Teile deinen Bildschirm über die Leiste oder warte, bis jemand im Kanal startet.
 ui_cinema:
-  title: Kino
+  start_stream: "Stream starten"
+  overview: "Übersicht"
+  live: "LIVE"
+  kind_movie: "Film"
+  kind_screen: "Bildschirm"
+  own_stream: "Dein Stream"
+  stream_count: "%{count} Streams"
+  browse: "Alle Streams im Kanal ansehen"
+  lobby_heading: "Streams im Kanal"
+  lobby_hint: "Klick auf ein Video, um zuzuschauen."
+  empty_heading: "Noch kein Stream im Kanal"
+  empty_hint: "Zeig einen Film oder teile deinen Bildschirm. Mehrere können gleichzeitig streamen, und jeder wählt selbst, was er schaut."
   watch_tooltip: "Kino von %{owner}: %{title}"
   open_file: Film öffnen …
   stop: Beenden
@@ -328,12 +332,6 @@ ui_cinema:
   exit_fullscreen: Vollbild beenden (Esc)
   audio_track: Tonspur
   quality: Stream-Qualität
-  hosted_by: "Läuft bei %{owner}"
-  join: Zuschauen
-  lobby_heading: Gemeinsames Kino im Kanal
-  lobby_hint: Schau gemeinsam mit dem Kanal zu — alle können steuern.
-  empty_heading: Gemeinsames Kino
-  empty_hint: Öffne eine lokale MKV- oder MP4-Datei (H.264, H.265, AC-3, E-AC-3, DTS, AAC, FLAC) — komplett ohne externe Codecs.
   action_play: "%{by} spielt ab"
   action_pause: "%{by} hat pausiert"
   action_seek: "%{by} spult zu %{time}"

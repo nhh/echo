@@ -2,6 +2,7 @@
 //! ([`CinemaHost`]), Zuschauer-Decoder ([`CinemaViewer`]), lippensynchrone
 //! Bild-Uhr ([`CinemaPictureClock`]) und Tonausgabe ([`CinemaAudioOut`]).
 
+use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::mpsc;
@@ -24,7 +25,8 @@ pub struct LiveCinema {
     host: Option<CinemaHost>,
     viewer: CinemaViewer,
     watching: Option<u16>,
-    remote_state: Option<CinemaStateDto>,
+    /// Zustand je fremdem Film im Kanal, nach Stream-ID (echo-172).
+    remote_states: HashMap<u16, CinemaStateDto>,
     quality: VideoQuality,
     volume: f32,
     muted: bool,
@@ -62,7 +64,7 @@ impl LiveCinema {
             host: None,
             viewer,
             watching: None,
-            remote_state: None,
+            remote_states: HashMap::new(),
             quality: VideoQuality::P720,
             volume: 0.85,
             muted: false,
@@ -90,7 +92,6 @@ impl Cinema for LiveCinema {
     fn open_file(&mut self, path: &Path) {
         self.watch(None);
         self.host = None;
-        self.remote_state = None;
         let args = HostArgs {
             path: path.to_path_buf(),
             quality: self.quality,
@@ -133,6 +134,18 @@ impl Cinema for LiveCinema {
             self.audio_out.set_volume(id, self.effective_volume());
         }
         self.viewer.watch(stream);
+        if let Some(own) = self.hosted_stream() {
+            if stream.is_some() {
+                // Nur ein Filmton zugleich; der eigene Film laeuft fuer die
+                // anderen weiter.
+                self.audio_out.forget(own);
+            } else {
+                self.clock.claim(own);
+            }
+        }
+        if let Some(state) = stream.and_then(|id| self.remote_states.get(&id)) {
+            self.viewer.set_paused(state.paused);
+        }
         let watched = self.session.watch(StreamKind::Kino, stream.unwrap_or(0));
         let errors = self.errors.clone();
         let wake = Arc::clone(&self.wake);
@@ -149,19 +162,28 @@ impl Cinema for LiveCinema {
     }
 
     fn picture(&self) -> Option<Arc<DecodedPicture>> {
-        if let Some(host) = &self.host {
-            return host.preview();
+        if self.watching.is_some() {
+            return self.viewer.picture();
         }
-        self.viewer.picture()
+        self.host.as_ref().and_then(CinemaHost::preview)
     }
 
     fn state(&self) -> Option<CinemaStateDto> {
-        if let Some(host) = &self.host
-            && let Some(state) = host.state()
-        {
-            return Some(state);
+        match self.watching {
+            Some(id) => self.remote_states.get(&id).cloned(),
+            None => self.host.as_ref().and_then(CinemaHost::state),
         }
-        self.remote_state.clone()
+    }
+
+    fn state_of(&self, stream_id: u16) -> Option<CinemaStateDto> {
+        if self.hosted_stream() == Some(stream_id) {
+            return self.host.as_ref().and_then(CinemaHost::state);
+        }
+        self.remote_states.get(&stream_id).cloned()
+    }
+
+    fn retain_states(&mut self, alive: &[u16]) {
+        self.remote_states.retain(|id, _| alive.contains(id));
     }
 
     fn apply_remote_state(&mut self, state: CinemaStateDto) {
@@ -172,7 +194,7 @@ impl Cinema for LiveCinema {
         if self.watching == Some(state.stream_id) {
             self.viewer.set_paused(state.paused);
         }
-        self.remote_state = Some(state);
+        self.remote_states.insert(state.stream_id, state);
     }
 
     fn apply_control(&mut self, stream_id: u16, by_name: String, command: CinemaCommand) {
@@ -184,18 +206,13 @@ impl Cinema for LiveCinema {
     }
 
     fn send_control(&mut self, actor_name: &str, command: CinemaCommand) {
-        if let Some(host) = &self.host {
+        if let Some(stream_id) = self.watching {
+            self.session.send_cinema_control(stream_id, command);
+        } else if let Some(host) = &self.host {
             host.send_command(HostCommand::WatchTogether {
                 by_name: actor_name.to_owned(),
                 command,
             });
-            return;
-        }
-        let target = self
-            .watching
-            .or_else(|| self.remote_state.as_ref().map(|s| s.stream_id));
-        if let Some(stream_id) = target {
-            self.session.send_cinema_control(stream_id, command);
         }
     }
 
@@ -241,7 +258,7 @@ impl Cinema for LiveCinema {
 
     fn clear_remote(&mut self) {
         self.watch(None);
-        self.remote_state = None;
+        self.remote_states.clear();
     }
 
     fn poll(&mut self) -> Option<String> {

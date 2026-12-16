@@ -284,7 +284,6 @@ ui_mod:
   timeline: Timeline
   chat: Chat
   files: Fichiers
-  screen: Écran
   cinema: Cinéma
 ui_dock_dialog:
   docked: "Afficher la barre : toujours au premier plan, les clics passent au travers"
@@ -302,16 +301,21 @@ ui_screen:
   stop: Arrêter le partage
   share: Partager l’écran
   unavailable: Non disponible sur ce système
-  watch: Regarder l’écran de %{owner}
   screen_of: Écran de %{owner}
-  stop_watching: Ne plus regarder
   waiting: En attente de la première image …
-  lobby_title: Écrans partagés dans ce salon
-  watch_action: Regarder
-  empty_title: Aucun écran partagé
-  empty_hint: Partagez votre écran depuis la barre ou regardez dès que quelqu’un dans le salon partage.
 ui_cinema:
-  title: Cinéma
+  start_stream: "Lancer un stream"
+  overview: "Aperçu"
+  live: "EN DIRECT"
+  kind_movie: "Film"
+  kind_screen: "Écran"
+  own_stream: "Votre stream"
+  stream_count: "%{count} streams"
+  browse: "Voir tous les streams du salon"
+  lobby_heading: "Streams du salon"
+  lobby_hint: "Cliquez sur une vidéo pour la regarder."
+  empty_heading: "Aucun stream dans ce salon"
+  empty_hint: "Lancez un film ou partagez votre écran. Plusieurs personnes peuvent streamer en même temps et chacun choisit ce qu’il regarde."
   watch_tooltip: "Cinéma de %{owner} : %{title}"
   open_file: Ouvrir un film …
   stop: Arrêter
@@ -328,12 +332,6 @@ ui_cinema:
   exit_fullscreen: Quitter le plein écran (Échap)
   audio_track: Piste audio
   quality: Qualité du flux
-  hosted_by: "Diffusé par %{owner}"
-  join: Regarder
-  lobby_heading: Cinéma partagé dans ce salon
-  lobby_hint: Regardez ensemble avec le salon — tout le monde peut contrôler la lecture.
-  empty_heading: Cinéma partagé
-  empty_hint: Ouvrez un fichier local MKV ou MP4 (H.264, H.265, AC-3, E-AC-3, DTS, AAC, FLAC) — sans codecs externes.
   action_play: "%{by} a repris"
   action_pause: "%{by} a mis en pause"
   action_seek: "%{by} a sauté à %{time}"

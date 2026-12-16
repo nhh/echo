@@ -174,21 +174,33 @@ pub struct Me {
     pub presence: Presence,
 }
 
-/// Ein geteilter Bildschirm im eigenen Kanal.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ScreenStream {
-    pub id: u16,
-    pub owner: String,
-    /// Der eigene; dem schaut man nicht zu.
-    pub own: bool,
+/// Woher das Bild eines Streams kommt (echo-172).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StreamSource {
+    /// Eine Filmdatei, die alle im Kanal gemeinsam steuern.
+    Movie,
+    /// Ein geteilter Bildschirm oder ein Fenster.
+    Screen,
 }
 
-/// Ein laufender Kinofilm im eigenen Kanal.
+impl StreamSource {
+    /// `None` fuer reinen Ton.
+    fn of(kind: StreamKind) -> Option<Self> {
+        match kind {
+            StreamKind::Kino => Some(Self::Movie),
+            StreamKind::Screen => Some(Self::Screen),
+            StreamKind::Radio => None,
+        }
+    }
+}
+
+/// Ein laufender Stream mit Bild im eigenen Kanal.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct CinemaStream {
+pub struct VideoStream {
     pub id: u16,
     pub owner: String,
     pub title: String,
+    pub source: StreamSource,
     pub own: bool,
 }
 
@@ -406,9 +418,11 @@ impl Client {
         self.screen.sharing()
     }
 
-    /// Die geteilten Bildschirme im eigenen Kanal.
+    // --- Streams im Kanal -------------------------------------------------------------
+
+    /// Alle Filme und geteilten Bildschirme im eigenen Kanal.
     #[must_use]
-    pub fn screen_streams(&self) -> Vec<ScreenStream> {
+    pub fn video_streams(&self) -> Vec<VideoStream> {
         let snapshot = self.link.snapshot();
         let Some(channel) = snapshot.own_channel().map(|c| c.id) else {
             return Vec::new();
@@ -417,31 +431,60 @@ impl Client {
         snapshot
             .streams
             .iter()
-            .filter(|s| s.kind == StreamKind::Screen)
             .filter_map(|s| {
+                let source = StreamSource::of(s.kind)?;
                 let owner = snapshot.client(s.owner).filter(|o| o.channel == channel)?;
-                Some(ScreenStream {
+                Some(VideoStream {
                     id: s.id,
                     owner: owner.name.clone(),
+                    title: s.title.clone(),
+                    source,
                     own: s.owner == own,
                 })
             })
             .collect()
     }
 
-    /// Schaut dem Stream zu, `None` = keinem.
-    pub fn watch_screen(&mut self, stream: Option<u16>) {
-        self.screen.watch(stream);
+    /// Bringt einen Stream auf die Buehne; es laeuft immer nur einer. Dem
+    /// eigenen schaut man nicht zu: der eigene Film hat seine Vorschau.
+    pub fn play_stream(&mut self, id: u16) {
+        let Some(stream) = self.video_streams().into_iter().find(|s| s.id == id) else {
+            return;
+        };
+        // Erst abmelden, dann anmelden: nie zwei Streams zugleich laden.
+        match stream.source {
+            _ if stream.own => self.stop_watching(),
+            StreamSource::Movie => {
+                self.screen.watch(None);
+                self.cinema.watch(Some(id));
+            }
+            StreamSource::Screen => {
+                self.cinema.watch(None);
+                self.screen.watch(Some(id));
+            }
+        }
     }
 
-    #[must_use]
-    pub fn watched_screen(&self) -> Option<u16> {
-        self.screen.watching()
+    pub fn stop_watching(&mut self) {
+        self.screen.watch(None);
+        self.cinema.watch(None);
     }
 
+    /// Welchem fremden Stream man gerade zuschaut.
     #[must_use]
-    pub fn screen_picture(&self) -> Option<Arc<DecodedPicture>> {
-        self.screen.picture()
+    pub fn watched_stream(&self) -> Option<u16> {
+        self.screen.watching().or_else(|| self.cinema.watching())
+    }
+
+    /// Das Bild auf der Buehne: der Stream, dem man zuschaut, sonst die
+    /// Vorschau des eigenen Films.
+    #[must_use]
+    pub fn stage_picture(&self) -> Option<Arc<DecodedPicture>> {
+        if self.screen.watching().is_some() {
+            self.screen.picture()
+        } else {
+            self.cinema.picture()
+        }
     }
 
     /// Endet der Stream oder verlaesst man den Kanal, endet das Zuschauen.
@@ -479,47 +522,20 @@ impl Client {
         self.cinema.hosting()
     }
 
-    /// Laufende Kinostreams im eigenen Kanal.
-    #[must_use]
-    pub fn cinema_streams(&self) -> Vec<CinemaStream> {
-        let snapshot = self.link.snapshot();
-        let Some(channel) = snapshot.own_channel().map(|c| c.id) else {
-            return Vec::new();
-        };
-        let own = snapshot.own_client_id;
-        snapshot
-            .streams
-            .iter()
-            .filter(|s| s.kind == StreamKind::Kino)
-            .filter_map(|s| {
-                let owner = snapshot.client(s.owner).filter(|o| o.channel == channel)?;
-                Some(CinemaStream {
-                    id: s.id,
-                    owner: owner.name.clone(),
-                    title: s.title.clone(),
-                    own: s.owner == own,
-                })
-            })
-            .collect()
-    }
-
-    pub fn watch_cinema(&mut self, stream: Option<u16>) {
-        self.cinema.watch(stream);
-    }
-
-    #[must_use]
-    pub fn watched_cinema(&self) -> Option<u16> {
-        self.cinema.watching()
-    }
-
-    #[must_use]
-    pub fn cinema_picture(&self) -> Option<Arc<DecodedPicture>> {
-        self.cinema.picture()
-    }
-
+    /// Zustand des Films auf der Buehne; `None`, wenn dort ein Bildschirm
+    /// laeuft, denn der laesst sich nicht steuern.
     #[must_use]
     pub fn cinema_state(&self) -> Option<CinemaStateDto> {
+        if self.screen.watching().is_some() {
+            return None;
+        }
         self.cinema.state()
+    }
+
+    /// Zustand irgendeines Films im Kanal, fuer die Uebersicht.
+    #[must_use]
+    pub fn cinema_state_of(&self, stream: u16) -> Option<CinemaStateDto> {
+        self.cinema.state_of(stream)
     }
 
     /// WatchTogether-Aktion (Play, Pause, Seek, Tonspur) fuer alle im Kanal.
@@ -567,16 +583,22 @@ impl Client {
                         .is_some_and(|o| Some(o.channel) == channel)
             })
         };
-        if let Some(watched) = self.cinema.watching()
-            && !exists_in_channel(watched)
+        if self
+            .cinema
+            .watching()
+            .is_some_and(|id| !exists_in_channel(id))
         {
-            self.cinema.clear_remote();
-        } else if !self.cinema.hosting()
-            && let Some(state) = self.cinema.state()
-            && !exists_in_channel(state.stream_id)
-        {
-            self.cinema.clear_remote();
+            self.cinema.watch(None);
         }
+        // Alle laufenden, nicht nur die im Kanal: beim Wechsel kann der
+        // Zustand vor dem neuen Serverbaum da sein.
+        let alive: Vec<u16> = snapshot
+            .streams
+            .iter()
+            .filter(|s| s.kind == StreamKind::Kino)
+            .map(|s| s.id)
+            .collect();
+        self.cinema.retain_states(&alive);
     }
 
     /// Spricht jemand oder ist das Mikrofon laut? Dann laufen Pegel und

@@ -284,7 +284,6 @@ ui_mod:
   timeline: Tijdlijn
   chat: Chat
   files: Bestanden
-  screen: Scherm
   cinema: Bioscoop
 ui_dock_dialog:
   docked: "Balk tonen: altijd bovenop, klikken gaan erdoor"
@@ -302,16 +301,21 @@ ui_screen:
   stop: Delen stoppen
   share: Scherm delen
   unavailable: Niet beschikbaar op dit systeem
-  watch: Scherm van %{owner} bekijken
   screen_of: "Scherm van %{owner}"
-  stop_watching: Stoppen met kijken
   waiting: Wachten op het eerste beeld …
-  lobby_title: Gedeelde schermen in dit kanaal
-  watch_action: Kijken
-  empty_title: Geen gedeeld scherm
-  empty_hint: Deel je scherm via de balk of kijk mee zodra iemand in het kanaal deelt.
 ui_cinema:
-  title: Bioscoop
+  start_stream: "Stream starten"
+  overview: "Overzicht"
+  live: "LIVE"
+  kind_movie: "Film"
+  kind_screen: "Scherm"
+  own_stream: "Jouw stream"
+  stream_count: "%{count} streams"
+  browse: "Alle streams in het kanaal bekijken"
+  lobby_heading: "Streams in dit kanaal"
+  lobby_hint: "Klik op een video om te kijken."
+  empty_heading: "Nog geen stream in dit kanaal"
+  empty_hint: "Speel een film af of deel je scherm. Meerdere mensen kunnen tegelijk streamen en iedereen kiest zelf wat hij kijkt."
   watch_tooltip: "Bioscoop van %{owner}: %{title}"
   open_file: Film openen …
   stop: Stoppen
@@ -328,12 +332,6 @@ ui_cinema:
   exit_fullscreen: Volledig scherm sluiten (Esc)
   audio_track: Audiospoor
   quality: Streamkwaliteit
-  hosted_by: "Gestart door %{owner}"
-  join: Kijken
-  lobby_heading: Gezamenlijke bioscoop in dit kanaal
-  lobby_hint: Kijk samen met het kanaal — iedereen kan bedienen.
-  empty_heading: Gezamenlijke bioscoop
-  empty_hint: Open een lokaal MKV- of MP4-bestand (H.264, H.265, AC-3, E-AC-3, DTS, AAC, FLAC) — zonder externe codecs.
   action_play: "%{by} hervatte"
   action_pause: "%{by} pauzeerde"
   action_seek: "%{by} sprong naar %{time}"

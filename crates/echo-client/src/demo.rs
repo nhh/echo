@@ -628,6 +628,15 @@ impl DemoLink {
         self
     }
 
+    /// Niemand streamt (fuer `--view kino-leer`).
+    #[must_use]
+    pub fn without_streams(mut self) -> Self {
+        let mut snap = (*self.snapshot).clone();
+        snap.streams.clear();
+        self.snapshot = Arc::new(snap);
+        self
+    }
+
     /// Jeder Ordner antwortet leer, damit `--shot` den leeren Ordner zeigt.
     #[must_use]
     pub fn with_empty_folders(mut self) -> Self {

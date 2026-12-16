@@ -619,19 +619,23 @@ fn with_screen(connected: bool) -> (Harness, Rc<ScreenLog>) {
             UtcOffset::UTC,
         ),
     );
-    h.client = client.with_screen(Box::new(FakeScreen(Rc::clone(&log))));
+    h.client = client
+        .with_screen(Box::new(FakeScreen(Rc::clone(&log))))
+        .with_cinema(Box::new(crate::cinema::DemoCinema::empty()));
     (h, log)
 }
 
 #[test]
-fn the_screens_in_the_own_channel_are_listed_with_their_owner() {
+fn the_streams_in_the_own_channel_are_listed_with_their_owner() {
     let (h, _) = with_screen(true);
-    let streams = h.client.screen_streams();
+    let streams = h.client.video_streams();
     assert_eq!(
         streams,
-        [ScreenStream {
+        [VideoStream {
             id: demo::DEMO_SCREEN,
             owner: "Sylvanas".into(),
+            title: "Bildschirm".into(),
+            source: StreamSource::Screen,
             own: false,
         }]
     );
@@ -671,15 +675,62 @@ fn keyframe_requests_for_screens_reach_the_encoder() {
 #[test]
 fn watching_ends_when_the_stream_is_gone() {
     let (mut h, log) = with_screen(true);
-    h.client.watch_screen(Some(demo::DEMO_SCREEN));
+    h.client.play_stream(demo::DEMO_SCREEN);
     h.client.pump();
-    assert_eq!(h.client.watched_screen(), Some(demo::DEMO_SCREEN));
-    assert!(h.client.screen_picture().is_none());
+    assert_eq!(h.client.watched_stream(), Some(demo::DEMO_SCREEN));
+    assert!(h.client.stage_picture().is_none());
     let mut snapshot = demo::snapshot();
     snapshot.streams.retain(|s| s.id != demo::DEMO_SCREEN);
     *h.link.snapshot.borrow_mut() = Some(snapshot);
     h.client.pump();
     assert_eq!(log.watching.get(), None);
+}
+
+/// Sylvanas teilt ihren Bildschirm, zwei andere zeigen Filme.
+fn with_films() -> (Harness, Rc<ScreenLog>) {
+    let film = |id, owner| echo_core::StreamInfo {
+        id,
+        owner,
+        kind: StreamKind::Kino,
+        title: format!("Film {id}"),
+    };
+    let (h, log) = with_screen(true);
+    let mut snapshot = demo::snapshot();
+    snapshot.streams.extend([film(41, 4), film(42, 2)]);
+    *h.link.snapshot.borrow_mut() = Some(snapshot);
+    (h, log)
+}
+
+#[test]
+fn films_and_screens_share_one_list_and_one_stage() {
+    let (mut h, log) = with_films();
+    let ids: Vec<u16> = h.client.video_streams().iter().map(|s| s.id).collect();
+    assert_eq!(ids, [demo::DEMO_SCREEN, 41, 42]);
+
+    h.client.play_stream(41);
+    assert_eq!(h.client.watched_stream(), Some(41));
+    h.client.play_stream(demo::DEMO_SCREEN);
+    assert_eq!(h.client.watched_stream(), Some(demo::DEMO_SCREEN));
+    assert!(h.client.cinema_state().is_none());
+    h.client.play_stream(42);
+    assert_eq!(log.watching.get(), None, "der Bildschirm ist abgemeldet");
+    assert_eq!(h.client.watched_stream(), Some(42));
+    h.client.play_stream(999);
+    assert_eq!(h.client.watched_stream(), Some(42), "unbekannt: nichts");
+    h.client.stop_watching();
+    assert_eq!(h.client.watched_stream(), None);
+}
+
+#[test]
+fn a_film_that_ended_leaves_the_stage_and_the_others_stay() {
+    let (mut h, _) = with_films();
+    h.client.play_stream(41);
+    if let Some(snapshot) = h.link.snapshot.borrow_mut().as_mut() {
+        snapshot.streams.retain(|s| s.id != 41);
+    }
+    h.client.pump();
+    assert_eq!(h.client.watched_stream(), None);
+    assert!(h.client.video_streams().iter().any(|s| s.id == 42));
 }
 
 #[test]

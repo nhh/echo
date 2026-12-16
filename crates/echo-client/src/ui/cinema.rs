@@ -1,7 +1,7 @@
-//! Gemeinsames Kino in der Oberflaeche (WatchTogether): eigene App in der
-//! App-Leiste mit Buehne, Vollbild-Overlay, WatchTogether-Transportleiste
-//! (Abspielen, Pause, +/-10 s, Zeitleiste, Tonspurwahl), Host-Qualitaet und
-//! individueller Zuschauer-Lautstaerke.
+//! Der Kino-Tab: Uebersicht aller Streams im Kanal ([`super::gallery`]) oder
+//! die Buehne mit einem davon (echo-172). Filme haben dazu die gemeinsame
+//! Transportleiste (Abspielen, Pause, +/-10 s, Zeitleiste, Tonspurwahl),
+//! Host-Qualitaet und eigene Lautstaerke.
 
 use std::sync::Arc;
 
@@ -15,7 +15,7 @@ use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::{ActiveTheme as _, Disableable as _, Icon, Selectable as _, Sizable};
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::{
-    AnyElement, AppContext as _, Context, ElementId, Entity, InteractiveElement as _, IntoElement,
+    AnyElement, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
     KeyDownEvent, MouseButton, ObjectFit, ParentElement as _, PathPromptOptions, RenderImage,
     SharedString, Styled as _, StyledImage as _, Subscription, Window, div, img,
     prelude::FluentBuilder as _, px, rgb,
@@ -23,20 +23,20 @@ use gpui_kit::{
 use rust_i18n::t;
 
 use super::ClientView;
-use super::layout;
+use super::gallery;
 use super::screen::StageImage;
 use super::typography::Typography as _;
-use super::user_avatar::{self, user_avatar};
-use crate::client::CinemaStream;
+use crate::client::{StreamSource, VideoStream};
 
 const STAGE_BAR_H: f32 = 44.0;
-const LOBBY_MAX_W: f32 = 480.0;
-const LOBBY_CARD_H: f32 = 68.0;
+/// So viele Zeichen des Titels passen auf den Knopf im Kanalkopf.
+const HEADER_LABEL: usize = 26;
+const HEADER_LABEL_NARROW: usize = 14;
 const STREAM_DOT: f32 = 7.0;
 const SEEK_SCALE: f32 = 1_000.0;
 const VOLUME_SLIDER_W: f32 = 88.0;
 const SEEK_STEP_MS: u64 = 10_000;
-const THEATER_BG: u32 = 0x000b_0c10;
+pub(super) const THEATER_BG: u32 = 0x000b_0c10;
 
 /// UI-Zustand des Kinos in `ClientView`: Bild-Atlas, Schieberegler und Vollbild.
 pub(super) struct CinemaUi {
@@ -44,6 +44,8 @@ pub(super) struct CinemaUi {
     seek_slider: Entity<SliderState>,
     volume_slider: Entity<SliderState>,
     fullscreen: bool,
+    /// Der Host sieht die Uebersicht, waehrend sein Film weiterlaeuft.
+    overview: bool,
     syncing_sliders: bool,
     last_duration_ms: u64,
     last_seek_permille: f32,
@@ -111,6 +113,7 @@ impl CinemaUi {
             seek_slider,
             volume_slider,
             fullscreen: false,
+            overview: false,
             syncing_sliders: false,
             last_duration_ms: 0,
             last_seek_permille: 0.0,
@@ -125,6 +128,14 @@ impl CinemaUi {
 
     pub(super) fn set_fullscreen(&mut self, on: bool) {
         self.fullscreen = on;
+    }
+
+    /// Zurueck zur Uebersicht, oder mit `false` auf die Buehne.
+    pub(super) fn show_overview(&mut self, on: bool) {
+        self.overview = on;
+        if on {
+            self.fullscreen = false;
+        }
     }
 
     pub(super) fn toggle_fullscreen(&mut self) {
@@ -172,153 +183,84 @@ impl CinemaUi {
     }
 }
 
-/// Schnellzugriff im Kanalkopf, wenn ein Film laeuft und eine andere App offen ist.
+/// Schnellzugriff im Kanalkopf, solange eine andere App offen ist: ein
+/// einzelner Stream startet direkt, bei mehreren geht die Uebersicht auf.
 pub(super) fn header_button(
-    streams: &[CinemaStream],
+    streams: &[VideoStream],
     watched: Option<u16>,
     narrow: bool,
     cx: &mut Context<ClientView>,
 ) -> Option<AnyElement> {
-    let stream = streams.first()?;
-    let id = stream.id;
-    let watching = watched == Some(id) || stream.own;
-    let label = if stream.title.is_empty() {
-        stream.owner.clone()
-    } else {
-        short_label(&stream.title, 26)
-    };
-    Some(
-        Button::new(ElementId::Name(SharedString::from(format!("cinema-{id}"))))
-            .when(narrow, Sizable::small)
+    let remote: Vec<&VideoStream> = streams.iter().filter(|s| !s.own).collect();
+    let button = Button::new("header-streams").when(narrow, Sizable::small);
+    let button = match remote[..] {
+        [] => return None,
+        [stream] => {
+            let id = stream.id;
+            let title = gallery::stream_title(stream);
+            let max = if narrow {
+                HEADER_LABEL_NARROW
+            } else {
+                HEADER_LABEL
+            };
+            button
+                .icon(gallery::source_icon(stream.source))
+                .label(short_label(&title, max))
+                .tooltip(t!(
+                    "ui_cinema.watch_tooltip",
+                    owner = stream.owner,
+                    title = title
+                ))
+                .selected(watched == Some(id))
+                .on_click(cx.listener(move |v, _, window, cx| v.open_stream(id, window, cx)))
+        }
+        _ => button
             .icon(IconName::Clapperboard)
-            .label(label)
-            .tooltip(t!(
-                "ui_cinema.watch_tooltip",
-                owner = stream.owner,
-                title = stream.title
-            ))
-            .selected(watching)
-            .on_click(cx.listener(move |v, _, window, cx| {
-                v.open_cinema_stream(id, window, cx);
-            }))
-            .into_any_element(),
-    )
+            .label(t!("ui_cinema.stream_count", count = remote.len()))
+            .tooltip(t!("ui_cinema.browse"))
+            .selected(watched.is_some())
+            .on_click(cx.listener(|v, _, _, cx| v.show_feature(super::Feature::Cinema, cx))),
+    };
+    Some(button.into_any_element())
 }
 
-/// Die Kino-App im Inhaltsbereich (Buehne, Lobby oder Leerzustand).
+/// Was auf der Buehne steht; `None` = Uebersicht.
+fn on_stage(view: &ClientView, streams: &[VideoStream]) -> Option<StageRole> {
+    if let Some(id) = view.client.watched_stream() {
+        return Some(match streams.iter().find(|s| s.id == id) {
+            Some(s) if s.source == StreamSource::Screen => StageRole::Screen,
+            _ => StageRole::Viewer,
+        });
+    }
+    (view.client.hosting_cinema() && !view.cinema_ui.overview).then_some(StageRole::Host)
+}
+
+/// Der Kino-Tab im Inhaltsbereich.
 pub(super) fn render(
     view: &mut ClientView,
-    streams: &[CinemaStream],
+    streams: &[VideoStream],
     narrow: bool,
     window: &mut Window,
     cx: &mut Context<ClientView>,
 ) -> AnyElement {
-    let hosting = view.client.hosting_cinema();
-    let watched = view.client.watched_cinema();
-    let state = view.client.cinema_state();
-    let volume = view.client.cinema_volume();
-    let muted = view.client.cinema_muted();
-    let quality = view.client.cinema_quality();
-    let image = view
-        .cinema_ui
-        .stage
-        .update(view.client.cinema_picture(), window);
-
-    view.cinema_ui
-        .sync_sliders(state.as_ref(), volume, muted, window, cx);
-
-    let active_stream = if hosting {
-        streams.iter().find(|s| s.own)
-    } else {
-        watched.and_then(|id| streams.iter().find(|s| s.id == id))
-    };
-
-    if hosting || active_stream.is_some() || (watched.is_some() && state.is_some()) {
-        return stage(
-            StageProps {
-                stream: active_stream,
-                state: state.as_ref(),
-                image,
-                role: if hosting {
-                    StageRole::Host
-                } else {
-                    StageRole::Viewer
-                },
-                quality,
-                volume,
-                muted,
-                fullscreen: false,
-                narrow,
-                seek_slider: &view.cinema_ui.seek_slider,
-                volume_slider: &view.cinema_ui.volume_slider,
-            },
-            cx,
-        );
-    }
-
-    // Im Vollbild ohne aktiven Film automatisch schliessen.
-    if view.cinema_ui.fullscreen {
-        view.cinema_ui.fullscreen = false;
-    }
-
-    if !streams.is_empty() {
-        return lobby(streams, narrow, cx);
-    }
-    empty(cx)
+    render_stage(view, streams, narrow, false, window, cx)
+        .unwrap_or_else(|| gallery::render(view, streams, narrow, cx))
 }
 
 /// Vollbild-Overlay ueber dem gesamten Fenster (analog `ImageViewer`).
 pub(super) fn render_fullscreen(
     view: &mut ClientView,
-    streams: &[CinemaStream],
+    streams: &[VideoStream],
     window: &mut Window,
     cx: &mut Context<ClientView>,
 ) -> Option<AnyElement> {
     if !view.cinema_ui.fullscreen {
         return None;
     }
-    let hosting = view.client.hosting_cinema();
-    let watched = view.client.watched_cinema();
-    let state = view.client.cinema_state();
-    let active_stream = if hosting {
-        streams.iter().find(|s| s.own)
-    } else {
-        watched.and_then(|id| streams.iter().find(|s| s.id == id))
-    };
-    if !hosting && active_stream.is_none() && !(watched.is_some() && state.is_some()) {
+    let Some(inner) = render_stage(view, streams, false, true, window, cx) else {
         view.cinema_ui.fullscreen = false;
         return None;
-    }
-    let volume = view.client.cinema_volume();
-    let muted = view.client.cinema_muted();
-    let quality = view.client.cinema_quality();
-    let image = view
-        .cinema_ui
-        .stage
-        .update(view.client.cinema_picture(), window);
-    view.cinema_ui
-        .sync_sliders(state.as_ref(), volume, muted, window, cx);
-
-    let inner = stage(
-        StageProps {
-            stream: active_stream,
-            state: state.as_ref(),
-            image,
-            role: if hosting {
-                StageRole::Host
-            } else {
-                StageRole::Viewer
-            },
-            quality,
-            volume,
-            muted,
-            fullscreen: true,
-            narrow: false,
-            seek_slider: &view.cinema_ui.seek_slider,
-            volume_slider: &view.cinema_ui.volume_slider,
-        },
-        cx,
-    );
+    };
     Some(
         div()
             .id("cinema-fullscreen")
@@ -332,14 +274,60 @@ pub(super) fn render_fullscreen(
     )
 }
 
+/// Die Buehne mit dem laufenden Stream, `None` ohne einen.
+fn render_stage(
+    view: &mut ClientView,
+    streams: &[VideoStream],
+    narrow: bool,
+    fullscreen: bool,
+    window: &mut Window,
+    cx: &mut Context<ClientView>,
+) -> Option<AnyElement> {
+    let role = on_stage(view, streams);
+    let picture = role.and_then(|_| view.client.stage_picture());
+    // Auch ohne Buehne: so faellt das letzte Bild aus dem Atlas.
+    let image = view.cinema_ui.stage.update(picture, window);
+    let role = role?;
+    let state = view.client.cinema_state();
+    let volume = view.client.cinema_volume();
+    let muted = view.client.cinema_muted();
+    view.cinema_ui
+        .sync_sliders(state.as_ref(), volume, muted, window, cx);
+    let watched = view.client.watched_stream();
+    let stream = streams.iter().find(|s| match role {
+        StageRole::Host => s.own && s.source == StreamSource::Movie,
+        StageRole::Viewer | StageRole::Screen => Some(s.id) == watched,
+    });
+    Some(stage(
+        StageProps {
+            stream,
+            state: state.as_ref(),
+            image,
+            role,
+            quality: view.client.cinema_quality(),
+            volume,
+            muted,
+            fullscreen,
+            narrow,
+            seek_slider: &view.cinema_ui.seek_slider,
+            volume_slider: &view.cinema_ui.volume_slider,
+        },
+        cx,
+    ))
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum StageRole {
+    /// Der eigene Film.
     Host,
+    /// Der Film eines anderen.
     Viewer,
+    /// Ein geteilter Bildschirm: ohne Ton und ohne Steuerung.
+    Screen,
 }
 
 struct StageProps<'a> {
-    stream: Option<&'a CinemaStream>,
+    stream: Option<&'a VideoStream>,
     state: Option<&'a CinemaStateDto>,
     image: Option<Arc<RenderImage>>,
     role: StageRole,
@@ -360,8 +348,13 @@ fn stage(props: StageProps<'_>, cx: &mut Context<ClientView>) -> AnyElement {
     };
     let bar = stage_bar(&props, cx);
     let paused = props.state.is_some_and(|s| s.paused);
-    let controls = transport_bar(&props, cx);
-    let canvas = stage_canvas(props.image, paused, props.fullscreen, cx);
+    let controls = (props.role != StageRole::Screen).then(|| transport_bar(&props, cx));
+    let waiting = if props.role == StageRole::Screen {
+        t!("ui_screen.waiting")
+    } else {
+        t!("ui_cinema.buffering")
+    };
+    let canvas = stage_canvas(props.image, waiting.into(), paused, props.fullscreen, cx);
 
     v_flex()
         .id("cinema-stage")
@@ -376,18 +369,20 @@ fn stage(props: StageProps<'_>, cx: &mut Context<ClientView>) -> AnyElement {
         .on_key_down(cx.listener(on_cinema_key))
         .child(bar)
         .child(div().flex_1().min_h_0().p(inset).child(canvas))
-        .child(controls)
+        .children(controls)
         .into_any_element()
 }
 
 fn stage_bar(props: &StageProps<'_>, cx: &mut Context<ClientView>) -> AnyElement {
     let paused = props.state.is_some_and(|s| s.paused);
     let title = props
-        .state
-        .map(|s| s.title.as_str())
-        .or_else(|| props.stream.map(|s| s.title.as_str()))
-        .filter(|t| !t.is_empty())
-        .unwrap_or("Kino");
+        .stream
+        .map(gallery::stream_title)
+        .or_else(|| props.state.map(|s| s.title.clone()))
+        .unwrap_or_else(|| t!("ui_cinema.kind_movie").into_owned());
+    let icon = props
+        .stream
+        .map_or(IconName::Clapperboard, |s| gallery::source_icon(s.source));
     let dot_color = if paused {
         cx.theme().warning
     } else {
@@ -410,7 +405,7 @@ fn stage_bar(props: &StageProps<'_>, cx: &mut Context<ClientView>) -> AnyElement
                 .bg(dot_color),
         )
         .child(
-            Icon::new(IconName::Clapperboard)
+            Icon::new(icon)
                 .small()
                 .text_color(cx.theme().muted_foreground),
         )
@@ -421,7 +416,7 @@ fn stage_bar(props: &StageProps<'_>, cx: &mut Context<ClientView>) -> AnyElement
                 .truncate()
                 .text_sm()
                 .strong()
-                .child(title.to_owned()),
+                .child(title),
         );
 
     if let Some(action) = props.state.and_then(|s| s.last_action.as_ref())
@@ -441,51 +436,70 @@ fn stage_bar(props: &StageProps<'_>, cx: &mut Context<ClientView>) -> AnyElement
         );
     }
 
-    if props.role == StageRole::Host {
-        bar = bar
-            .child(quality_button(props.quality, cx))
-            .child(
-                Button::new("cinema-change-file")
-                    .ghost()
-                    .small()
-                    .icon(IconName::FolderOpen)
-                    .tooltip(t!("ui_cinema.open_file"))
-                    .on_click(cx.listener(|v, _, window, cx| {
-                        pick_movie_file(v, window, cx);
-                    })),
-            )
-            .child(
-                Button::new("cinema-stop-host")
-                    .ghost()
-                    .small()
-                    .icon(IconName::Square)
-                    .label(t!("ui_cinema.stop"))
-                    .on_click(cx.listener(|v, _, window, cx| {
-                        v.cinema_ui.set_fullscreen(false);
-                        v.client.stop_cinema();
-                        v.after_change(window, cx);
-                    })),
-            );
-    } else {
-        bar = bar.child(
-            Button::new("cinema-leave")
-                .ghost()
-                .small()
-                .icon(IconName::X)
-                .label(t!("ui_cinema.leave"))
-                .on_click(cx.listener(|v, _, window, cx| {
-                    v.cinema_ui.set_fullscreen(false);
-                    v.client.watch_cinema(None);
-                    v.after_change(window, cx);
-                })),
-        );
+    match props.role {
+        StageRole::Host => bar.children(host_buttons(props.quality, cx)),
+        StageRole::Viewer => bar.child(leave_button(cx)),
+        // Ohne Transportleiste steht das Vollbild hier oben.
+        StageRole::Screen => bar
+            .child(fullscreen_button(props.fullscreen, cx))
+            .child(leave_button(cx)),
     }
+    .into_any_element()
+}
 
-    bar.into_any_element()
+/// Qualitaet, Uebersicht, anderer Film, beenden.
+fn host_buttons(quality: VideoQuality, cx: &mut Context<ClientView>) -> [AnyElement; 4] {
+    [
+        quality_button(quality, cx),
+        Button::new("cinema-overview")
+            .ghost()
+            .small()
+            .icon(IconName::LayoutGrid)
+            .tooltip(t!("ui_cinema.overview"))
+            .on_click(cx.listener(|v, _, _, cx| {
+                v.cinema_ui.show_overview(true);
+                cx.notify();
+            }))
+            .into_any_element(),
+        Button::new("cinema-change-file")
+            .ghost()
+            .small()
+            .icon(IconName::FolderOpen)
+            .tooltip(t!("ui_cinema.open_file"))
+            .on_click(cx.listener(|v, _, _, cx| pick_movie_file(v, cx)))
+            .into_any_element(),
+        Button::new("cinema-stop-host")
+            .ghost()
+            .small()
+            .icon(IconName::Square)
+            .label(t!("ui_cinema.stop"))
+            .on_click(cx.listener(|v, _, window, cx| {
+                v.cinema_ui.set_fullscreen(false);
+                v.client.stop_cinema();
+                v.after_change(window, cx);
+            }))
+            .into_any_element(),
+    ]
+}
+
+/// Hoert auf zuzuschauen und zeigt wieder die Uebersicht.
+fn leave_button(cx: &mut Context<ClientView>) -> AnyElement {
+    Button::new("cinema-leave")
+        .ghost()
+        .small()
+        .icon(IconName::X)
+        .label(t!("ui_cinema.leave"))
+        .on_click(cx.listener(|v, _, window, cx| {
+            v.cinema_ui.show_overview(true);
+            v.client.stop_watching();
+            v.after_change(window, cx);
+        }))
+        .into_any_element()
 }
 
 fn stage_canvas(
     image: Option<Arc<RenderImage>>,
+    waiting: SharedString,
     paused: bool,
     fullscreen: bool,
     cx: &mut Context<ClientView>,
@@ -504,7 +518,7 @@ fn stage_canvas(
             .gap_2()
             .note(cx)
             .child(Spinner::new())
-            .child(t!("ui_cinema.buffering"))
+            .child(waiting)
             .into_any_element(),
     };
 
@@ -710,25 +724,25 @@ fn right_transport_controls(props: &StageProps<'_>, cx: &mut Context<ClientView>
                         .child(Slider::new(props.volume_slider)),
                 ),
         )
-        .child(
-            Button::new("cinema-fullscreen-btn")
-                .ghost()
-                .small()
-                .icon(if props.fullscreen {
-                    IconName::Minimize2
-                } else {
-                    IconName::Maximize2
-                })
-                .tooltip(if props.fullscreen {
-                    t!("ui_cinema.exit_fullscreen")
-                } else {
-                    t!("ui_cinema.fullscreen")
-                })
-                .on_click(cx.listener(|v, _, _, cx| {
-                    v.cinema_ui.toggle_fullscreen();
-                    cx.notify();
-                })),
-        )
+        .child(fullscreen_button(props.fullscreen, cx))
+        .into_any_element()
+}
+
+fn fullscreen_button(fullscreen: bool, cx: &mut Context<ClientView>) -> AnyElement {
+    let (icon, tip) = if fullscreen {
+        (IconName::Minimize2, t!("ui_cinema.exit_fullscreen"))
+    } else {
+        (IconName::Maximize2, t!("ui_cinema.fullscreen"))
+    };
+    Button::new("cinema-fullscreen-btn")
+        .ghost()
+        .small()
+        .icon(icon)
+        .tooltip(tip)
+        .on_click(cx.listener(|v, _, _, cx| {
+            v.cinema_ui.toggle_fullscreen();
+            cx.notify();
+        }))
         .into_any_element()
 }
 
@@ -802,129 +816,8 @@ fn quality_button(current: VideoQuality, cx: &mut Context<ClientView>) -> AnyEle
         .into_any_element()
 }
 
-/// Lobby, wenn im Kanal bereits ein Film laeuft und man noch nicht zuschaut.
-fn lobby(streams: &[CinemaStream], narrow: bool, cx: &mut Context<ClientView>) -> AnyElement {
-    let mut cards = v_flex().w_full().max_w(px(LOBBY_MAX_W)).gap_2();
-    for stream in streams {
-        let id = stream.id;
-        let title = if stream.title.is_empty() {
-            t!("ui_cinema.title").into_owned()
-        } else {
-            stream.title.clone()
-        };
-        cards = cards.child(
-            h_flex()
-                .h(px(LOBBY_CARD_H))
-                .px_3p5()
-                .gap_3()
-                .rounded_lg()
-                .border_1()
-                .border_color(cx.theme().border)
-                .bg(cx.theme().secondary)
-                .child(user_avatar(&stream.owner, user_avatar::SMALL, cx))
-                .child(
-                    v_flex()
-                        .flex_1()
-                        .min_w_0()
-                        .gap_0p5()
-                        .child(div().truncate().text_sm().strong().child(title))
-                        .child(
-                            h_flex()
-                                .gap_1p5()
-                                .child(
-                                    div()
-                                        .size(px(STREAM_DOT))
-                                        .flex_none()
-                                        .rounded_full()
-                                        .bg(cx.theme().success),
-                                )
-                                .child(
-                                    div()
-                                        .text_xs()
-                                        .note(cx)
-                                        .child(t!("ui_cinema.hosted_by", owner = stream.owner)),
-                                ),
-                        ),
-                )
-                .child(
-                    Button::new(ElementId::Name(SharedString::from(format!(
-                        "cinema-join-{id}"
-                    ))))
-                    .primary()
-                    .small()
-                    .icon(IconName::Play)
-                    .label(t!("ui_cinema.join"))
-                    .on_click(cx.listener(move |v, _, window, cx| {
-                        v.client.watch_cinema(Some(id));
-                        v.after_change(window, cx);
-                    })),
-                ),
-        );
-    }
-
-    v_flex()
-        .flex_1()
-        .min_h_0()
-        .size_full()
-        .items_center()
-        .justify_center()
-        .p(super::app_inset(narrow))
-        .gap_4()
-        .child(
-            v_flex()
-                .items_center()
-                .gap_1()
-                .child(div().strong().child(t!("ui_cinema.lobby_heading")))
-                .child(div().text_sm().note(cx).child(t!("ui_cinema.lobby_hint"))),
-        )
-        .child(cards)
-        .child(
-            Button::new("cinema-open-other")
-                .ghost()
-                .small()
-                .icon(IconName::FolderOpen)
-                .label(t!("ui_cinema.open_file"))
-                .on_click(cx.listener(|v, _, window, cx| {
-                    pick_movie_file(v, window, cx);
-                })),
-        )
-        .into_any_element()
-}
-
-/// Leerzustand: kein Film im Kanal aktiv.
-fn empty(cx: &mut Context<ClientView>) -> AnyElement {
-    v_flex()
-        .flex_1()
-        .min_h_0()
-        .size_full()
-        .items_center()
-        .justify_center()
-        .p_6()
-        .gap_3()
-        .child(layout::empty_badge(IconName::Clapperboard, cx))
-        .child(div().strong().child(t!("ui_cinema.empty_heading")))
-        .child(
-            div()
-                .max_w(px(380.0))
-                .text_center()
-                .text_sm()
-                .note(cx)
-                .child(t!("ui_cinema.empty_hint")),
-        )
-        .child(
-            Button::new("cinema-open-movie")
-                .primary()
-                .icon(IconName::FolderOpen)
-                .label(t!("ui_cinema.open_file"))
-                .on_click(cx.listener(|v, _, window, cx| {
-                    pick_movie_file(v, window, cx);
-                })),
-        )
-        .into_any_element()
-}
-
 /// Oeffnet den nativen Dateidialog fuer eine lokale Filmdatei (MKV/MP4/MOV).
-fn pick_movie_file(_view: &mut ClientView, _window: &mut Window, cx: &mut Context<ClientView>) {
+pub(super) fn pick_movie_file(_view: &mut ClientView, cx: &mut Context<ClientView>) {
     let prompt = t!("ui_cinema.open_file").into_owned();
     let picked = cx.prompt_for_paths(PathPromptOptions {
         files: true,
@@ -938,7 +831,9 @@ fn pick_movie_file(_view: &mut ClientView, _window: &mut Window, cx: &mut Contex
             && let Some(path) = paths.into_iter().next()
         {
             let _ = entity.update(cx, |v, cx| {
+                v.client.stop_watching();
                 v.client.open_cinema(&path);
+                v.cinema_ui.show_overview(false);
                 cx.notify();
             });
         }

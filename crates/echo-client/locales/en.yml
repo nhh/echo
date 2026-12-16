@@ -284,7 +284,6 @@ ui_mod:
   timeline: Timeline
   chat: Chat
   files: Files
-  screen: Screen
   cinema: Cinema
 ui_dock_dialog:
   docked: "Show bar: always on top, clicks pass through"
@@ -302,16 +301,21 @@ ui_screen:
   stop: Stop sharing
   share: Share screen
   unavailable: Not available on this system
-  watch: Watch %{owner}'s screen
   screen_of: "%{owner}'s screen"
-  stop_watching: Stop watching
   waiting: Waiting for the first frame …
-  lobby_title: Shared screens in this channel
-  watch_action: Watch
-  empty_title: No shared screen
-  empty_hint: Share your screen from the toolbar or watch once someone in the channel starts sharing.
 ui_cinema:
-  title: Cinema
+  start_stream: "Start stream"
+  overview: "Overview"
+  live: "LIVE"
+  kind_movie: "Movie"
+  kind_screen: "Screen"
+  own_stream: "Your stream"
+  stream_count: "%{count} streams"
+  browse: "Browse all streams in the channel"
+  lobby_heading: "Streams in this channel"
+  lobby_hint: "Click a video to watch."
+  empty_heading: "No stream in this channel yet"
+  empty_hint: "Play a movie or share your screen. Several people can stream at once, and everyone picks what to watch."
   watch_tooltip: "Cinema by %{owner}: %{title}"
   open_file: Open movie …
   stop: Stop
@@ -328,12 +332,6 @@ ui_cinema:
   exit_fullscreen: Exit fullscreen (Esc)
   audio_track: Audio track
   quality: Stream quality
-  hosted_by: "Hosted by %{owner}"
-  join: Watch
-  lobby_heading: Shared cinema in this channel
-  lobby_hint: Watch together with the channel — everyone can control playback.
-  empty_heading: Shared Cinema
-  empty_hint: Open a local MKV or MP4 file (H.264, H.265, AC-3, E-AC-3, DTS, AAC, FLAC) — no external codecs needed.
   action_play: "%{by} resumed"
   action_pause: "%{by} paused"
   action_seek: "%{by} jumped to %{time}"

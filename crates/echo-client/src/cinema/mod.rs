@@ -41,9 +41,24 @@ impl CinemaPictureClock {
         self.sender.store(stream_id, Ordering::Release);
     }
 
-    /// Meldet den Zeitstempel des gerade angezeigten Filmbildes.
+    /// Aktiviert `stream_id` nur, wenn gerade kein anderer Film vorn ist:
+    /// der eigene Film verdraengt nicht den, dem man zuschaut (echo-172).
+    pub fn claim(&self, stream_id: u16) {
+        if self
+            .sender
+            .compare_exchange(0, stream_id, Ordering::AcqRel, Ordering::Acquire)
+            .is_ok()
+        {
+            self.running.store(false, Ordering::Release);
+        }
+    }
+
+    /// Meldet den Zeitstempel des gerade angezeigten Filmbildes. Ein Film im
+    /// Hintergrund verstellt die Uhr nicht.
     pub fn update(&self, stream_id: u16, stamp_ms: u32) {
-        self.sender.store(stream_id, Ordering::Release);
+        if !self.shows(stream_id) {
+            return;
+        }
         self.stamp_ms.store(stamp_ms, Ordering::Release);
         self.running.store(true, Ordering::Release);
     }
@@ -53,6 +68,13 @@ impl CinemaPictureClock {
     pub fn pause(&self, stream_id: u16) {
         if self.sender.load(Ordering::Acquire) == stream_id {
             self.running.store(false, Ordering::Release);
+        }
+    }
+
+    /// Gibt die Uhr frei, falls `stream_id` sie gerade stellt.
+    pub fn release(&self, stream_id: u16) {
+        if self.shows(stream_id) {
+            self.clear();
         }
     }
 
@@ -113,10 +135,15 @@ pub trait Cinema {
     fn watch(&mut self, stream: Option<u16>);
     /// Welchem fremden Kinostream gerade zugeschaut wird.
     fn watching(&self) -> Option<u16>;
-    /// Das aktuelle Bild fuer die Buehne (Host-Vorschau oder Zuschauer-Bild).
+    /// Das Bild fuer die Buehne: der Film, dem man zuschaut, sonst die
+    /// Vorschau des eigenen.
     fn picture(&self) -> Option<Arc<DecodedPicture>>;
-    /// Aktueller Filmzustand (Titel, Zeit, Pause, Tonspuren, letzte Aktion).
+    /// Zustand des Films auf der Buehne (Titel, Zeit, Pause, Tonspuren).
     fn state(&self) -> Option<CinemaStateDto>;
+    /// Zustand irgendeines Films im Kanal, fuer die Uebersicht.
+    fn state_of(&self, stream_id: u16) -> Option<CinemaStateDto>;
+    /// Vergisst die Zustaende aller Filme, die nicht in `alive` stehen.
+    fn retain_states(&mut self, alive: &[u16]);
     /// Uebernimmt einen vom Server empfangenen Filmzustand.
     fn apply_remote_state(&mut self, state: CinemaStateDto);
     /// Fuehrt einen WatchTogether-Befehl eines Kanalmitglieds aus (Host).
@@ -176,6 +203,10 @@ impl Cinema for NoCinema {
     fn state(&self) -> Option<CinemaStateDto> {
         None
     }
+    fn state_of(&self, _stream_id: u16) -> Option<CinemaStateDto> {
+        None
+    }
+    fn retain_states(&mut self, _alive: &[u16]) {}
     fn apply_remote_state(&mut self, _state: CinemaStateDto) {}
     fn apply_control(&mut self, _stream_id: u16, _by_name: String, _command: CinemaCommand) {}
     fn send_control(&mut self, _actor_name: &str, _command: CinemaCommand) {}
@@ -256,6 +287,16 @@ impl DemoCinema {
         }
     }
 
+    /// Derselbe Film laeuft im Kanal, aber man schaut noch nicht zu.
+    #[must_use]
+    pub fn listed(stream_id: u16) -> Self {
+        Self {
+            watching: None,
+            picture: None,
+            ..Self::playing(stream_id)
+        }
+    }
+
     #[must_use]
     pub fn empty() -> Self {
         Self {
@@ -295,6 +336,12 @@ impl Cinema for DemoCinema {
     }
     fn state(&self) -> Option<CinemaStateDto> {
         self.state.clone()
+    }
+    fn state_of(&self, stream_id: u16) -> Option<CinemaStateDto> {
+        self.state.clone().filter(|s| s.stream_id == stream_id)
+    }
+    fn retain_states(&mut self, alive: &[u16]) {
+        self.state.take_if(|s| !alive.contains(&s.stream_id));
     }
     fn apply_remote_state(&mut self, state: CinemaStateDto) {
         self.state = Some(state);
@@ -457,6 +504,33 @@ mod tests {
 
         clock.clear();
         assert!(!clock.shows(5));
+    }
+
+    #[test]
+    fn a_film_in_the_background_leaves_the_clock_alone() {
+        let clock = CinemaPictureClock::new();
+        clock.claim(5);
+        assert!(clock.shows(5));
+        // Man schaut einem anderen Film zu, der eigene laeuft weiter.
+        clock.activate(8);
+        clock.update(8, 700);
+        clock.claim(5);
+        clock.update(5, 9_000);
+        clock.release(5);
+        assert_eq!(clock.now(8), Some(700));
+        clock.release(8);
+        assert!(!clock.shows(8));
+    }
+
+    #[test]
+    fn demo_cinema_forgets_films_that_ended() {
+        let mut demo = DemoCinema::listed(9);
+        assert!(demo.state_of(9).is_some());
+        assert!(demo.state_of(8).is_none());
+        demo.retain_states(&[9]);
+        assert!(demo.state_of(9).is_some());
+        demo.retain_states(&[]);
+        assert!(demo.state_of(9).is_none());
     }
 
     #[test]

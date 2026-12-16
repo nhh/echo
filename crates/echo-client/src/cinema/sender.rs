@@ -18,6 +18,7 @@ use echo_media::cinema::{
     MediaPacket, TranscodedVideoFrame,
 };
 use echo_media::video::{DecodedPicture, VideoQuality, i420_to_bgra};
+use echo_media::voice::PictureClock as _;
 use echo_protocol::{AudioTrackDto, CinemaActionDto, CinemaCommand, CinemaStateDto, StreamKind};
 use parking_lot::Mutex;
 
@@ -164,8 +165,8 @@ impl Drop for CinemaHost {
         let id = self.stream_id.load(Ordering::Acquire);
         if id != 0 {
             self.audio_out.forget(id);
+            self.clock.release(id);
         }
-        self.clock.clear();
     }
 }
 
@@ -194,8 +195,8 @@ impl WorkerContext {
         let id = self.stream_id.load(Ordering::Acquire);
         if id != 0 {
             self.audio_out.forget(id);
+            self.clock.release(id);
         }
-        self.clock.clear();
         self.finished.store(true, Ordering::Release);
         self.wake.wake();
     }
@@ -217,7 +218,7 @@ impl WorkerContext {
             .map_err(|e| format!("Kinostream konnte nicht gestartet werden: {e}"))?;
         let stream_id = uplink.stream_id();
         self.stream_id.store(stream_id, Ordering::Release);
-        self.clock.activate(stream_id);
+        self.clock.claim(stream_id);
 
         let audio_dtos: Vec<AudioTrackDto> = info
             .audio_tracks
@@ -497,9 +498,12 @@ impl PlaybackLoop<'_> {
             let _ = self.uplink.send_sound(stamp, &frame.opus);
             let seq = self.local_audio_seq;
             self.local_audio_seq = self.local_audio_seq.wrapping_add(1);
-            self.ctx
-                .audio_out
-                .push(self.stream_id, seq, stamp, &frame.opus);
+            // Schaut der Host gerade einem anderen Film zu, hoert er nur den.
+            if self.ctx.clock.shows(self.stream_id) {
+                self.ctx
+                    .audio_out
+                    .push(self.stream_id, seq, stamp, &frame.opus);
+            }
         }
     }
 
