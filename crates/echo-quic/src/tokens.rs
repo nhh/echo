@@ -2,8 +2,7 @@
 //! und HKDF plus AES-256-GCM fuer Adress-Tokens. Gleiche Verfahren wie
 //! quinns eigene Umsetzung mit ring (`crypto/ring_like.rs`).
 
-use aes_gcm::aead::generic_array::GenericArray;
-use aes_gcm::{AeadInPlace, Aes256Gcm, KeyInit, Nonce};
+use aes_gcm::{AeadInOut, Aes256Gcm, KeyInit, Nonce, Tag};
 use hkdf::Hkdf;
 use hmac::{Hmac, Mac};
 use quinn_proto::crypto::{AeadKey, CryptoError, HandshakeTokenKey, HmacKey};
@@ -22,7 +21,7 @@ pub(crate) struct ResetKey(Hmac<Sha256>);
 impl ResetKey {
     pub(crate) fn random() -> Result<Self, getrandom::Error> {
         let mut key = [0u8; RESET_KEY_LEN];
-        getrandom::getrandom(&mut key)?;
+        getrandom::fill(&mut key)?;
         Ok(Self(new_hmac(&key)))
     }
 }
@@ -51,7 +50,7 @@ pub(crate) struct TokenKey(Hkdf<Sha256>);
 impl TokenKey {
     pub(crate) fn random() -> Result<Self, getrandom::Error> {
         let mut master = [0u8; MASTER_KEY_LEN];
-        getrandom::getrandom(&mut master)?;
+        getrandom::fill(&mut master)?;
         Ok(Self(Hkdf::<Sha256>::new(None, &master)))
     }
 }
@@ -63,7 +62,10 @@ impl HandshakeTokenKey for TokenKey {
         if self.0.expand(random_bytes, &mut key).is_err() {
             unreachable!("HKDF-SHA-256 liefert 32 Byte");
         }
-        Box::new(TokenCipher(Aes256Gcm::new(GenericArray::from_slice(&key))))
+        let Ok(cipher) = Aes256Gcm::new_from_slice(&key) else {
+            unreachable!("AES-256-Schluessel hat genau 32 Byte")
+        };
+        Box::new(TokenCipher(cipher))
     }
 }
 
@@ -75,7 +77,7 @@ const ZERO_NONCE: [u8; 12] = [0; 12];
 impl AeadKey for TokenCipher {
     fn seal(&self, data: &mut Vec<u8>, additional_data: &[u8]) -> Result<(), CryptoError> {
         self.0
-            .encrypt_in_place(Nonce::from_slice(&ZERO_NONCE), additional_data, data)
+            .encrypt_in_place(&Nonce::from(ZERO_NONCE), additional_data, data)
             .map_err(|_| CryptoError)
     }
 
@@ -87,12 +89,13 @@ impl AeadKey for TokenCipher {
         const TAG_LEN: usize = 16;
         let plain_len = data.len().checked_sub(TAG_LEN).ok_or(CryptoError)?;
         let (plain, tag) = data.split_at_mut(plain_len);
+        let tag = Tag::try_from(&*tag).map_err(|_| CryptoError)?;
         self.0
-            .decrypt_in_place_detached(
-                Nonce::from_slice(&ZERO_NONCE),
+            .decrypt_inout_detached(
+                &Nonce::from(ZERO_NONCE),
                 additional_data,
-                plain,
-                GenericArray::from_slice(tag),
+                plain.into(),
+                &tag,
             )
             .map_err(|_| CryptoError)?;
         Ok(plain)

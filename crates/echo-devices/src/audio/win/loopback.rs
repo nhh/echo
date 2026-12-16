@@ -160,7 +160,7 @@ fn open(target: LoopbackTarget) -> Result<(AudioClient, AudioCaptureClient), Dev
     let format = WaveFormat::new(
         FLOAT_BYTES * 8,
         FLOAT_BYTES * 8,
-        &SampleType::Float,
+        SampleType::Float,
         usize::try_from(SAMPLE_RATE).unwrap_or(usize::MAX),
         channels,
         None,
@@ -170,7 +170,7 @@ fn open(target: LoopbackTarget) -> Result<(AudioClient, AudioCaptureClient), Dev
         buffer_duration_hns: to_hundred_ns(LOOPBACK_BUFFER),
     };
     client
-        .initialize_client(&format, &wasapi::Direction::Capture, &mode)
+        .initialize_client(&format, wasapi::Direction::Capture, mode, None)
         .map_err(os)?;
     let capture = client.get_audiocaptureclient().map_err(os)?;
     Ok((client, capture))

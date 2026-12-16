@@ -9,9 +9,10 @@ use std::path::Path;
 
 use base64::Engine;
 use base64::engine::general_purpose::{STANDARD, STANDARD_NO_PAD};
-use hmac::{Hmac, Mac};
+use hmac::{Hmac, KeyInit, Mac};
 use p256::ecdsa::signature::{Signer as _, Verifier as _};
 use p256::ecdsa::{Signature, SigningKey, VerifyingKey};
+use p256::elliptic_curve::Generate as _;
 use p256::pkcs8::{
     DecodePrivateKey, DecodePublicKey, EncodePrivateKey, EncodePublicKey, LineEnding,
 };
@@ -41,7 +42,8 @@ impl fmt::Debug for Identity {
 impl Identity {
     /// Ein neuer Schluessel.
     pub fn generate() -> Result<Self, ProtocolError> {
-        Self::from_key(SigningKey::random(&mut rand_core::OsRng))
+        let key = SigningKey::try_generate().map_err(|e| ProtocolError::Key(e.to_string()))?;
+        Self::from_key(key)
     }
 
     /// Liest PKCS #8 (`PRIVATE KEY`) oder SEC1 (`EC PRIVATE KEY`), wie
@@ -149,7 +151,7 @@ pub fn hello_payload(nonce: &str, host_fingerprint: &str, nickname: &str) -> Vec
 /// Eine frische Nonce fuer `Challenge`.
 pub fn new_nonce() -> Result<String, ProtocolError> {
     let mut bytes = [0u8; NONCE_BYTES];
-    getrandom::getrandom(&mut bytes).map_err(|e| ProtocolError::Key(e.to_string()))?;
+    getrandom::fill(&mut bytes).map_err(|e| ProtocolError::Key(e.to_string()))?;
     Ok(STANDARD.encode(bytes))
 }
 

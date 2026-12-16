@@ -5,9 +5,9 @@
 //! gehoert trotzdem zur Cipher-Suite und ist darum vollstaendig da.
 
 use aes::Aes128;
-use aes::cipher::BlockEncrypt;
-use aes_gcm::aead::generic_array::GenericArray;
-use aes_gcm::{AeadInPlace, Aes128Gcm, KeyInit, Nonce as GcmNonce, Tag as GcmTag};
+use aes::cipher::BlockCipherEncrypt;
+use aes_gcm::aead::array::Array;
+use aes_gcm::{AeadInOut, Aes128Gcm, KeyInit, Nonce as GcmNonce, Tag as GcmTag};
 use rustls::crypto::cipher::{
     AeadKey, InboundOpaqueMessage, InboundPlainMessage, Iv, MessageDecrypter, MessageEncrypter,
     Nonce, OutboundOpaqueMessage, OutboundPlainMessage, PrefixedPayload, Tls13AeadAlgorithm,
@@ -27,9 +27,12 @@ const QUIC_INTEGRITY_LIMIT: u64 = 1 << 52;
 pub(crate) static AES_128_GCM: Aes128GcmAead = Aes128GcmAead;
 pub(crate) static QUIC_AES_128_GCM: QuicAes128Gcm = QuicAes128Gcm;
 
-/// rustls ruft das nur mit `key_len()` Bytes auf; `from_slice` prueft das ohnehin.
+/// rustls ruft das nur mit `key_len()` Bytes auf; `new_from_slice` prueft das ohnehin.
 fn gcm(key: &AeadKey) -> Aes128Gcm {
-    Aes128Gcm::new(GenericArray::from_slice(key.as_ref()))
+    match Aes128Gcm::new_from_slice(key.as_ref()) {
+        Ok(cipher) => cipher,
+        Err(_) => unreachable!("rustls liefert genau KEY_LEN Byte"),
+    }
 }
 
 pub(crate) struct Aes128GcmAead;
@@ -78,14 +81,10 @@ impl MessageEncrypter for RecordEncrypter {
         payload.extend_from_chunks(&msg.payload);
         payload.extend_from_slice(&msg.typ.to_array());
 
-        let nonce = Nonce::new(&self.iv, seq).0;
+        let nonce = GcmNonce::from(Nonce::new(&self.iv, seq).0);
         let tag = self
             .cipher
-            .encrypt_in_place_detached(
-                GcmNonce::from_slice(&nonce),
-                &make_tls13_aad(total_len),
-                payload.as_mut(),
-            )
+            .encrypt_inout_detached(&nonce, &make_tls13_aad(total_len), payload.as_mut().into())
             .map_err(|_| Error::EncryptError)?;
         payload.extend_from_slice(&tag);
 
@@ -119,16 +118,12 @@ impl MessageDecrypter for RecordDecrypter {
             .checked_sub(TAG_LEN)
             .ok_or(Error::DecryptError)?;
 
-        let nonce = Nonce::new(&self.iv, seq).0;
+        let nonce = GcmNonce::from(Nonce::new(&self.iv, seq).0);
         let aad = make_tls13_aad(payload.len());
         let (plain, tag) = payload.split_at_mut(plain_len);
+        let tag = GcmTag::try_from(&*tag).map_err(|_| Error::DecryptError)?;
         self.cipher
-            .decrypt_in_place_detached(
-                GcmNonce::from_slice(&nonce),
-                &aad,
-                plain,
-                GcmTag::from_slice(tag),
-            )
+            .decrypt_inout_detached(&nonce, &aad, plain.into(), &tag)
             .map_err(|_| Error::DecryptError)?;
 
         payload.truncate(plain_len);
@@ -147,9 +142,10 @@ impl quic::Algorithm for QuicAes128Gcm {
     }
 
     fn header_protection_key(&self, key: AeadKey) -> Box<dyn quic::HeaderProtectionKey> {
-        Box::new(HeaderProtectionKey(Aes128::new(GenericArray::from_slice(
-            key.as_ref(),
-        ))))
+        let Ok(cipher) = Aes128::new_from_slice(key.as_ref()) else {
+            unreachable!("rustls liefert genau KEY_LEN Byte")
+        };
+        Box::new(HeaderProtectionKey(cipher))
     }
 
     fn aead_key_len(&self) -> usize {
@@ -170,10 +166,10 @@ impl quic::PacketKey for PacketKey {
         header: &[u8],
         payload: &mut [u8],
     ) -> Result<quic::Tag, Error> {
-        let nonce = Nonce::new(&self.iv, packet_number).0;
+        let nonce = GcmNonce::from(Nonce::new(&self.iv, packet_number).0);
         let tag = self
             .cipher
-            .encrypt_in_place_detached(GcmNonce::from_slice(&nonce), header, payload)
+            .encrypt_inout_detached(&nonce, header, payload.into())
             .map_err(|_| Error::EncryptError)?;
         Ok(quic::Tag::from(tag.as_slice()))
     }
@@ -188,15 +184,11 @@ impl quic::PacketKey for PacketKey {
             .len()
             .checked_sub(TAG_LEN)
             .ok_or(Error::DecryptError)?;
-        let nonce = Nonce::new(&self.iv, packet_number).0;
+        let nonce = GcmNonce::from(Nonce::new(&self.iv, packet_number).0);
         let (plain, tag) = payload.split_at_mut(plain_len);
+        let tag = GcmTag::try_from(&*tag).map_err(|_| Error::DecryptError)?;
         self.cipher
-            .decrypt_in_place_detached(
-                GcmNonce::from_slice(&nonce),
-                header,
-                plain,
-                GcmTag::from_slice(tag),
-            )
+            .decrypt_inout_detached(&nonce, header, plain.into(), &tag)
             .map_err(|_| Error::DecryptError)?;
         Ok(&payload[..plain_len])
     }
@@ -223,7 +215,7 @@ impl HeaderProtectionKey {
         let sample: [u8; SAMPLE_LEN] = sample
             .try_into()
             .map_err(|_| Error::General("sample of invalid length".into()))?;
-        let mut block = GenericArray::from(sample);
+        let mut block = Array::from(sample);
         self.0.encrypt_block(&mut block);
         Ok(block.into())
     }

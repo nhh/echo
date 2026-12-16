@@ -20,8 +20,11 @@ impl Com {
 }
 
 impl Drop for Com {
+    #[allow(unsafe_code)]
     fn drop(&mut self) {
-        wasapi::deinitialize();
+        // SAFETY: `Com` wird nur durch erfolgreiches `initialize_mta` auf demselben
+        // Thread erzeugt; beim Verlassen dieses Threads endet COM genau einmal.
+        unsafe { wasapi::deinitialize() };
     }
 }
 

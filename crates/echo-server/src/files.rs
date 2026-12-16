@@ -422,7 +422,7 @@ fn from_archived(file: ArchivedFile, channel: u64) -> FileRecord {
 pub(crate) fn new_id() -> String {
     let mut bytes = [0u8; ID_BYTES];
     // Ohne Zufall des Systems laeuft nichts; dann eben ein Zeitstempel.
-    if getrandom::getrandom(&mut bytes).is_err() {
+    if getrandom::fill(&mut bytes).is_err() {
         bytes[..8].copy_from_slice(&ticks::now().to_le_bytes());
     }
     bytes

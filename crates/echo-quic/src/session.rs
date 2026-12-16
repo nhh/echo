@@ -11,8 +11,7 @@ use std::any::Any;
 use std::io;
 use std::sync::Arc;
 
-use aes_gcm::aead::generic_array::GenericArray;
-use aes_gcm::{AeadInPlace, Aes128Gcm, KeyInit, Nonce};
+use aes_gcm::{AeadInOut, Aes128Gcm, KeyInit, Nonce, Tag};
 use bytes::BytesMut;
 use quinn_proto::crypto::{
     self, CryptoError, ExportKeyingMaterialError, KeyPair, Keys, UnsupportedVersion,
@@ -115,6 +114,8 @@ impl crypto::Session for TlsSession {
     }
 
     fn read_handshake(&mut self, buf: &[u8]) -> Result<bool, TransportError> {
+        // quinn-proto 0.11 uebergibt den Paketnummern-Raum noch nicht an `Session`.
+        #[allow(deprecated)]
         self.inner.read_hs(buf).map_err(|e| {
             if let Some(alert) = self.inner.alert() {
                 TransportError {
@@ -183,13 +184,11 @@ impl crypto::Session for TlsSession {
         let aad_len = pseudo_packet.len() + tag_start;
         pseudo_packet.extend_from_slice(payload);
         let (aad, tag) = pseudo_packet.split_at_mut(aad_len);
-        key.decrypt_in_place_detached(
-            Nonce::from_slice(&nonce),
-            aad,
-            &mut [],
-            GenericArray::from_slice(tag),
-        )
-        .is_ok()
+        let Ok(tag) = Tag::try_from(&*tag) else {
+            return false;
+        };
+        key.decrypt_inout_detached(&Nonce::from(nonce), aad, (&mut [][..]).into(), &tag)
+            .is_ok()
     }
 
     fn export_keying_material(
@@ -296,7 +295,8 @@ impl crypto::ServerConfig for QuicServerConfig {
             .and_then(retry_key)
             .unwrap_or_else(|| unreachable!("Retry fuer eine unbekannte QUIC-Version"));
         let pseudo_packet = [retry_pseudo_packet(orig_dst_cid, &[]), packet.to_vec()].concat();
-        match key.encrypt_in_place_detached(Nonce::from_slice(&nonce), &pseudo_packet, &mut []) {
+        match key.encrypt_inout_detached(&Nonce::from(nonce), &pseudo_packet, (&mut [][..]).into())
+        {
             Ok(tag) => tag.into(),
             Err(_) => unreachable!("AES-GCM ueber einen leeren Inhalt scheitert nicht"),
         }
@@ -421,7 +421,10 @@ fn retry_key(version: Version) -> Option<(Aes128Gcm, [u8; 12])> {
         Version::V1Draft => (RETRY_INTEGRITY_KEY_DRAFT, RETRY_INTEGRITY_NONCE_DRAFT),
         _ => return None,
     };
-    Some((Aes128Gcm::new(GenericArray::from_slice(&key)), nonce))
+    let Ok(cipher) = Aes128Gcm::new_from_slice(&key) else {
+        unreachable!("Retry-Schluessel hat genau 16 Byte")
+    };
+    Some((cipher, nonce))
 }
 
 /// RFC 9001, 5.8: die urspruengliche Ziel-ID mit Laenge vor dem Retry-Paket.

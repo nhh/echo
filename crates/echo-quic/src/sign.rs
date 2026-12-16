@@ -117,13 +117,14 @@ impl SignatureVerificationAlgorithm for EcdsaP256Sha256 {
 
 #[cfg(test)]
 mod tests {
+    use p256::elliptic_curve::Generate as _;
     use p256::pkcs8::EncodePrivateKey;
     use rustls::pki_types::{PrivatePkcs1KeyDer, PrivatePkcs8KeyDer};
 
     use super::*;
 
     fn new_key() -> EcdsaSigningKey {
-        EcdsaSigningKey::random(&mut rand_core::OsRng)
+        EcdsaSigningKey::generate()
     }
 
     fn load(key: &EcdsaSigningKey) -> Arc<dyn SigningKey> {
@@ -145,7 +146,7 @@ mod tests {
         assert_eq!(signer.scheme(), SignatureScheme::ECDSA_NISTP256_SHA256);
 
         let signature = signer.sign(b"handschlag").unwrap();
-        let public = key.verifying_key().to_encoded_point(false);
+        let public = key.verifying_key().to_sec1_point(false);
         assert!(
             ECDSA_P256_SHA256
                 .verify_signature(public.as_bytes(), b"handschlag", &signature)
@@ -180,7 +181,7 @@ mod tests {
 
     #[test]
     fn loads_sec1_and_rejects_other_keys() {
-        let secret = p256::SecretKey::random(&mut rand_core::OsRng);
+        let secret = p256::SecretKey::generate();
         let sec1 = secret.to_sec1_der().unwrap();
         let sec1 = rustls::pki_types::PrivateSec1KeyDer::from(sec1.to_vec());
         assert!(KEY_LOADER.load_private_key(sec1.into()).is_ok());

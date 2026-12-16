@@ -17,7 +17,7 @@ pub fn list_programs() -> Result<Vec<AudioProgram>, DeviceError> {
     on_com_thread(|| {
         let enumerator = DeviceEnumerator::new().map_err(os(crate::OsContext::Programs))?;
         let collection = enumerator
-            .get_device_collection(&wasapi::Direction::Render)
+            .get_device_collection(wasapi::Direction::Render)
             .map_err(os(crate::OsContext::Programs))?;
         let mut sessions = Vec::new();
         for device in collection.into_iter().flatten() {

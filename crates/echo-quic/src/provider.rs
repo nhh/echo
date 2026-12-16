@@ -44,7 +44,7 @@ struct OsRandom;
 
 impl SecureRandom for OsRandom {
     fn fill(&self, buf: &mut [u8]) -> Result<(), GetRandomFailed> {
-        getrandom::getrandom(buf).map_err(|_| GetRandomFailed)
+        getrandom::fill(buf).map_err(|_| GetRandomFailed)
     }
 }
 

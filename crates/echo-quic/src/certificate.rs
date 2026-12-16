@@ -11,15 +11,20 @@ use std::time::{Duration, SystemTime};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD_NO_PAD;
 use p256::ecdsa::{DerSignature, SigningKey};
+use p256::elliptic_curve::Generate as _;
 use p256::pkcs8::{DecodePrivateKey, EncodePrivateKey, LineEnding};
 use rustls::pki_types::pem::PemObject;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
 use sha2::{Digest, Sha256};
-use x509_cert::builder::{Builder, CertificateBuilder, Profile};
+use x509_cert::builder::profile::BuilderProfile;
+use x509_cert::builder::{Builder, CertificateBuilder};
+use x509_cert::certificate::TbsCertificate;
 use x509_cert::der::{Decode, Encode, EncodePem};
+use x509_cert::ext::pkix::{BasicConstraints, KeyUsage, KeyUsages};
+use x509_cert::ext::{Extension, ToExtension as _};
 use x509_cert::name::Name;
 use x509_cert::serial_number::SerialNumber;
-use x509_cert::spki::SubjectPublicKeyInfoOwned;
+use x509_cert::spki::{SubjectPublicKeyInfoOwned, SubjectPublicKeyInfoRef};
 use x509_cert::time::{Time, Validity};
 
 use crate::ConfigError;
@@ -45,29 +50,53 @@ impl fmt::Debug for HostCertificate {
     }
 }
 
+/// Profil fuer das selbstsignierte Server-Zertifikat ohne CA.
+struct SelfSignedProfile(Name);
+
+impl BuilderProfile for SelfSignedProfile {
+    fn get_issuer(&self, subject: &Name) -> Name {
+        subject.clone()
+    }
+
+    fn get_subject(&self) -> Name {
+        self.0.clone()
+    }
+
+    fn build_extensions(
+        &self,
+        _spk: SubjectPublicKeyInfoRef<'_>,
+        _issuer_spk: SubjectPublicKeyInfoRef<'_>,
+        _tbs: &TbsCertificate,
+    ) -> x509_cert::builder::Result<Vec<Extension>> {
+        let constraints = BasicConstraints {
+            ca: false,
+            path_len_constraint: None,
+        };
+        let usage = KeyUsage(KeyUsages::DigitalSignature.into());
+        Ok(vec![
+            constraints.to_extension(&self.0, &[])?,
+            usage.to_extension(&self.0, &[])?,
+        ])
+    }
+}
+
 impl HostCertificate {
     /// Erzeugt ein neues Zertifikat auf den Namen des Servers.
     pub fn generate(server_name: &str) -> Result<Self, ConfigError> {
-        let key = SigningKey::random(&mut rand_core::OsRng);
+        let key = SigningKey::try_generate().map_err(certificate_error)?;
         let subject =
             Name::from_str(&format!("CN={}", sanitize(server_name))).map_err(certificate_error)?;
         let public_key =
-            SubjectPublicKeyInfoOwned::from_key(*key.verifying_key()).map_err(certificate_error)?;
+            SubjectPublicKeyInfoOwned::from_key(key.verifying_key()).map_err(certificate_error)?;
         let builder = CertificateBuilder::new(
-            Profile::Leaf {
-                issuer: subject.clone(),
-                enable_key_agreement: false,
-                enable_key_encipherment: false,
-            },
+            SelfSignedProfile(subject),
             random_serial()?,
             validity()?,
-            subject,
             public_key,
-            &key,
         )
         .map_err(certificate_error)?;
         let certificate = builder
-            .build::<DerSignature>()
+            .build::<SigningKey, DerSignature>(&key)
             .map_err(certificate_error)?
             .to_der()
             .map_err(certificate_error)?;
@@ -164,15 +193,12 @@ fn sanitize(name: &str) -> String {
 fn validity() -> Result<Validity, ConfigError> {
     let now = SystemTime::now();
     let time = |at: SystemTime| Time::try_from(at).map_err(certificate_error);
-    Ok(Validity {
-        not_before: time(now - BACKDATE)?,
-        not_after: time(now + VALID_FOR)?,
-    })
+    Ok(Validity::new(time(now - BACKDATE)?, time(now + VALID_FOR)?))
 }
 
 fn random_serial() -> Result<SerialNumber, ConfigError> {
     let mut serial = [0u8; SERIAL_LEN];
-    getrandom::getrandom(&mut serial)?;
+    getrandom::fill(&mut serial)?;
     // Seriennummern sind positiv (RFC 5280, 4.1.2.2).
     serial[0] &= 0x7f;
     SerialNumber::new(&serial).map_err(certificate_error)

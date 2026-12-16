@@ -1,6 +1,5 @@
 //! Schluesseltausch mit X25519. Eine Gruppe reicht: beide Seiten sind echo.
 
-use rand_core::OsRng;
 use rustls::crypto::{ActiveKeyExchange, SharedSecret, SupportedKxGroup};
 use rustls::{Error, NamedGroup, PeerMisbehaved};
 use x25519_dalek::{EphemeralSecret, PublicKey};
@@ -12,7 +11,7 @@ pub(crate) struct X25519Group;
 
 impl SupportedKxGroup for X25519Group {
     fn start(&self) -> Result<Box<dyn ActiveKeyExchange>, Error> {
-        let secret = EphemeralSecret::random_from_rng(OsRng);
+        let secret = EphemeralSecret::random();
         let public = PublicKey::from(&secret);
         Ok(Box::new(X25519Exchange { secret, public }))
     }

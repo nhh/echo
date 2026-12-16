@@ -1,7 +1,7 @@
 //! SHA-256 und HMAC-SHA-256 fuer rustls. Daraus baut rustls auch HKDF
 //! (`HkdfUsingHmac`), das QUIC fuer alle Schluessel braucht.
 
-use hmac::{Hmac, Mac};
+use hmac::{Hmac, KeyInit, Mac};
 use rustls::crypto::{hash, hmac as tls_hmac};
 use sha2::{Digest, Sha256};
 
