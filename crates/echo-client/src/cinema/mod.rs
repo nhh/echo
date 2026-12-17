@@ -7,6 +7,7 @@
 //! [`LiveCinema`], in `--shot` [`DemoCinema`], in Tests [`NoCinema`].
 
 mod live;
+mod pool;
 mod sender;
 mod viewer;
 

@@ -23,16 +23,17 @@ use std::time::{Duration, Instant};
 
 use echo_core::{Queued, Session, VideoUplink};
 use echo_media::cinema::{
-    CinemaAudioPipeline, CinemaVideoDecoder, DecodedVideoFrame, EncodedAudioFrame, FilmClock,
-    MediaFile, MediaInfo, MediaPacket,
+    CinemaAudioPipeline, DecodedVideoFrame, EncodedAudioFrame, FilmClock, MediaFile, MediaInfo,
+    MediaPacket,
 };
 use echo_media::video::{
-    DecodedPicture, EncodedPicture, I420, VideoEncoder, VideoQuality, VideoSize, i420_to_bgra,
+    DecodedPicture, EncodedPicture, I420, VideoQuality, VideoSize, i420_to_bgra,
 };
 use echo_media::voice::PictureClock as _;
 use echo_protocol::{AudioTrackDto, CinemaActionDto, CinemaCommand, CinemaStateDto, StreamKind};
 use parking_lot::Mutex;
 
+use super::pool::{spawn_decoder_pool, spawn_encoder_pool};
 use super::{CinemaAudioOut, CinemaPictureClock};
 use crate::voice::WakeCell;
 
@@ -196,7 +197,7 @@ impl Drop for CinemaHost {
 
 // --- Pipeline-Nachrichten & gemeinsamer Steuerzustand -----------------------
 
-struct PipelineControl {
+pub(super) struct PipelineControl {
     stop: AtomicBool,
     generation: AtomicU64,
     quality: AtomicU8,
@@ -204,7 +205,7 @@ struct PipelineControl {
 }
 
 impl PipelineControl {
-    fn new(quality: VideoQuality) -> Arc<Self> {
+    pub(super) fn new(quality: VideoQuality) -> Arc<Self> {
         Arc::new(Self {
             stop: AtomicBool::new(false),
             generation: AtomicU64::new(0),
@@ -213,11 +214,15 @@ impl PipelineControl {
         })
     }
 
-    fn stopped(&self) -> bool {
+    pub(super) fn stop(&self) {
+        self.stop.store(true, Ordering::Release);
+    }
+
+    pub(super) fn stopped(&self) -> bool {
         self.stop.load(Ordering::Acquire)
     }
 
-    fn current_gen(&self) -> u64 {
+    pub(super) fn current_gen(&self) -> u64 {
         self.generation.load(Ordering::Acquire)
     }
 
@@ -225,7 +230,7 @@ impl PipelineControl {
         self.generation.fetch_add(1, Ordering::AcqRel) + 1
     }
 
-    fn quality(&self) -> VideoQuality {
+    pub(super) fn quality(&self) -> VideoQuality {
         quality_from_u8(self.quality.load(Ordering::Acquire))
     }
 
@@ -238,7 +243,7 @@ impl PipelineControl {
         self.keyframe.store(true, Ordering::Release);
     }
 
-    fn take_keyframe(&self) -> bool {
+    pub(super) fn take_keyframe(&self) -> bool {
         self.keyframe.swap(false, Ordering::AcqRel)
     }
 }
@@ -270,7 +275,7 @@ enum DemuxCmd {
     Stop,
 }
 
-enum RawVideoMsg {
+pub(super) enum RawVideoMsg {
     Packet {
         generation: u64,
         pts_ms: u64,
@@ -285,7 +290,7 @@ enum RawVideoMsg {
     },
 }
 
-enum DecodedMsg {
+pub(super) enum DecodedMsg {
     Frame {
         generation: u64,
         frame: DecodedVideoFrame,
@@ -296,16 +301,16 @@ enum DecodedMsg {
     },
 }
 
-struct ReadyVideo {
-    generation: u64,
-    pts_ms: u64,
-    width: u32,
-    height: u32,
-    encoded: EncodedPicture,
-    preview: I420,
+pub(super) struct ReadyVideo {
+    pub(super) generation: u64,
+    pub(super) pts_ms: u64,
+    pub(super) width: u32,
+    pub(super) height: u32,
+    pub(super) encoded: EncodedPicture,
+    pub(super) preview: I420,
 }
 
-enum EncodedVideoMsg {
+pub(super) enum EncodedVideoMsg {
     Frame(ReadyVideo),
     Eof { generation: u64 },
 }
@@ -317,7 +322,12 @@ struct ReadyAudio {
 
 /// Sendet in einen begrenzten Kanal, bricht aber sofort ab, wenn `stop` gesetzt
 /// oder `generation` ueberholt wurde (verhindert Deadlocks bei Seek/Stop).
-fn send_guarded<T>(tx: &SyncSender<T>, mut item: T, ctrl: &PipelineControl, item_gen: u64) -> bool {
+pub(super) fn send_guarded<T>(
+    tx: &SyncSender<T>,
+    mut item: T,
+    ctrl: &PipelineControl,
+    item_gen: u64,
+) -> bool {
     loop {
         if ctrl.stopped() || ctrl.current_gen() != item_gen {
             return false;
@@ -514,164 +524,14 @@ impl DemuxStage {
     }
 }
 
-// --- Stufe 2: H.264/H.265-Dekodierung + Skalierung --------------------------
-
-fn run_vdec_stage(
-    mut decoder: CinemaVideoDecoder,
-    source_size: VideoSize,
-    initial_quality: VideoQuality,
-    raw_rx: &Receiver<RawVideoMsg>,
-    decoded_tx: &SyncSender<DecodedMsg>,
-    ctrl: &PipelineControl,
-) {
-    let mut current_quality = initial_quality;
-    let mut active_gen = 0u64;
-
-    while !ctrl.stopped() {
-        let msg = match raw_rx.recv_timeout(Duration::from_millis(20)) {
-            Ok(m) => m,
-            Err(RecvTimeoutError::Timeout) => continue,
-            Err(RecvTimeoutError::Disconnected) => break,
-        };
-
-        let want_quality = ctrl.quality();
-        if want_quality != current_quality {
-            current_quality = want_quality;
-            decoder.set_target(want_quality.fit(source_size));
-        }
-
-        match msg {
-            RawVideoMsg::Reset { generation } => {
-                decoder.reset();
-                active_gen = generation;
-                let _ = send_guarded(decoded_tx, DecodedMsg::Reset, ctrl, generation);
-            }
-            RawVideoMsg::Packet {
-                generation,
-                pts_ms,
-                keyframe,
-                data,
-            } => {
-                if generation != ctrl.current_gen() {
-                    continue;
-                }
-                if generation != active_gen {
-                    decoder.reset();
-                    active_gen = generation;
-                }
-                if decoder.push(&data, pts_ms, keyframe).is_ok() {
-                    while let Some(frame) = decoder.next_frame() {
-                        if !send_guarded(
-                            decoded_tx,
-                            DecodedMsg::Frame { generation, frame },
-                            ctrl,
-                            generation,
-                        ) {
-                            break;
-                        }
-                    }
-                }
-            }
-            RawVideoMsg::Eof { generation } => {
-                if generation != ctrl.current_gen() {
-                    continue;
-                }
-                decoder.flush();
-                while let Some(frame) = decoder.next_frame() {
-                    if !send_guarded(
-                        decoded_tx,
-                        DecodedMsg::Frame { generation, frame },
-                        ctrl,
-                        generation,
-                    ) {
-                        break;
-                    }
-                }
-                let _ = send_guarded(decoded_tx, DecodedMsg::Eof { generation }, ctrl, generation);
-            }
-        }
-    }
-}
-
-// --- Stufe 3: H.264-Netz-Enkodierung ----------------------------------------
-
-fn run_venc_stage(
-    mut encoder: VideoEncoder,
-    fps: u32,
-    decoded_rx: &Receiver<DecodedMsg>,
-    encoded_tx: &SyncSender<EncodedVideoMsg>,
-    ctrl: &PipelineControl,
-    errors: &Sender<String>,
-) {
-    while !ctrl.stopped() {
-        let msg = match decoded_rx.recv_timeout(Duration::from_millis(20)) {
-            Ok(m) => m,
-            Err(RecvTimeoutError::Timeout) => continue,
-            Err(RecvTimeoutError::Disconnected) => break,
-        };
-
-        match msg {
-            DecodedMsg::Reset => encoder.request_keyframe(),
-            DecodedMsg::Eof { generation } => {
-                if generation == ctrl.current_gen() {
-                    let _ = send_guarded(
-                        encoded_tx,
-                        EncodedVideoMsg::Eof { generation },
-                        ctrl,
-                        generation,
-                    );
-                }
-            }
-            DecodedMsg::Frame { generation, frame } => {
-                if generation != ctrl.current_gen() {
-                    continue;
-                }
-                let want_size = VideoSize {
-                    width: u32::try_from(frame.picture.width).unwrap_or(u32::MAX),
-                    height: u32::try_from(frame.picture.height).unwrap_or(u32::MAX),
-                };
-                if encoder.size() != want_size {
-                    match VideoEncoder::new(want_size, fps) {
-                        Ok(fresh) => encoder = fresh,
-                        Err(err) => {
-                            let _ = errors.send(err.to_string());
-                            continue;
-                        }
-                    }
-                }
-                if ctrl.take_keyframe() {
-                    encoder.request_keyframe();
-                }
-                let packet = match encoder.encode(&frame.picture) {
-                    Ok(enc) => enc,
-                    Err(err) => {
-                        let _ = errors.send(err.to_string());
-                        continue;
-                    }
-                };
-                let size = encoder.size();
-                let ready = ReadyVideo {
-                    generation,
-                    pts_ms: frame.pts_ms,
-                    width: size.width,
-                    height: size.height,
-                    encoded: packet,
-                    preview: frame.picture,
-                };
-                let _ = send_guarded(encoded_tx, EncodedVideoMsg::Frame(ready), ctrl, generation);
-            }
-        }
-    }
-}
-
-// --- Stufe 4: Host-Taktung & WatchTogether ----------------------------------
+// --- Stufe 2–4: Mehrkern-Decoder-/Encoder-Pools & Host-Taktung --------------
 
 struct PipelineWorkers {
     ctrl: Arc<PipelineControl>,
     demux_cmds: Sender<DemuxCmd>,
     encoded_rx: Receiver<EncodedVideoMsg>,
     audio_rx: Receiver<ReadyAudio>,
-    handles: [JoinHandle<()>; 3],
+    handles: Vec<JoinHandle<()>>,
 }
 
 fn spawn_pipeline(
@@ -686,8 +546,6 @@ fn spawn_pipeline(
     };
     let target_size = quality.fit(source_size);
     let fps = info.video.fps.clamp(1, 60);
-    let decoder = CinemaVideoDecoder::new(&info.video, target_size).map_err(|e| e.to_string())?;
-    let encoder = VideoEncoder::new(target_size, fps).map_err(|e| e.to_string())?;
 
     let ctrl = PipelineControl::new(quality);
     let (demux_cmds, demux_cmd_rx) = mpsc::channel();
@@ -718,40 +576,30 @@ fn spawn_pipeline(
         .spawn(move || demux.run())
         .map_err(|e| format!("Demux-Thread fehlgeschlagen: {e}"))?;
 
-    let vdec_handle = {
-        let ctrl = Arc::clone(&ctrl);
-        thread::Builder::new()
-            .name("echo-cinema-vdec".into())
-            .spawn(move || {
-                run_vdec_stage(
-                    decoder,
-                    source_size,
-                    quality,
-                    &raw_video_rx,
-                    &decoded_tx,
-                    &ctrl,
-                );
-            })
-            .map_err(|e| format!("Decoder-Thread fehlgeschlagen: {e}"))?
-    };
-
-    let venc_handle = {
-        let ctrl = Arc::clone(&ctrl);
-        let errors = errors.clone();
-        thread::Builder::new()
-            .name("echo-cinema-venc".into())
-            .spawn(move || {
-                run_venc_stage(encoder, fps, &decoded_rx, &encoded_tx, &ctrl, &errors);
-            })
-            .map_err(|e| format!("Encoder-Thread fehlgeschlagen: {e}"))?
-    };
+    let mut handles = vec![demux_handle];
+    handles.extend(spawn_decoder_pool(
+        &info.video,
+        source_size,
+        quality,
+        raw_video_rx,
+        decoded_tx,
+        &ctrl,
+    )?);
+    handles.extend(spawn_encoder_pool(
+        target_size,
+        fps,
+        decoded_rx,
+        encoded_tx,
+        &ctrl,
+        errors,
+    )?);
 
     Ok(PipelineWorkers {
         ctrl,
         demux_cmds,
         encoded_rx,
         audio_rx,
-        handles: [demux_handle, vdec_handle, venc_handle],
+        handles,
     })
 }
 
@@ -844,7 +692,7 @@ impl WorkerContext {
         player.broadcast_state();
         player.drive();
 
-        ctrl.stop.store(true, Ordering::Release);
+        ctrl.stop();
         let _ = player.demux_cmds.send(DemuxCmd::Stop);
         drop(player);
         for handle in handles {
