@@ -16,7 +16,7 @@ pub use container::MediaFile;
 pub use nal::{NalConfig, parse_avcc, parse_hvcc, split_annex_b, split_nals, write_annex_b};
 pub use video::{
     CinemaVideoDecoder, CinemaVideoTranscoder, DecodedVideoFrame, TranscodedVideoFrame,
-    build_pq_sdr_lut, scale_i420_u8,
+    build_pq_sdr_lut, is_closed_idr_packet, nal_length_size, scale_i420_u8,
 };
 
 /// Fehler beim Oeffnen, Demuxen oder Transkodieren einer Filmdatei.

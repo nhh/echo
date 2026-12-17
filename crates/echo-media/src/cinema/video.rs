@@ -437,6 +437,36 @@ fn scale_plane_u8(src: &[u8], (sw, sh): (usize, usize), dst: &mut [u8], (dw, dh)
     }
 }
 
+/// Prueft, ob ein Container-Videopaket einen echten geschlossenen IDR-Schnitt
+/// enthaelt (H.264 NAL 5, H.265 NAL 19/20). Offene H.265-CRA-GOPs (NAL 21)
+/// liefern absichtlich `false`, weil nachfolgende RASL-Frames Referenzen aus
+/// dem vorherigen GOP brauchen und nicht auf einen frischen Decoder duerfen.
+#[must_use]
+pub fn is_closed_idr_packet(codec: VideoCodec, length_size: usize, packet: &[u8]) -> bool {
+    split_nals(packet, length_size).into_iter().any(|nal| {
+        let Some(&first) = nal.first() else {
+            return false;
+        };
+        match codec {
+            VideoCodec::H264 => (first & 0x1F) == 5,
+            VideoCodec::H265 => matches!((first >> 1) & 0x3F, 19 | 20),
+        }
+    })
+}
+
+/// Ermittelt die NAL-Laengenfeld-Breite (1..=4 Bytes) aus `avcC`/`hvcC`.
+#[must_use]
+pub fn nal_length_size(track: &VideoTrackInfo) -> usize {
+    if track.extradata.is_empty() {
+        return 4;
+    }
+    let parsed = match track.codec {
+        VideoCodec::H264 => parse_avcc(&track.extradata),
+        VideoCodec::H265 => parse_hvcc(&track.extradata),
+    };
+    parsed.map_or(4, |cfg| cfg.length_size)
+}
+
 /// Ueberfuehrt ein H.265-`Picture` (8- oder 10-Bit, 4:2:0 / 4:2:2 / 4:4:4)
 /// samt Zuschnitt und optionalem HDR10-Tonemapping in 8-Bit-I420.
 fn scale_h265_picture(pic: &Picture, hdr_lut: Option<&[u8; 1024]>, out: &mut I420) {
@@ -451,44 +481,90 @@ fn scale_h265_picture(pic: &Picture, hdr_lut: Option<&[u8; 1024]>, out: &mut I42
         2 => (2, 1),
         _ => (1, 1),
     };
+    let luma_lut = if pic.bit_depth_luma == 10 {
+        hdr_lut
+    } else {
+        None
+    };
 
-    scale_h265_plane(
-        &pic.planes[0],
-        (cx, cy, cw, ch),
-        luma_shift,
-        if pic.bit_depth_luma == 10 {
-            hdr_lut
-        } else {
-            None
-        },
-        &mut out.y,
-        (out.width, out.height),
-    );
     if pic.chroma_format_idc == 0 {
+        scale_h265_plane(
+            &pic.planes[0],
+            (cx, cy, cw, ch),
+            luma_shift,
+            luma_lut,
+            &mut out.y,
+            (out.width, out.height),
+        );
         out.u.fill(128);
         out.v.fill(128);
         return;
     }
+
     let chroma_crop = (cx / sub_w, cy / sub_h, cw / sub_w, ch / sub_h);
     let dst_c = (out.width / 2, out.height / 2);
-    scale_h265_plane(
-        &pic.planes[1],
-        chroma_crop,
-        chroma_shift,
-        None,
-        &mut out.u,
-        dst_c,
-    );
-    scale_h265_plane(
-        &pic.planes[2],
-        chroma_crop,
-        chroma_shift,
-        None,
-        &mut out.v,
-        dst_c,
-    );
+    let (dst_w, dst_h) = (out.width, out.height);
+
+    // Bei grossen Bildern laufen Luma und Chroma parallel auf getrennten Kernen.
+    if dst_w >= 640 && dst_h >= 360 {
+        let (y_dst, u_dst, v_dst) = (&mut out.y[..], &mut out.u[..], &mut out.v[..]);
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                scale_h265_plane(
+                    &pic.planes[1],
+                    chroma_crop,
+                    chroma_shift,
+                    None,
+                    u_dst,
+                    dst_c,
+                );
+                scale_h265_plane(
+                    &pic.planes[2],
+                    chroma_crop,
+                    chroma_shift,
+                    None,
+                    v_dst,
+                    dst_c,
+                );
+            });
+            scale_h265_plane(
+                &pic.planes[0],
+                (cx, cy, cw, ch),
+                luma_shift,
+                luma_lut,
+                y_dst,
+                (dst_w, dst_h),
+            );
+        });
+    } else {
+        scale_h265_plane(
+            &pic.planes[0],
+            (cx, cy, cw, ch),
+            luma_shift,
+            luma_lut,
+            &mut out.y,
+            (dst_w, dst_h),
+        );
+        scale_h265_plane(
+            &pic.planes[1],
+            chroma_crop,
+            chroma_shift,
+            None,
+            &mut out.u,
+            dst_c,
+        );
+        scale_h265_plane(
+            &pic.planes[2],
+            chroma_crop,
+            chroma_shift,
+            None,
+            &mut out.v,
+            dst_c,
+        );
+    }
 }
 
+#[allow(clippy::cast_possible_truncation)]
 fn scale_h265_plane(
     plane: &rusty_h265::Plane,
     (cx, cy, cw, ch): (usize, usize, usize, usize),
@@ -500,30 +576,53 @@ fn scale_h265_plane(
     if cw == 0 || ch == 0 || plane.width == 0 || plane.height == 0 {
         return;
     }
+
+    // Schneller 1:1-Pfad ohne Fixkomma-Skalierung (z. B. 1080p -> 1080p).
+    if cw == dw && ch == dh && cx + cw <= plane.width && cy + ch <= plane.height {
+        for dy in 0..dh {
+            let src_row = &plane.data[(cy + dy) * plane.stride + cx..][..dw];
+            let dst_row = &mut dst[dy * dw..dy * dw + dw];
+            if let Some(lut) = hdr_lut {
+                for (d, &s) in dst_row.iter_mut().zip(src_row) {
+                    *d = lut[usize::from(s.min(1023))];
+                }
+            } else if shift == 0 {
+                for (d, &s) in dst_row.iter_mut().zip(src_row) {
+                    *d = s.min(255) as u8;
+                }
+            } else {
+                for (d, &s) in dst_row.iter_mut().zip(src_row) {
+                    *d = (s >> shift).min(255) as u8;
+                }
+            }
+        }
+        return;
+    }
+
     let max_x = (cx + cw).min(plane.width).saturating_sub(1);
     let max_y = (cy + ch).min(plane.height).saturating_sub(1);
     let step_x = ((cw as u64) << 16) / (dw.max(1) as u64);
     let step_y = ((ch as u64) << 16) / (dh.max(1) as u64);
-    let map = |v: u16| -> u8 {
-        if let Some(lut) = hdr_lut {
-            lut[usize::from(v.min(1023))]
-        } else {
-            #[allow(clippy::cast_possible_truncation)]
-            {
-                (v >> shift).min(255) as u8
-            }
-        }
-    };
+    let x_map: Vec<usize> = (0..dw)
+        .map(|dx| (cx + ((dx as u64 * step_x) >> 16) as usize).min(max_x))
+        .collect();
 
     for dy in 0..dh {
-        #[allow(clippy::cast_possible_truncation)]
         let sy = (cy + ((dy as u64 * step_y) >> 16) as usize).min(max_y);
         let row = &plane.data[sy * plane.stride..];
         let dst_row = &mut dst[dy * dw..dy * dw + dw];
-        for (dx, pixel) in dst_row.iter_mut().enumerate() {
-            #[allow(clippy::cast_possible_truncation)]
-            let sx = (cx + ((dx as u64 * step_x) >> 16) as usize).min(max_x);
-            *pixel = map(row[sx]);
+        if let Some(lut) = hdr_lut {
+            for (pixel, &sx) in dst_row.iter_mut().zip(&x_map) {
+                *pixel = lut[usize::from(row[sx].min(1023))];
+            }
+        } else if shift == 0 {
+            for (pixel, &sx) in dst_row.iter_mut().zip(&x_map) {
+                *pixel = row[sx].min(255) as u8;
+            }
+        } else {
+            for (pixel, &sx) in dst_row.iter_mut().zip(&x_map) {
+                *pixel = (row[sx] >> shift).min(255) as u8;
+            }
         }
     }
 }

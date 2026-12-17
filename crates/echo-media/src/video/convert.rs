@@ -128,28 +128,55 @@ pub fn bgra_to_i420(src: &Bgra<'_>, out: &mut I420) {
     }
 }
 
+/// Ab dieser Pixelzahl lohnt sich die Aufteilung von `i420_to_bgra` auf
+/// mehrere horizontale Streifen.
+const PARALLEL_CONVERT_PIXELS: usize = 640 * 360;
+const CONVERT_STRIPS: usize = 4;
+
 /// I420 zurueck nach BGRA mit deckendem Alpha, fuer die Oberflaeche.
 #[must_use]
-#[allow(
-    clippy::many_single_char_names,
-    clippy::cast_possible_truncation,
-    clippy::cast_sign_loss
-)]
 pub fn i420_to_bgra(picture: &I420) -> Vec<u8> {
     let (width, height) = (picture.width, picture.height);
     if width == 0 || height == 0 {
         return Vec::new();
     }
-    let half = width.div_ceil(2);
     let mut out = vec![0u8; width * height * BYTES_PER_PIXEL];
+    if width * height >= PARALLEL_CONVERT_PIXELS {
+        let strip_rows = (height.div_ceil(CONVERT_STRIPS) + 1) & !1;
+        let row_bytes = width * BYTES_PER_PIXEL;
+        std::thread::scope(|scope| {
+            let mut y_start = 0;
+            for dst_strip in out.chunks_mut(strip_rows * row_bytes) {
+                let rows = dst_strip.len() / row_bytes;
+                let y_end = (y_start + rows).min(height);
+                scope.spawn(move || {
+                    i420_rows_to_bgra(picture, y_start..y_end, dst_strip);
+                });
+                y_start = y_end;
+            }
+        });
+    } else {
+        i420_rows_to_bgra(picture, 0..height, &mut out);
+    }
+    out
+}
+
+#[allow(
+    clippy::many_single_char_names,
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss
+)]
+fn i420_rows_to_bgra(picture: &I420, rows: std::ops::Range<usize>, dst: &mut [u8]) {
+    let width = picture.width;
+    let half = width.div_ceil(2);
     let row_bytes = width * BYTES_PER_PIXEL;
 
-    for y in 0..height {
+    for (local_y, y) in rows.enumerate() {
         let y_row = &picture.y[y * width..y * width + width];
         let c_row = (y / 2) * half;
         let u_row = &picture.u[c_row..c_row + half];
         let v_row = &picture.v[c_row..c_row + half];
-        let dst_row = &mut out[y * row_bytes..y * row_bytes + row_bytes];
+        let dst_row = &mut dst[local_y * row_bytes..local_y * row_bytes + row_bytes];
 
         let (dst_pairs, dst_rem) = dst_row.as_chunks_mut::<{ BYTES_PER_PIXEL * 2 }>();
         let (y_pairs, y_rem) = y_row.as_chunks::<2>();
@@ -186,7 +213,6 @@ pub fn i420_to_bgra(picture: &I420) -> Vec<u8> {
             dst_last[3] = u8::MAX;
         }
     }
-    out
 }
 
 #[cfg(test)]
