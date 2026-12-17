@@ -2,6 +2,26 @@
 
 All notable changes to **echo** are documented in this file.
 
+## v0.3.1 — 2026-12-17
+
+Bug-fix and performance release for the cinema: smooth multi-threaded 1080p H.265 playback from network shares, glitch-free audio sync, reliable MKV seeking, and multichannel AAC support. Compatible with `v0.3.0` (wire version stays at 31).
+
+### Performance & Playback
+
+- **Multi-Threaded Cinema Host Pipeline**
+  - Split host transcoding into four bounded stages (`echo-cinema-demux`, `echo-cinema-vdec`, `echo-cinema-venc`, and `echo-cinema-host`) so 1080p H.265 transcoding exceeds realtime instead of saturating a single core and stalling on refill bursts.
+  - Increased MKV and MP4 file read buffers from 8 KiB to 4 MiB, removing SMB/NAS round-trip stalls.
+  - Optimized `i420_to_bgra` conversion with 2-pixel chunked processing.
+- **Smooth Lip-Sync Audio Clock**
+  - Made `CinemaPictureClock::now()` advance continuously between video frames so `MusicMixer` no longer drops every second 20 ms audio frame on 24 fps movies.
+
+### Bug Fixes
+
+- **MKV Seeking with `CueRelativePosition`**
+  - Replaced `matroska-demuxer`'s seek path with a dedicated `MkvStream` cluster/Cues reader that jumps cleanly to cluster boundaries and resumes on video keyframes, eliminating `invalid ebml data size` / `integers can be at most 8 bytes` seek errors while skipping inactive tracks without allocation.
+- **Multichannel & HE-AAC Audio**
+  - Replaced `symphonia-codec-aac` (which rejected streams with more than 2 channels) with pure-Rust `rusty_aac` 2.3, enabling 5.1/7.1 AAC and HE-AAC v1/v2 audio tracks in the cinema.
+
 ## v0.3.0 — 2026-12-16
 
 Introduces the cinema: watch movies and shared screens together with everyone in the channel, transcoded and played back in pure Rust. Server and clients must be updated together, because the wire version changes from 30 to 31.
