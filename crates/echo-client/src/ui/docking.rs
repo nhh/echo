@@ -365,7 +365,10 @@ impl ClientView {
         match event {
             TrayEvent::Open => self.docking.state.open_from_tray(Instant::now()),
             TrayEvent::Undock => self.undock(cx),
-            TrayEvent::Quit => cx.quit(),
+            TrayEvent::Quit => {
+                self.close_popout(cx);
+                cx.quit();
+            }
         }
         self.sync_dock(cx);
         cx.notify();
@@ -446,6 +449,7 @@ impl ClientView {
     /// Das X des Fensters: mit Tray dorthin, sonst wirklich schliessen.
     pub(super) fn should_close(&mut self, cx: &mut Context<Self>) -> bool {
         if !self.docking.available() {
+            self.close_popout(cx);
             return true;
         }
         self.docking.state.close_to_tray();
@@ -454,6 +458,7 @@ impl ClientView {
             // Ohne Symbol kaeme man nicht zurueck.
             self.docking.state.open_from_tray(Instant::now());
             self.sync_dock(cx);
+            self.close_popout(cx);
             return true;
         }
         false

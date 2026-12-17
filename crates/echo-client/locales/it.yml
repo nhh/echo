@@ -336,6 +336,11 @@ ui_cinema:
   action_pause: "%{by} ha messo in pausa"
   action_seek: "%{by} è andato a %{time}"
   action_audio: "%{by} ha cambiato traccia audio"
+  pop_out: "Apri in una finestra separata"
+  dock_back: "Torna nella finestra principale"
+  popped_out_title: "Il video è in riproduzione in una finestra separata"
+  popped_out_hint: "Puoi continuare a chattare qui o riportare il video quando vuoi."
+  focus_window: "Mostra finestra"
 cli:
   expected_one_of: "atteso uno tra %{names}"
   expected_size: "atteso LxA, non «%{value}»"

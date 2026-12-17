@@ -1,9 +1,11 @@
 //! Der Kino-Tab: Uebersicht aller Streams im Kanal ([`super::gallery`]) oder
 //! die Buehne mit einem davon (echo-172). Filme haben dazu die gemeinsame
 //! Transportleiste (Abspielen, Pause, +/-10 s, Zeitleiste, Tonspurwahl),
-//! Host-Qualitaet und eigene Lautstaerke.
+//! Host-Qualitaet, eigene Lautstaerke, echtes OS-Vollbild und ein
+//! rausloesbares eigenes Videofenster ([`super::cinema_window`]).
 
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use echo_media::video::VideoQuality;
 use echo_protocol::{CinemaActionDto, CinemaCommand, CinemaStateDto};
@@ -15,35 +17,151 @@ use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::{ActiveTheme as _, Disableable as _, Icon, Selectable as _, Sizable};
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::{
-    AnyElement, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
-    KeyDownEvent, MouseButton, ObjectFit, ParentElement as _, PathPromptOptions, RenderImage,
-    SharedString, Styled as _, StyledImage as _, Subscription, Window, div, img,
-    prelude::FluentBuilder as _, px, rgb,
+    AnyElement, App, AppContext as _, Context, Entity, FocusHandle, InteractiveElement as _,
+    IntoElement, KeyDownEvent, MouseButton, MouseMoveEvent, ObjectFit, ParentElement as _,
+    PathPromptOptions, RenderImage, SharedString, StatefulInteractiveElement as _, Styled as _,
+    StyledImage as _, Subscription, Window, div, img, prelude::FluentBuilder as _, px, rgb,
 };
 use rust_i18n::t;
 
 use super::ClientView;
+use super::cinema_window::PopoutHandle;
 use super::gallery;
+use super::layout;
 use super::screen::StageImage;
 use super::typography::Typography as _;
-use crate::client::{StreamSource, VideoStream};
+use crate::client::{Client, StreamSource, VideoStream};
 
-const STAGE_BAR_H: f32 = 44.0;
+pub(super) const STAGE_BAR_H: f32 = 44.0;
 /// So viele Zeichen des Titels passen auf den Knopf im Kanalkopf.
 const HEADER_LABEL: usize = 26;
 const HEADER_LABEL_NARROW: usize = 14;
-const STREAM_DOT: f32 = 7.0;
-const SEEK_SCALE: f32 = 1_000.0;
-const VOLUME_SLIDER_W: f32 = 88.0;
-const SEEK_STEP_MS: u64 = 10_000;
+pub(super) const STREAM_DOT: f32 = 7.0;
+pub(super) const SEEK_SCALE: f32 = 1_000.0;
+pub(super) const VOLUME_SLIDER_W: f32 = 88.0;
+pub(super) const SEEK_STEP_MS: u64 = 10_000;
+const CLOCK_W: f32 = 54.0;
+const POPPED_OUT_HINT_W: f32 = 380.0;
 pub(super) const THEATER_BG: u32 = 0x000b_0c10;
+/// Nach so langer Mausruhe blenden sich die Leisten im Vollbild aus.
+pub(super) const CONTROLS_HIDE_DELAY: Duration = Duration::from_millis(2_500);
+/// Deckkraft der schwebenden Leisten ueber dem Vollbildvideo.
+pub(super) const CHROME_OVERLAY_OPACITY: f32 = 0.90;
 
-/// UI-Zustand des Kinos in `ClientView`: Bild-Atlas, Schieberegler und Vollbild.
+/// Haelt den gewuenschten Vollbildzustand mit dem asynchronen
+/// `window.toggle_fullscreen()` von GPUI im Gleichschritt.
+#[derive(Debug, Clone, Copy, Default)]
+pub(super) struct FullscreenSync {
+    desired: bool,
+    last_actual: bool,
+    pending_toggles: u8,
+}
+
+impl FullscreenSync {
+    pub(super) const fn new(actual: bool) -> Self {
+        Self {
+            desired: actual,
+            last_actual: actual,
+            pending_toggles: 0,
+        }
+    }
+
+    pub(super) const fn is_fullscreen(self) -> bool {
+        self.desired
+    }
+
+    /// Gleicht mit `window.is_fullscreen()` ab; meldet `true`, wenn das System
+    /// das Vollbild von aussen geaendert hat (z. B. Fensterknopf oder WM).
+    pub(super) fn sync(&mut self, actual: bool) -> bool {
+        if actual == self.last_actual {
+            return false;
+        }
+        self.last_actual = actual;
+        if self.pending_toggles > 0 {
+            self.pending_toggles -= 1;
+            false
+        } else {
+            let changed = self.desired != actual;
+            self.desired = actual;
+            changed
+        }
+    }
+
+    /// Schaltet das echte OS-Vollbild um, falls sich der Zielzustand aendert.
+    pub(super) fn set(&mut self, on: bool, window: &Window) -> bool {
+        if !self.apply_set(on) {
+            return false;
+        }
+        window.toggle_fullscreen();
+        true
+    }
+
+    const fn apply_set(&mut self, on: bool) -> bool {
+        if self.desired == on {
+            return false;
+        }
+        self.desired = on;
+        self.pending_toggles = self.pending_toggles.saturating_add(1);
+        true
+    }
+}
+
+/// Blendet die Steuerung im Vollbild nach Mausruhe aus, ausser bei Pause
+/// oder solange der Zeiger auf einer der Leisten liegt.
+#[derive(Debug, Clone, Default)]
+pub(super) struct ControlsHide {
+    last_move: Option<Instant>,
+    hovering: bool,
+    hide_gen: u64,
+}
+
+impl ControlsHide {
+    pub(super) fn visible(&self, fullscreen: bool, paused: bool, now: Instant) -> bool {
+        !fullscreen
+            || paused
+            || self.hovering
+            || self
+                .last_move
+                .is_some_and(|t| now.saturating_duration_since(t) < CONTROLS_HIDE_DELAY)
+    }
+
+    pub(super) fn note_move(&mut self, now: Instant) -> u64 {
+        self.last_move = Some(now);
+        self.hide_gen = self.hide_gen.wrapping_add(1);
+        self.hide_gen
+    }
+
+    pub(super) fn set_hover(&mut self, on: bool) {
+        self.hovering = on;
+    }
+
+    pub(super) const fn is_current(&self, generation: u64) -> bool {
+        self.hide_gen == generation
+    }
+
+    pub(super) fn reset(&mut self) {
+        self.last_move = None;
+        self.hovering = false;
+    }
+}
+
+/// Zustand des rausgeloesten Videofensters.
+enum PopoutState {
+    Closed,
+    Opening,
+    Open(PopoutHandle),
+}
+
+/// UI-Zustand des Kinos in `ClientView`: Bild-Atlas, Schieberegler,
+/// Vollbild und optionales Pop-out-Fenster.
 pub(super) struct CinemaUi {
     stage: StageImage,
     seek_slider: Entity<SliderState>,
     volume_slider: Entity<SliderState>,
-    fullscreen: bool,
+    fullscreen: FullscreenSync,
+    controls: ControlsHide,
+    focus: FocusHandle,
+    popout: PopoutState,
     /// Der Host sieht die Uebersicht, waehrend sein Film weiterlaeuft.
     overview: bool,
     syncing_sliders: bool,
@@ -54,7 +172,11 @@ pub(super) struct CinemaUi {
 }
 
 impl CinemaUi {
-    pub(super) fn new(initial_volume: f32, cx: &mut Context<ClientView>) -> Self {
+    pub(super) fn new(
+        initial_volume: f32,
+        window: &mut Window,
+        cx: &mut Context<ClientView>,
+    ) -> Self {
         let initial_pct = (initial_volume * 100.0).round().clamp(0.0, 100.0);
         let seek_slider = cx.new(|_| {
             SliderState::new()
@@ -70,76 +192,127 @@ impl CinemaUi {
                 .step(1.0)
                 .default_value(initial_pct)
         });
-
-        let seek_sub = cx.subscribe(&seek_slider, |this, _, event: &SliderEvent, cx| {
-            let SliderEvent::Change(value) = event else {
-                return;
-            };
-            if this.cinema_ui.syncing_sliders {
-                return;
+        let seek_sub = subscribe_seek(&seek_slider, cx);
+        let vol_sub = subscribe_volume(&volume_slider, cx);
+        let bounds_sub = cx.observe_window_bounds(window, |this, window, cx| {
+            if this.cinema_ui.fullscreen.sync(window.is_fullscreen()) {
+                cx.notify();
             }
-            let duration = this.cinema_ui.last_duration_ms;
-            if duration == 0 {
-                return;
-            }
-            let frac = f64::from((value.start() / SEEK_SCALE).clamp(0.0, 1.0));
-            #[allow(
-                clippy::cast_precision_loss,
-                clippy::cast_possible_truncation,
-                clippy::cast_sign_loss
-            )]
-            let position_ms = (duration as f64 * frac).round() as u64;
-            this.cinema_ui.last_seek_permille = value.start();
-            this.client
-                .cinema_control(CinemaCommand::Seek { position_ms });
-            cx.notify();
-        });
-
-        let vol_sub = cx.subscribe(&volume_slider, |this, _, event: &SliderEvent, cx| {
-            let SliderEvent::Change(value) = event else {
-                return;
-            };
-            if this.cinema_ui.syncing_sliders {
-                return;
-            }
-            let pct = value.start().clamp(0.0, 100.0);
-            this.cinema_ui.last_volume_pct = pct;
-            this.client.set_cinema_volume(pct / 100.0);
-            cx.notify();
         });
 
         Self {
             stage: StageImage::default(),
             seek_slider,
             volume_slider,
-            fullscreen: false,
+            fullscreen: FullscreenSync::new(window.is_fullscreen()),
+            controls: ControlsHide::default(),
+            focus: cx.focus_handle(),
+            popout: PopoutState::Closed,
             overview: false,
             syncing_sliders: false,
             last_duration_ms: 0,
             last_seek_permille: 0.0,
             last_volume_pct: initial_pct,
-            _subscriptions: vec![seek_sub, vol_sub],
+            _subscriptions: vec![seek_sub, vol_sub, bounds_sub],
         }
     }
 
-    pub(super) fn is_fullscreen(&self) -> bool {
-        self.fullscreen
+    pub(super) const fn is_fullscreen(&self) -> bool {
+        self.fullscreen.is_fullscreen()
     }
 
-    pub(super) fn set_fullscreen(&mut self, on: bool) {
-        self.fullscreen = on;
+    pub(super) const fn is_popped_out(&self) -> bool {
+        matches!(self.popout, PopoutState::Open(_))
+    }
+
+    pub(super) const fn is_popout_opening(&self) -> bool {
+        matches!(self.popout, PopoutState::Opening)
+    }
+
+    pub(super) fn set_popout_opening(&mut self) {
+        self.popout = PopoutState::Opening;
+    }
+
+    pub(super) fn set_popout(&mut self, handle: PopoutHandle) {
+        self.popout = PopoutState::Open(handle);
+    }
+
+    pub(super) fn clear_popout(&mut self) {
+        self.popout = PopoutState::Closed;
+    }
+
+    pub(super) fn take_popout(&mut self) -> Option<PopoutHandle> {
+        match std::mem::replace(&mut self.popout, PopoutState::Closed) {
+            PopoutState::Open(handle) => Some(handle),
+            PopoutState::Closed | PopoutState::Opening => None,
+        }
+    }
+
+    pub(super) fn popout(&self) -> Option<&PopoutHandle> {
+        match &self.popout {
+            PopoutState::Open(handle) => Some(handle),
+            PopoutState::Closed | PopoutState::Opening => None,
+        }
+    }
+
+    pub(super) fn drop_stage_image(&mut self, window: &mut Window) {
+        let _ = self.stage.update(None, window);
+    }
+
+    /// Schaltet das echte OS-Vollbild fuer das Hauptfenster um.
+    pub(super) fn set_fullscreen(
+        &mut self,
+        on: bool,
+        window: &mut Window,
+        cx: &mut Context<ClientView>,
+    ) {
+        self.fullscreen.sync(window.is_fullscreen());
+        if !self.fullscreen.set(on, window) {
+            return;
+        }
+        if on {
+            window.focus(&self.focus, cx);
+            self.schedule_controls_hide(window, cx);
+        } else {
+            self.controls.reset();
+        }
+    }
+
+    pub(super) fn toggle_fullscreen(&mut self, window: &mut Window, cx: &mut Context<ClientView>) {
+        let next = !self.fullscreen.is_fullscreen();
+        self.set_fullscreen(next, window, cx);
     }
 
     /// Zurueck zur Uebersicht, oder mit `false` auf die Buehne.
-    pub(super) fn show_overview(&mut self, on: bool) {
+    pub(super) fn show_overview(
+        &mut self,
+        on: bool,
+        window: &mut Window,
+        cx: &mut Context<ClientView>,
+    ) {
         self.overview = on;
         if on {
-            self.fullscreen = false;
+            self.set_fullscreen(false, window, cx);
         }
     }
 
-    pub(super) fn toggle_fullscreen(&mut self) {
-        self.fullscreen = !self.fullscreen;
+    /// Merkt sich die Uebersicht, ohne dass das Hauptfenster uebergeben ist
+    /// (z. B. aus dem Pop-out-Fenster heraus).
+    pub(super) fn set_overview_flag(&mut self, on: bool) {
+        self.overview = on;
+    }
+
+    fn schedule_controls_hide(&mut self, window: &mut Window, cx: &mut Context<ClientView>) {
+        let generation = self.controls.note_move(Instant::now());
+        cx.spawn_in(window, async move |this, cx| {
+            cx.background_executor().timer(CONTROLS_HIDE_DELAY).await;
+            let _ = this.update(cx, |v, cx| {
+                if v.cinema_ui.controls.is_current(generation) {
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
     }
 
     /// Gleicht Zeitleiste und Lautstaerke-Schieber mit dem aktuellen Zustand ab.
@@ -154,13 +327,7 @@ impl CinemaUi {
         self.syncing_sliders = true;
         if let Some(state) = state {
             self.last_duration_ms = state.duration_ms;
-            #[allow(clippy::cast_precision_loss, clippy::cast_possible_truncation)]
-            let permille = if state.duration_ms > 0 {
-                ((state.position_ms as f64 / state.duration_ms as f64) * f64::from(SEEK_SCALE))
-                    .clamp(0.0, f64::from(SEEK_SCALE)) as f32
-            } else {
-                0.0
-            };
+            let permille = seek_permille(state);
             if (permille - self.last_seek_permille).abs() >= 1.0 {
                 self.last_seek_permille = permille;
                 self.seek_slider.update(cx, |s, cx| {
@@ -181,6 +348,43 @@ impl CinemaUi {
         }
         self.syncing_sliders = false;
     }
+}
+
+fn subscribe_seek(slider: &Entity<SliderState>, cx: &mut Context<ClientView>) -> Subscription {
+    cx.subscribe(slider, |this, _, event: &SliderEvent, cx| {
+        let SliderEvent::Change(value) = event else {
+            return;
+        };
+        if this.cinema_ui.syncing_sliders {
+            return;
+        }
+        let duration = this.cinema_ui.last_duration_ms;
+        if duration == 0 {
+            return;
+        }
+        let position_ms = permille_to_ms(value.start(), duration);
+        this.cinema_ui.last_seek_permille = value.start();
+        this.client
+            .cinema_control(CinemaCommand::Seek { position_ms });
+        this.notify_popout(cx);
+        cx.notify();
+    })
+}
+
+fn subscribe_volume(slider: &Entity<SliderState>, cx: &mut Context<ClientView>) -> Subscription {
+    cx.subscribe(slider, |this, _, event: &SliderEvent, cx| {
+        let SliderEvent::Change(value) = event else {
+            return;
+        };
+        if this.cinema_ui.syncing_sliders {
+            return;
+        }
+        let pct = value.start().clamp(0.0, 100.0);
+        this.cinema_ui.last_volume_pct = pct;
+        this.client.set_cinema_volume(pct / 100.0);
+        this.notify_popout(cx);
+        cx.notify();
+    })
 }
 
 /// Schnellzugriff im Kanalkopf, solange eine andere App offen ist: ein
@@ -224,15 +428,34 @@ pub(super) fn header_button(
     Some(button.into_any_element())
 }
 
-/// Was auf der Buehne steht; `None` = Uebersicht.
-fn on_stage(view: &ClientView, streams: &[VideoStream]) -> Option<StageRole> {
+/// Was auf der Buehne steht; `None` = Uebersicht bzw. kein aktiver Stream.
+/// Mit `include_overview = true` bleibt ein eigener Film fuer das
+/// Pop-out-Fenster aktiv, auch wenn im Hauptfenster die Uebersicht offen ist.
+pub(super) fn active_stage_role(
+    view: &ClientView,
+    streams: &[VideoStream],
+    include_overview: bool,
+) -> Option<StageRole> {
     if let Some(id) = view.client.watched_stream() {
         return Some(match streams.iter().find(|s| s.id == id) {
             Some(s) if s.source == StreamSource::Screen => StageRole::Screen,
             _ => StageRole::Viewer,
         });
     }
-    (view.client.hosting_cinema() && !view.cinema_ui.overview).then_some(StageRole::Host)
+    (view.client.hosting_cinema() && (include_overview || !view.cinema_ui.overview))
+        .then_some(StageRole::Host)
+}
+
+/// Findet die Metadaten des gerade aktiven Streams in der Liste.
+pub(super) fn active_stream(
+    streams: &[VideoStream],
+    role: StageRole,
+    watched: Option<u16>,
+) -> Option<&VideoStream> {
+    streams.iter().find(|s| match role {
+        StageRole::Host => s.own && s.source == StreamSource::Movie,
+        StageRole::Viewer | StageRole::Screen => Some(s.id) == watched,
+    })
 }
 
 /// Der Kino-Tab im Inhaltsbereich.
@@ -243,22 +466,30 @@ pub(super) fn render(
     window: &mut Window,
     cx: &mut Context<ClientView>,
 ) -> AnyElement {
+    if view.cinema_ui.is_fullscreen() {
+        return div().size_full().bg(rgb(THEATER_BG)).into_any_element();
+    }
     render_stage(view, streams, narrow, false, window, cx)
         .unwrap_or_else(|| gallery::render(view, streams, narrow, cx))
 }
 
-/// Vollbild-Overlay ueber dem gesamten Fenster (analog `ImageViewer`).
+/// Echtes OS-Vollbild-Overlay ueber dem gesamten Hauptfenster.
 pub(super) fn render_fullscreen(
     view: &mut ClientView,
     streams: &[VideoStream],
     window: &mut Window,
     cx: &mut Context<ClientView>,
 ) -> Option<AnyElement> {
-    if !view.cinema_ui.fullscreen {
+    view.cinema_ui.fullscreen.sync(window.is_fullscreen());
+    if !view.cinema_ui.is_fullscreen() {
+        return None;
+    }
+    if view.cinema_ui.is_popped_out() {
+        view.cinema_ui.set_fullscreen(false, window, cx);
         return None;
     }
     let Some(inner) = render_stage(view, streams, false, true, window, cx) else {
-        view.cinema_ui.fullscreen = false;
+        view.cinema_ui.set_fullscreen(false, window, cx);
         return None;
     };
     Some(
@@ -268,6 +499,7 @@ pub(super) fn render_fullscreen(
             .inset_0()
             .size_full()
             .bg(rgb(THEATER_BG))
+            .track_focus(&view.cinema_ui.focus)
             .on_key_down(cx.listener(on_cinema_key))
             .child(inner)
             .into_any_element(),
@@ -283,23 +515,43 @@ fn render_stage(
     window: &mut Window,
     cx: &mut Context<ClientView>,
 ) -> Option<AnyElement> {
-    let role = on_stage(view, streams);
-    let picture = role.and_then(|_| view.client.stage_picture());
-    // Auch ohne Buehne: so faellt das letzte Bild aus dem Atlas.
+    let role = active_stage_role(view, streams, false);
+    let popped_out = view.cinema_ui.is_popped_out();
+    let picture = (!popped_out)
+        .then(|| role.and_then(|_| view.client.stage_picture()))
+        .flatten();
+    // Auch ohne Buehne oder im Pop-out: so faellt das letzte Bild aus dem Atlas.
     let image = view.cinema_ui.stage.update(picture, window);
     let role = role?;
     let state = view.client.cinema_state();
     let volume = view.client.cinema_volume();
     let muted = view.client.cinema_muted();
+    let watched = view.client.watched_stream();
+    let stream = active_stream(streams, role, watched);
+    if popped_out {
+        return Some(popped_out_stage(
+            stream,
+            state.as_ref(),
+            role,
+            view.client.cinema_quality(),
+            narrow,
+            cx,
+        ));
+    }
     view.cinema_ui
         .sync_sliders(state.as_ref(), volume, muted, window, cx);
-    let watched = view.client.watched_stream();
-    let stream = streams.iter().find(|s| match role {
-        StageRole::Host => s.own && s.source == StreamSource::Movie,
-        StageRole::Viewer | StageRole::Screen => Some(s.id) == watched,
-    });
+    let paused = state.as_ref().is_some_and(|s| s.paused);
+    let show_controls = view
+        .cinema_ui
+        .controls
+        .visible(fullscreen, paused, Instant::now());
+    let layout = if fullscreen {
+        StageLayout::Fullscreen { show_controls }
+    } else {
+        StageLayout::Windowed { narrow }
+    };
     Some(stage(
-        StageProps {
+        &StageProps {
             stream,
             state: state.as_ref(),
             image,
@@ -307,8 +559,8 @@ fn render_stage(
             quality: view.client.cinema_quality(),
             volume,
             muted,
-            fullscreen,
-            narrow,
+            layout,
+            focus: view.cinema_ui.focus.clone(),
             seek_slider: &view.cinema_ui.seek_slider,
             volume_slider: &view.cinema_ui.volume_slider,
         },
@@ -317,13 +569,36 @@ fn render_stage(
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum StageRole {
+pub(super) enum StageRole {
     /// Der eigene Film.
     Host,
     /// Der Film eines anderen.
     Viewer,
     /// Ein geteilter Bildschirm: ohne Ton und ohne Steuerung.
     Screen,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum StageLayout {
+    Windowed { narrow: bool },
+    Fullscreen { show_controls: bool },
+}
+
+impl StageLayout {
+    const fn is_fullscreen(self) -> bool {
+        matches!(self, Self::Fullscreen { .. })
+    }
+
+    const fn is_narrow(self) -> bool {
+        matches!(self, Self::Windowed { narrow: true })
+    }
+
+    const fn show_controls(self) -> bool {
+        match self {
+            Self::Windowed { .. } => true,
+            Self::Fullscreen { show_controls } => show_controls,
+        }
+    }
 }
 
 struct StageProps<'a> {
@@ -334,69 +609,207 @@ struct StageProps<'a> {
     quality: VideoQuality,
     volume: f32,
     muted: bool,
-    fullscreen: bool,
-    narrow: bool,
+    layout: StageLayout,
+    focus: FocusHandle,
     seek_slider: &'a Entity<SliderState>,
     volume_slider: &'a Entity<SliderState>,
 }
 
-fn stage(props: StageProps<'_>, cx: &mut Context<ClientView>) -> AnyElement {
-    let inset = if props.fullscreen {
-        px(0.0)
-    } else {
-        super::app_inset(props.narrow)
-    };
-    let bar = stage_bar(&props, cx);
-    let paused = props.state.is_some_and(|s| s.paused);
-    let controls = (props.role != StageRole::Screen).then(|| transport_bar(&props, cx));
-    let waiting = if props.role == StageRole::Screen {
-        t!("ui_screen.waiting")
-    } else {
-        t!("ui_cinema.buffering")
-    };
-    let canvas = stage_canvas(props.image, waiting.into(), paused, props.fullscreen, cx);
+fn popped_out_stage(
+    stream: Option<&VideoStream>,
+    state: Option<&CinemaStateDto>,
+    role: StageRole,
+    quality: VideoQuality,
+    narrow: bool,
+    cx: &mut Context<ClientView>,
+) -> AnyElement {
+    let header = stage_bar_content(stream, state, role, quality, false, narrow, false, cx);
+    let card = v_flex()
+        .flex_1()
+        .min_h_0()
+        .size_full()
+        .items_center()
+        .justify_center()
+        .p(super::app_inset(narrow))
+        .child(
+            v_flex()
+                .size_full()
+                .items_center()
+                .justify_center()
+                .gap_3()
+                .rounded_lg()
+                .border_1()
+                .border_color(cx.theme().border)
+                .bg(cx.theme().secondary)
+                .p_6()
+                .child(layout::empty_badge(IconName::PictureInPicture2, cx))
+                .child(
+                    div()
+                        .text_base()
+                        .strong()
+                        .text_center()
+                        .child(t!("ui_cinema.popped_out_title")),
+                )
+                .child(
+                    div()
+                        .max_w(px(POPPED_OUT_HINT_W))
+                        .text_center()
+                        .note(cx)
+                        .child(t!("ui_cinema.popped_out_hint")),
+                )
+                .child(
+                    h_flex()
+                        .mt_2()
+                        .gap_2()
+                        .child(
+                            Button::new("cinema-focus-popout")
+                                .primary()
+                                .icon(IconName::AppWindow)
+                                .label(t!("ui_cinema.focus_window"))
+                                .on_click(cx.listener(|v, _, _, cx| v.focus_popout(cx))),
+                        )
+                        .child(
+                            Button::new("cinema-dock-back")
+                                .icon(IconName::PictureInPicture)
+                                .label(t!("ui_cinema.dock_back"))
+                                .on_click(cx.listener(|v, _, _, cx| v.dock_back_cinema(cx))),
+                        ),
+                ),
+        );
+    v_flex()
+        .id("cinema-stage-popped-out")
+        .flex_1()
+        .min_h_0()
+        .size_full()
+        .bg(cx.theme().background)
+        .child(header)
+        .child(card)
+        .into_any_element()
+}
 
+fn stage(props: &StageProps<'_>, cx: &mut Context<ClientView>) -> AnyElement {
+    let paused = props.state.is_some_and(|s| s.paused);
+    let waiting = stage_waiting(props.role);
+    let fullscreen = props.layout.is_fullscreen();
+    let canvas = stage_canvas(props.image.clone(), waiting, paused, fullscreen, cx);
+    if fullscreen {
+        return fullscreen_stage(props, canvas, cx);
+    }
+    let bar = stage_bar(props, cx);
+    let controls = (props.role != StageRole::Screen).then(|| transport_bar(props, cx));
     v_flex()
         .id("cinema-stage")
         .flex_1()
         .min_h_0()
         .size_full()
-        .bg(if props.fullscreen {
-            rgb(THEATER_BG).into()
-        } else {
-            cx.theme().background
-        })
+        .bg(cx.theme().background)
+        .track_focus(&props.focus)
         .on_key_down(cx.listener(on_cinema_key))
         .child(bar)
-        .child(div().flex_1().min_h_0().p(inset).child(canvas))
+        .child(
+            div()
+                .flex_1()
+                .min_h_0()
+                .p(super::app_inset(props.layout.is_narrow()))
+                .child(canvas),
+        )
         .children(controls)
         .into_any_element()
 }
 
+fn fullscreen_stage(
+    props: &StageProps<'_>,
+    canvas: AnyElement,
+    cx: &mut Context<ClientView>,
+) -> AnyElement {
+    let show_controls = props.layout.show_controls();
+    let top_bar = show_controls.then(|| {
+        div()
+            .id("cinema-fs-top")
+            .absolute()
+            .top_0()
+            .left_0()
+            .right_0()
+            .on_hover(cx.listener(|v, hovered: &bool, _, cx| {
+                v.cinema_ui.controls.set_hover(*hovered);
+                cx.notify();
+            }))
+            .child(stage_bar(props, cx))
+    });
+    let bottom_bar = (show_controls && props.role != StageRole::Screen).then(|| {
+        div()
+            .id("cinema-fs-bottom")
+            .absolute()
+            .bottom_0()
+            .left_0()
+            .right_0()
+            .on_hover(cx.listener(|v, hovered: &bool, _, cx| {
+                v.cinema_ui.controls.set_hover(*hovered);
+                cx.notify();
+            }))
+            .child(transport_bar(props, cx))
+    });
+    div()
+        .id("cinema-stage-fullscreen")
+        .relative()
+        .size_full()
+        .bg(rgb(THEATER_BG))
+        .on_mouse_move(cx.listener(|v, _: &MouseMoveEvent, window, cx| {
+            v.cinema_ui.schedule_controls_hide(window, cx);
+            cx.notify();
+        }))
+        .child(div().absolute().inset_0().size_full().child(canvas))
+        .children(top_bar)
+        .children(bottom_bar)
+        .into_any_element()
+}
+
 fn stage_bar(props: &StageProps<'_>, cx: &mut Context<ClientView>) -> AnyElement {
-    let paused = props.state.is_some_and(|s| s.paused);
-    let title = props
-        .stream
-        .map(gallery::stream_title)
-        .or_else(|| props.state.map(|s| s.title.clone()))
-        .unwrap_or_else(|| t!("ui_cinema.kind_movie").into_owned());
-    let icon = props
-        .stream
-        .map_or(IconName::Clapperboard, |s| gallery::source_icon(s.source));
+    stage_bar_content(
+        props.stream,
+        props.state,
+        props.role,
+        props.quality,
+        props.layout.is_fullscreen(),
+        props.layout.is_narrow(),
+        true,
+        cx,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn stage_bar_content(
+    stream: Option<&VideoStream>,
+    state: Option<&CinemaStateDto>,
+    role: StageRole,
+    quality: VideoQuality,
+    fullscreen: bool,
+    narrow: bool,
+    show_window_actions: bool,
+    cx: &mut Context<ClientView>,
+) -> AnyElement {
+    let paused = state.is_some_and(|s| s.paused);
+    let title = stage_title(stream, state);
+    let icon = stage_icon(stream);
     let dot_color = if paused {
         cx.theme().warning
     } else {
         cx.theme().success
     };
+    let bar_bg = if fullscreen {
+        cx.theme().background.opacity(CHROME_OVERLAY_OPACITY)
+    } else {
+        cx.theme().background
+    };
 
     let mut bar = h_flex()
         .h(px(STAGE_BAR_H))
         .flex_none()
-        .px(super::app_inset(props.narrow))
+        .px(super::app_inset(narrow))
         .gap_2()
         .border_b_1()
         .border_color(cx.theme().border)
-        .bg(cx.theme().background)
+        .bg(bar_bg)
         .child(
             div()
                 .size(px(STREAM_DOT))
@@ -419,32 +832,38 @@ fn stage_bar(props: &StageProps<'_>, cx: &mut Context<ClientView>) -> AnyElement
                 .child(title),
         );
 
-    if let Some(action) = props.state.and_then(|s| s.last_action.as_ref())
-        && !props.narrow
+    if let Some(action) = state.and_then(|s| s.last_action.as_ref())
+        && !narrow
     {
-        bar = bar.child(
-            div()
-                .px_2()
-                .py_0p5()
-                .rounded_full()
-                .bg(cx.theme().secondary)
-                .border_1()
-                .border_color(cx.theme().border)
-                .text_xs()
-                .text_color(cx.theme().muted_foreground)
-                .child(describe_action(action)),
-        );
+        bar = bar.child(action_pill(action, cx));
     }
 
-    match props.role {
-        StageRole::Host => bar.children(host_buttons(props.quality, cx)),
+    match role {
+        StageRole::Host => bar.children(host_buttons(quality, cx)),
         StageRole::Viewer => bar.child(leave_button(cx)),
-        // Ohne Transportleiste steht das Vollbild hier oben.
+        // Ohne Transportleiste stehen Pop-out und Vollbild hier oben.
         StageRole::Screen => bar
-            .child(fullscreen_button(props.fullscreen, cx))
+            .when(show_window_actions, |b| {
+                b.child(pop_out_button(cx))
+                    .child(fullscreen_button(fullscreen, cx))
+            })
             .child(leave_button(cx)),
     }
     .into_any_element()
+}
+
+pub(super) fn action_pill(action: &CinemaActionDto, cx: &App) -> AnyElement {
+    div()
+        .px_2()
+        .py_0p5()
+        .rounded_full()
+        .bg(cx.theme().secondary)
+        .border_1()
+        .border_color(cx.theme().border)
+        .text_xs()
+        .text_color(cx.theme().muted_foreground)
+        .child(describe_action(action))
+        .into_any_element()
 }
 
 /// Qualitaet, Uebersicht, anderer Film, beenden.
@@ -456,8 +875,8 @@ fn host_buttons(quality: VideoQuality, cx: &mut Context<ClientView>) -> [AnyElem
             .small()
             .icon(IconName::LayoutGrid)
             .tooltip(t!("ui_cinema.overview"))
-            .on_click(cx.listener(|v, _, _, cx| {
-                v.cinema_ui.show_overview(true);
+            .on_click(cx.listener(|v, _, window, cx| {
+                v.cinema_ui.show_overview(true, window, cx);
                 cx.notify();
             }))
             .into_any_element(),
@@ -474,7 +893,8 @@ fn host_buttons(quality: VideoQuality, cx: &mut Context<ClientView>) -> [AnyElem
             .icon(IconName::Square)
             .label(t!("ui_cinema.stop"))
             .on_click(cx.listener(|v, _, window, cx| {
-                v.cinema_ui.set_fullscreen(false);
+                v.cinema_ui.set_fullscreen(false, window, cx);
+                v.close_popout(cx);
                 v.client.stop_cinema();
                 v.after_change(window, cx);
             }))
@@ -490,7 +910,8 @@ fn leave_button(cx: &mut Context<ClientView>) -> AnyElement {
         .icon(IconName::X)
         .label(t!("ui_cinema.leave"))
         .on_click(cx.listener(|v, _, window, cx| {
-            v.cinema_ui.show_overview(true);
+            v.cinema_ui.show_overview(true, window, cx);
+            v.close_popout(cx);
             v.client.stop_watching();
             v.after_change(window, cx);
         }))
@@ -504,6 +925,28 @@ fn stage_canvas(
     fullscreen: bool,
     cx: &mut Context<ClientView>,
 ) -> AnyElement {
+    stage_canvas_frame(image, waiting, paused, !fullscreen, cx)
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(|v, event: &gpui_kit::MouseDownEvent, window, cx| {
+                window.focus(&v.cinema_ui.focus, cx);
+                if event.click_count >= 2 {
+                    v.cinema_ui.toggle_fullscreen(window, cx);
+                    cx.notify();
+                }
+            }),
+        )
+        .into_any_element()
+}
+
+/// Gemeinsame Videobuehne fuer Haupt- und Pop-out-Fenster.
+pub(super) fn stage_canvas_frame(
+    image: Option<Arc<RenderImage>>,
+    waiting: SharedString,
+    paused: bool,
+    rounded: bool,
+    cx: &App,
+) -> gpui_kit::Stateful<gpui_kit::Div> {
     let picture = match image {
         Some(image) => img(image)
             .absolute()
@@ -526,20 +969,11 @@ fn stage_canvas(
         .id("cinema-canvas")
         .size_full()
         .relative()
-        .when(!fullscreen, |d| {
+        .when(rounded, |d| {
             d.rounded_lg().border_1().border_color(cx.theme().border)
         })
         .bg(rgb(THEATER_BG))
         .overflow_hidden()
-        .on_mouse_down(
-            MouseButton::Left,
-            cx.listener(|v, event: &gpui_kit::MouseDownEvent, _, cx| {
-                if event.click_count >= 2 {
-                    v.cinema_ui.toggle_fullscreen();
-                    cx.notify();
-                }
-            }),
-        )
         .child(picture)
         .when(paused, |d| {
             d.child(
@@ -558,48 +992,25 @@ fn stage_canvas(
                     .child(t!("ui_cinema.paused_badge")),
             )
         })
-        .into_any_element()
 }
 
 fn transport_bar(props: &StageProps<'_>, cx: &mut Context<ClientView>) -> AnyElement {
     let position_ms = props.state.map_or(0, |s| s.position_ms);
     let duration_ms = props.state.map_or(0, |s| s.duration_ms);
-    let seek_row = h_flex()
-        .w_full()
-        .items_center()
-        .gap_2p5()
-        .child(
-            div()
-                .w(px(54.0))
-                .text_xs()
-                .text_color(cx.theme().muted_foreground)
-                .child(format_clock(position_ms)),
-        )
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .child(Slider::new(props.seek_slider)),
-        )
-        .child(
-            div()
-                .w(px(54.0))
-                .flex()
-                .justify_end()
-                .text_xs()
-                .text_color(cx.theme().muted_foreground)
-                .child(format_clock(duration_ms)),
-        );
-
+    let bar_bg = if props.layout.is_fullscreen() {
+        cx.theme().background.opacity(CHROME_OVERLAY_OPACITY)
+    } else {
+        cx.theme().background
+    };
     v_flex()
         .flex_none()
-        .px(super::app_inset(props.narrow))
+        .px(super::app_inset(props.layout.is_narrow()))
         .py_2()
         .gap_1p5()
         .border_t_1()
         .border_color(cx.theme().border)
-        .bg(cx.theme().background)
-        .child(seek_row)
+        .bg(bar_bg)
+        .child(seek_row(position_ms, duration_ms, props.seek_slider, cx))
         .child(
             h_flex()
                 .w_full()
@@ -608,6 +1019,36 @@ fn transport_bar(props: &StageProps<'_>, cx: &mut Context<ClientView>) -> AnyEle
                 .gap_2()
                 .child(playback_buttons(props, cx))
                 .child(right_transport_controls(props, cx)),
+        )
+        .into_any_element()
+}
+
+pub(super) fn seek_row(
+    position_ms: u64,
+    duration_ms: u64,
+    seek_slider: &Entity<SliderState>,
+    cx: &App,
+) -> AnyElement {
+    h_flex()
+        .w_full()
+        .items_center()
+        .gap_2p5()
+        .child(
+            div()
+                .w(px(CLOCK_W))
+                .text_xs()
+                .text_color(cx.theme().muted_foreground)
+                .child(format_clock(position_ms)),
+        )
+        .child(div().flex_1().min_w_0().child(Slider::new(seek_slider)))
+        .child(
+            div()
+                .w(px(CLOCK_W))
+                .flex()
+                .justify_end()
+                .text_xs()
+                .text_color(cx.theme().muted_foreground)
+                .child(format_clock(duration_ms)),
         )
         .into_any_element()
 }
@@ -682,20 +1123,14 @@ fn playback_buttons(props: &StageProps<'_>, cx: &mut Context<ClientView>) -> Any
 }
 
 fn right_transport_controls(props: &StageProps<'_>, cx: &mut Context<ClientView>) -> AnyElement {
-    let volume_icon = if props.muted || props.volume <= 0.001 {
-        IconName::VolumeX
-    } else if props.volume < 0.5 {
-        IconName::Volume1
-    } else {
-        IconName::Volume2
-    };
+    let icon = volume_icon(props.volume, props.muted);
     let next_muted = !props.muted;
 
     let mut right = h_flex().items_center().gap_2();
     if let Some(state) = props.state
         && !state.audio_tracks.is_empty()
     {
-        right = right.child(audio_track_button(state, props.narrow, cx));
+        right = right.child(audio_track_button(state, props.layout.is_narrow(), cx));
     }
 
     right
@@ -707,7 +1142,7 @@ fn right_transport_controls(props: &StageProps<'_>, cx: &mut Context<ClientView>
                     Button::new("cinema-mute")
                         .ghost()
                         .small()
-                        .icon(volume_icon)
+                        .icon(icon)
                         .tooltip(if props.muted {
                             t!("ui_cinema.unmute")
                         } else {
@@ -724,26 +1159,45 @@ fn right_transport_controls(props: &StageProps<'_>, cx: &mut Context<ClientView>
                         .child(Slider::new(props.volume_slider)),
                 ),
         )
-        .child(fullscreen_button(props.fullscreen, cx))
+        .child(pop_out_button(cx))
+        .child(fullscreen_button(props.layout.is_fullscreen(), cx))
+        .into_any_element()
+}
+
+fn pop_out_button(cx: &mut Context<ClientView>) -> AnyElement {
+    Button::new("cinema-pop-out-btn")
+        .ghost()
+        .small()
+        .icon(IconName::PictureInPicture2)
+        .tooltip(t!("ui_cinema.pop_out"))
+        .on_click(cx.listener(|v, _, window, cx| {
+            v.pop_out_cinema(window, cx);
+        }))
         .into_any_element()
 }
 
 fn fullscreen_button(fullscreen: bool, cx: &mut Context<ClientView>) -> AnyElement {
-    let (icon, tip) = if fullscreen {
-        (IconName::Minimize2, t!("ui_cinema.exit_fullscreen"))
-    } else {
-        (IconName::Maximize2, t!("ui_cinema.fullscreen"))
-    };
+    let (icon, tip) = fullscreen_button_meta(fullscreen);
     Button::new("cinema-fullscreen-btn")
         .ghost()
         .small()
         .icon(icon)
         .tooltip(tip)
-        .on_click(cx.listener(|v, _, _, cx| {
-            v.cinema_ui.toggle_fullscreen();
+        .on_click(cx.listener(|v, _, window, cx| {
+            v.cinema_ui.toggle_fullscreen(window, cx);
             cx.notify();
         }))
         .into_any_element()
+}
+
+pub(super) fn fullscreen_button_meta(
+    fullscreen: bool,
+) -> (IconName, std::borrow::Cow<'static, str>) {
+    if fullscreen {
+        (IconName::Minimize2, t!("ui_cinema.exit_fullscreen"))
+    } else {
+        (IconName::Maximize2, t!("ui_cinema.fullscreen"))
+    }
 }
 
 fn audio_track_button(
@@ -751,13 +1205,7 @@ fn audio_track_button(
     narrow: bool,
     cx: &mut Context<ClientView>,
 ) -> AnyElement {
-    let active_label = state
-        .active_audio
-        .and_then(|id| state.audio_tracks.iter().find(|t| t.id == id))
-        .map_or_else(
-            || t!("ui_cinema.audio_track").into_owned(),
-            |t| short_label(&t.label, if narrow { 14 } else { 22 }),
-        );
+    let active_label = active_audio_label(state, narrow);
     let tracks = state.audio_tracks.clone();
     let active = state.active_audio;
     let view = cx.entity();
@@ -778,6 +1226,7 @@ fn audio_track_button(
                         view.update(cx, |v, cx| {
                             v.client
                                 .cinema_control(CinemaCommand::SelectAudio { track_id });
+                            v.notify_popout(cx);
                             cx.notify();
                         });
                     });
@@ -786,6 +1235,16 @@ fn audio_track_button(
             menu
         })
         .into_any_element()
+}
+
+pub(super) fn active_audio_label(state: &CinemaStateDto, narrow: bool) -> String {
+    state
+        .active_audio
+        .and_then(|id| state.audio_tracks.iter().find(|t| t.id == id))
+        .map_or_else(
+            || t!("ui_cinema.audio_track").into_owned(),
+            |t| short_label(&t.label, if narrow { 14 } else { 22 }),
+        )
 }
 
 fn quality_button(current: VideoQuality, cx: &mut Context<ClientView>) -> AnyElement {
@@ -806,6 +1265,7 @@ fn quality_button(current: VideoQuality, cx: &mut Context<ClientView>) -> AnyEle
                         .on_click(move |_, _, cx| {
                             view.update(cx, |v, cx| {
                                 v.client.set_cinema_quality(q);
+                                v.notify_popout(cx);
                                 cx.notify();
                             });
                         }),
@@ -833,7 +1293,8 @@ pub(super) fn pick_movie_file(_view: &mut ClientView, cx: &mut Context<ClientVie
             let _ = entity.update(cx, |v, cx| {
                 v.client.stop_watching();
                 v.client.open_cinema(&path);
-                v.cinema_ui.show_overview(false);
+                v.cinema_ui.set_overview_flag(false);
+                v.notify_popout(cx);
                 cx.notify();
             });
         }
@@ -845,69 +1306,134 @@ pub(super) fn pick_movie_file(_view: &mut ClientView, cx: &mut Context<ClientVie
 fn on_cinema_key(
     view: &mut ClientView,
     event: &KeyDownEvent,
-    _window: &mut Window,
+    window: &mut Window,
     cx: &mut Context<ClientView>,
 ) {
     let key = event.keystroke.key.as_str();
     match key {
         "escape" if view.cinema_ui.is_fullscreen() => {
-            view.cinema_ui.set_fullscreen(false);
+            view.cinema_ui.set_fullscreen(false, window, cx);
             cx.notify();
         }
         "f" => {
-            view.cinema_ui.toggle_fullscreen();
+            view.cinema_ui.toggle_fullscreen(window, cx);
             cx.notify();
         }
-        "space" => {
-            if let Some(state) = view.client.cinema_state() {
-                let cmd = if state.paused {
-                    CinemaCommand::Play
-                } else {
-                    CinemaCommand::Pause
-                };
-                view.client.cinema_control(cmd);
+        _ => {
+            if apply_cinema_key(&mut view.client, key) {
+                view.notify_popout(cx);
                 cx.notify();
             }
         }
-        "left" => {
-            if let Some(state) = view.client.cinema_state() {
-                view.client.cinema_control(CinemaCommand::Seek {
-                    position_ms: state.position_ms.saturating_sub(SEEK_STEP_MS),
-                });
-                cx.notify();
-            }
-        }
-        "right" => {
-            if let Some(state) = view.client.cinema_state() {
-                view.client.cinema_control(CinemaCommand::Seek {
-                    position_ms: state
-                        .position_ms
-                        .saturating_add(SEEK_STEP_MS)
-                        .min(state.duration_ms),
-                });
-                cx.notify();
-            }
-        }
-        "m" => {
-            let muted = !view.client.cinema_muted();
-            view.client.set_cinema_muted(muted);
-            cx.notify();
-        }
-        "up" => {
-            let next = (view.client.cinema_volume() + 0.1).min(1.0);
-            view.client.set_cinema_volume(next);
-            cx.notify();
-        }
-        "down" => {
-            let next = (view.client.cinema_volume() - 0.1).max(0.0);
-            view.client.set_cinema_volume(next);
-            cx.notify();
-        }
-        _ => {}
     }
 }
 
-fn describe_action(action: &CinemaActionDto) -> String {
+/// Wendet gemeinsame Medien-Tastaturkuerzel (Leertaste, Pfeile, M) an.
+pub(super) fn apply_cinema_key(client: &mut Client, key: &str) -> bool {
+    match key {
+        "space" => {
+            let Some(state) = client.cinema_state() else {
+                return false;
+            };
+            let cmd = if state.paused {
+                CinemaCommand::Play
+            } else {
+                CinemaCommand::Pause
+            };
+            client.cinema_control(cmd);
+            true
+        }
+        "left" => {
+            let Some(state) = client.cinema_state() else {
+                return false;
+            };
+            client.cinema_control(CinemaCommand::Seek {
+                position_ms: state.position_ms.saturating_sub(SEEK_STEP_MS),
+            });
+            true
+        }
+        "right" => {
+            let Some(state) = client.cinema_state() else {
+                return false;
+            };
+            client.cinema_control(CinemaCommand::Seek {
+                position_ms: state
+                    .position_ms
+                    .saturating_add(SEEK_STEP_MS)
+                    .min(state.duration_ms),
+            });
+            true
+        }
+        "m" => {
+            let muted = !client.cinema_muted();
+            client.set_cinema_muted(muted);
+            true
+        }
+        "up" => {
+            let next = (client.cinema_volume() + 0.1).min(1.0);
+            client.set_cinema_volume(next);
+            true
+        }
+        "down" => {
+            let next = (client.cinema_volume() - 0.1).max(0.0);
+            client.set_cinema_volume(next);
+            true
+        }
+        _ => false,
+    }
+}
+
+pub(super) fn stage_title(stream: Option<&VideoStream>, state: Option<&CinemaStateDto>) -> String {
+    stream
+        .map(gallery::stream_title)
+        .or_else(|| state.map(|s| s.title.clone()))
+        .unwrap_or_else(|| t!("ui_cinema.kind_movie").into_owned())
+}
+
+pub(super) fn stage_icon(stream: Option<&VideoStream>) -> IconName {
+    stream.map_or(IconName::Clapperboard, |s| gallery::source_icon(s.source))
+}
+
+pub(super) fn stage_waiting(role: StageRole) -> SharedString {
+    if role == StageRole::Screen {
+        t!("ui_screen.waiting").into()
+    } else {
+        t!("ui_cinema.buffering").into()
+    }
+}
+
+pub(super) fn volume_icon(volume: f32, muted: bool) -> IconName {
+    if muted || volume <= 0.001 {
+        IconName::VolumeX
+    } else if volume < 0.5 {
+        IconName::Volume1
+    } else {
+        IconName::Volume2
+    }
+}
+
+pub(super) fn seek_permille(state: &CinemaStateDto) -> f32 {
+    if state.duration_ms == 0 {
+        return 0.0;
+    }
+    #[allow(clippy::cast_precision_loss, clippy::cast_possible_truncation)]
+    let permille = ((state.position_ms as f64 / state.duration_ms as f64) * f64::from(SEEK_SCALE))
+        .clamp(0.0, f64::from(SEEK_SCALE)) as f32;
+    permille
+}
+
+pub(super) fn permille_to_ms(permille: f32, duration_ms: u64) -> u64 {
+    let frac = f64::from((permille / SEEK_SCALE).clamp(0.0, 1.0));
+    #[allow(
+        clippy::cast_precision_loss,
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss
+    )]
+    let position_ms = (duration_ms as f64 * frac).round() as u64;
+    position_ms
+}
+
+pub(super) fn describe_action(action: &CinemaActionDto) -> String {
     match &action.command {
         CinemaCommand::Play => t!("ui_cinema.action_play", by = action.by_name).into_owned(),
         CinemaCommand::Pause => t!("ui_cinema.action_pause", by = action.by_name).into_owned(),
@@ -937,7 +1463,7 @@ pub(crate) fn format_clock(ms: u64) -> String {
     }
 }
 
-fn short_label(text: &str, max_chars: usize) -> String {
+pub(super) fn short_label(text: &str, max_chars: usize) -> String {
     let text = text.trim();
     if text.chars().count() <= max_chars {
         return text.to_owned();
@@ -961,5 +1487,73 @@ mod tests {
     fn short_label_cuts_with_ellipsis() {
         assert_eq!(short_label("Kurz", 10), "Kurz");
         assert_eq!(short_label("Ein sehr langer Filmtitel", 10), "Ein sehr …");
+    }
+
+    #[test]
+    fn fullscreen_sync_handles_async_and_external_exit() {
+        let mut fs = FullscreenSync::new(false);
+        assert!(!fs.is_fullscreen());
+        assert!(!fs.apply_set(false));
+
+        // Einschalten: OS hinkt noch hinterher.
+        assert!(fs.apply_set(true));
+        assert!(fs.is_fullscreen());
+        assert!(!fs.sync(false));
+        assert!(fs.is_fullscreen());
+        // OS bestaetigt den Wechsel.
+        assert!(!fs.sync(true));
+        assert!(fs.is_fullscreen());
+
+        // Schnelles Aus-und-An bevor das OS reagiert.
+        assert!(fs.apply_set(false));
+        assert!(fs.apply_set(true));
+        assert!(!fs.sync(false));
+        assert!(fs.is_fullscreen());
+        assert!(!fs.sync(true));
+        assert!(fs.is_fullscreen());
+
+        // Externer Ausstieg durch das Betriebssystem.
+        assert!(fs.sync(false));
+        assert!(!fs.is_fullscreen());
+    }
+
+    #[test]
+    fn controls_hide_respects_pause_hover_and_timeout() {
+        let mut hide = ControlsHide::default();
+        let t0 = Instant::now();
+        // Im Fenstermodus immer sichtbar.
+        assert!(hide.visible(false, false, t0));
+        // Im Vollbild ohne Mausbewegung ausgeblendet, ausser pausiert.
+        assert!(!hide.visible(true, false, t0));
+        assert!(hide.visible(true, true, t0));
+
+        // Mausbewegung zeigt die Leisten bis zum Ablauf.
+        let g1 = hide.note_move(t0);
+        assert!(hide.is_current(g1));
+        assert!(hide.visible(true, false, t0 + Duration::from_secs(1)));
+        assert!(!hide.visible(true, false, t0 + CONTROLS_HIDE_DELAY));
+
+        // Hover haelt sie auch nach Ablauf offen.
+        hide.set_hover(true);
+        assert!(hide.visible(true, false, t0 + CONTROLS_HIDE_DELAY));
+        hide.reset();
+        assert!(!hide.visible(true, false, t0 + CONTROLS_HIDE_DELAY));
+    }
+
+    #[test]
+    fn seek_permille_round_trips() {
+        let state = CinemaStateDto {
+            stream_id: 1,
+            title: "Film".into(),
+            duration_ms: 120_000,
+            position_ms: 30_000,
+            paused: false,
+            audio_tracks: Vec::new(),
+            active_audio: None,
+            last_action: None,
+        };
+        let p = seek_permille(&state);
+        assert!((p - 250.0).abs() < 0.01);
+        assert_eq!(permille_to_ms(p, state.duration_ms), 30_000);
     }
 }

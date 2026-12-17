@@ -336,6 +336,11 @@ ui_cinema:
   action_pause: "%{by} a mis en pause"
   action_seek: "%{by} a sauté à %{time}"
   action_audio: "%{by} a changé de piste audio"
+  pop_out: "Ouvrir dans une fenêtre séparée"
+  dock_back: "Revenir dans la fenêtre principale"
+  popped_out_title: "La vidéo est lue dans sa propre fenêtre"
+  popped_out_hint: "Tu peux continuer à discuter ici ou ramener la vidéo à tout moment."
+  focus_window: "Afficher la fenêtre"
 cli:
   expected_one_of: "attendu : l’un de %{names}"
   expected_size: "LxH attendu, pas « %{value} »"

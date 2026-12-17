@@ -336,6 +336,11 @@ ui_cinema:
   action_pause: "%{by} pauzeerde"
   action_seek: "%{by} sprong naar %{time}"
   action_audio: "%{by} wisselde van audiospoor"
+  pop_out: "In eigen venster openen"
+  dock_back: "Terug naar hoofdvenster"
+  popped_out_title: "Video wordt afgespeeld in een eigen venster"
+  popped_out_hint: "Je kunt hier verder chatten of de video op elk moment terughalen."
+  focus_window: "Venster tonen"
 cli:
   expected_one_of: "verwacht een van %{names}"
   expected_size: "BxH verwacht, niet “%{value}”"

@@ -336,6 +336,11 @@ ui_cinema:
   action_pause: "%{by} pausou"
   action_seek: "%{by} pulou para %{time}"
   action_audio: "%{by} trocou a faixa de áudio"
+  pop_out: "Abrir em janela separada"
+  dock_back: "Voltar para a janela principal"
+  popped_out_title: "O vídeo está rodando em sua própria janela"
+  popped_out_hint: "Você pode continuar conversando aqui ou trazer o vídeo de volta quando quiser."
+  focus_window: "Mostrar janela"
 cli:
   expected_one_of: "esperado um de %{names}"
   expected_size: "esperado LxA, não “%{value}”"

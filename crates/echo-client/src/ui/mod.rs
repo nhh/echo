@@ -7,6 +7,7 @@
 mod channel_dialog;
 mod chat;
 mod cinema;
+mod cinema_window;
 mod dialogs;
 mod dock_dialog;
 mod docking;
@@ -202,7 +203,7 @@ impl ClientView {
         let docking = docking::Docking::new(client.settings().docked, docking::native(window));
         // Die Leiste erst, wenn das Hauptfenster steht.
         cx.defer_in(window, |this, _, cx| this.sync_dock(cx));
-        let cinema_ui = cinema::CinemaUi::new(client.cinema_volume(), cx);
+        let cinema_ui = cinema::CinemaUi::new(client.cinema_volume(), window, cx);
         let mut view = Self {
             client,
             tree: TreeState::default(),
@@ -267,6 +268,7 @@ impl ClientView {
         for prompt in self.client.take_prompts() {
             dialogs::open_prompt(prompt, cx.entity(), window, cx);
         }
+        self.notify_popout(cx);
         cx.notify();
     }
 
@@ -446,7 +448,7 @@ impl ClientView {
     /// Bringt einen Stream auf die Buehne des Kinos.
     pub(super) fn open_stream(&mut self, stream: u16, window: &mut Window, cx: &mut Context<Self>) {
         self.client.play_stream(stream);
-        self.cinema_ui.show_overview(false);
+        self.cinema_ui.show_overview(false, window, cx);
         self.show_feature(Feature::Cinema, cx);
         self.after_change(window, cx);
     }

@@ -336,6 +336,11 @@ ui_cinema:
   action_pause: "%{by} pausó"
   action_seek: "%{by} saltó a %{time}"
   action_audio: "%{by} cambió la pista de audio"
+  pop_out: "Abrir en ventana independiente"
+  dock_back: "Volver a la ventana principal"
+  popped_out_title: "El vídeo se reproduce en su propia ventana"
+  popped_out_hint: "Puedes seguir chateando aquí o devolver el vídeo en cualquier momento."
+  focus_window: "Mostrar ventana"
 cli:
   expected_one_of: "se esperaba uno de %{names}"
   expected_size: "se esperaba AnxAl, no «%{value}»"

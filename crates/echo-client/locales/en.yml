@@ -336,6 +336,11 @@ ui_cinema:
   action_pause: "%{by} paused"
   action_seek: "%{by} jumped to %{time}"
   action_audio: "%{by} switched audio track"
+  pop_out: "Pop out into separate window"
+  dock_back: "Return to main window"
+  popped_out_title: "Video is playing in its own window"
+  popped_out_hint: "You can keep chatting here or dock the video back at any time."
+  focus_window: "Show window"
 cli:
   expected_one_of: "expected one of %{names}"
   expected_size: "expected WxH, not “%{value}”"
