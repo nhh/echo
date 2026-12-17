@@ -106,11 +106,12 @@ png = "0.18"
 cpal = "0.18.2"
 rusty_h264 = { version = "0.17.4", default-features = false, features = ["std", "asm"] }
 rusty_h265 = "1.0"
+# AAC-LC / HE-AAC inkl. 5.1/7.1 in reinem Rust (symphonia-codec-aac lehnt >2 Kanaele ab).
+rusty_aac = "2.3"
 matroska-demuxer = "0.8"
 mp4 = "0.14"
 symphonia = { version = "0.6", default-features = false, features = [
   "opt-simd",
-  "aac",
   "adpcm",
   "alac",
   "flac",

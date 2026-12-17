@@ -1,8 +1,9 @@
 //! Filmton-Pipeline in reinem Rust:
 //! - AC-3 / E-AC-3 ueber den eigenen [`DolbyFrames`]-Decoder
 //! - DTS / DTS-HD (Core) ueber den eigenen [`DtsFrames`]-Decoder
+//! - AAC (LC, Main, LTP, HE-AAC v1/v2, Mono bis 7.1) ueber `rusty_aac`
 //! - Opus ueber `rusty-opus`
-//! - AAC, MP3, FLAC, Vorbis, ALAC, PCM ueber `symphonia`
+//! - MP3, FLAC, Vorbis, ALAC, PCM ueber `symphonia`
 //! - ITU-R 5.1/7.1 -> Stereo-Downmix mit Dialog-Klarheit & Soft-Limiter
 //! - Resampling auf 48 kHz ueber `rubato`
 //! - Paketierung in 20-ms-Stereo-Opus fuer das echo-Netzprotokoll.
@@ -11,6 +12,7 @@ use std::collections::VecDeque;
 
 use rubato::audioadapter_buffers::direct::InterleavedSlice;
 use rubato::{Fft, FixedSync, Resampler};
+use rusty_aac::{AacDecoder, AudioSpecificConfig as AacConfig};
 use symphonia::core::codecs::audio::{
     AudioCodecParameters, AudioDecoder, AudioDecoderOptions, well_known as sym_codec,
 };
@@ -68,6 +70,12 @@ enum AudioBackend {
         decoder: Box<DtsFrames>,
         buf: Vec<u8>,
         pcm: Vec<f32>,
+    },
+    Aac {
+        decoder: Box<AacDecoder>,
+        extradata: Vec<u8>,
+        sample_rate: u32,
+        channels: u16,
     },
     Opus {
         decoder: Box<dyn VoiceFrameDecoder>,
@@ -187,6 +195,16 @@ impl AudioBackend {
                     pcm: vec![0.0; max],
                 })
             }
+            AudioCodec::Aac => {
+                let rate = track.sample_rate.max(8_000);
+                let decoder = build_aac_decoder(&track.extradata, rate, track.channels);
+                Ok(Self::Aac {
+                    decoder: Box::new(decoder),
+                    extradata: track.extradata.clone(),
+                    sample_rate: rate,
+                    channels: track.channels,
+                })
+            }
             AudioCodec::Opus => {
                 let kind = if track.channels <= 1 {
                     StreamKind::Voice
@@ -203,8 +221,7 @@ impl AudioBackend {
                     pcm: vec![0.0; 5760 * channels],
                 })
             }
-            AudioCodec::Aac
-            | AudioCodec::Mp3
+            AudioCodec::Mp3
             | AudioCodec::Flac
             | AudioCodec::Vorbis
             | AudioCodec::Alac
@@ -243,6 +260,14 @@ impl AudioBackend {
                 decoder.reset();
                 buf.clear();
             }
+            Self::Aac {
+                decoder,
+                extradata,
+                sample_rate,
+                channels,
+            } => {
+                **decoder = build_aac_decoder(extradata, *sample_rate, *channels);
+            }
             Self::Opus {
                 decoder, channels, ..
             } => {
@@ -272,6 +297,16 @@ impl AudioBackend {
             }
             Self::Dts { decoder, buf, pcm } => {
                 Ok(decode_framed(decoder.as_mut(), buf, pcm, packet, out))
+            }
+            Self::Aac { decoder, .. } => {
+                let Ok(decoded) = decoder.decode(packet, None) else {
+                    return Ok(None);
+                };
+                if decoded.samples.is_empty() || decoded.channels == 0 {
+                    return Ok(None);
+                }
+                downmix_by_count(&decoded.samples, usize::from(decoded.channels), out);
+                Ok(Some(decoded.sample_rate))
             }
             Self::Opus {
                 decoder,
@@ -348,19 +383,38 @@ fn decode_framed<D: RawFrameDecoder>(
     rate
 }
 
+fn build_aac_decoder(extradata: &[u8], sample_rate: u32, channels: u16) -> AacDecoder {
+    if !extradata.is_empty()
+        && let Ok(dec) = AacDecoder::with_config_bytes(extradata)
+    {
+        return dec;
+    }
+    // ISO/IEC 14496-3 channelConfiguration: 1..=6 direkt, 7.1 (8 Kanaele) = 7.
+    let chan_cfg = match channels {
+        8 => 7,
+        n => n.clamp(1, 6),
+    };
+    AacDecoder::with_config(AacConfig {
+        object_type: 2, // AAC-LC
+        sample_rate: sample_rate.max(8_000),
+        channels: chan_cfg,
+    })
+}
+
 fn symphonia_codec_id(codec: AudioCodec) -> symphonia::core::codecs::audio::AudioCodecId {
     match codec {
-        AudioCodec::Aac => sym_codec::CODEC_ID_AAC,
         AudioCodec::Mp3 => sym_codec::CODEC_ID_MP3,
         AudioCodec::Flac => sym_codec::CODEC_ID_FLAC,
         AudioCodec::Vorbis => sym_codec::CODEC_ID_VORBIS,
         AudioCodec::Alac => sym_codec::CODEC_ID_ALAC,
         AudioCodec::PcmS16Le => sym_codec::CODEC_ID_PCM_S16LE,
         AudioCodec::PcmS24Le => sym_codec::CODEC_ID_PCM_S24LE,
-        AudioCodec::PcmF32Le => sym_codec::CODEC_ID_PCM_F32LE,
-        AudioCodec::Ac3 | AudioCodec::Eac3 | AudioCodec::Dts | AudioCodec::Opus => {
-            sym_codec::CODEC_ID_PCM_F32LE
-        }
+        AudioCodec::PcmF32Le
+        | AudioCodec::Aac
+        | AudioCodec::Ac3
+        | AudioCodec::Eac3
+        | AudioCodec::Dts
+        | AudioCodec::Opus => sym_codec::CODEC_ID_PCM_F32LE,
     }
 }
 
@@ -614,5 +668,57 @@ mod tests {
         assert_eq!(frames[0].pts_ms, 1_000);
         assert_eq!(frames[1].pts_ms, 1_020);
         assert!(!frames[0].opus.is_empty());
+    }
+
+    #[test]
+    fn decodes_aac_5_1_to_audible_stereo_opus() {
+        let mut enc = rusty_aac::AacEncoder::new(rusty_aac::AacEncoderConfig::default());
+        let total_frames = 4096usize;
+        let mut pcm_51 = Vec::with_capacity(total_frames * 6);
+        for i in 0..total_frames {
+            #[allow(clippy::cast_precision_loss)]
+            let tone = (i as f32 * 440.0 * std::f32::consts::TAU / 48_000.0).sin() * 0.4;
+            // SMPTE 5.1: L, R, C, LFE, SL, SR
+            pcm_51.extend_from_slice(&[tone, tone, tone, 0.0, tone * 0.3, tone * 0.3]);
+        }
+        enc.push_pcm(&pcm_51, 6, 48_000).unwrap();
+        enc.finish();
+        let asc = rusty_aac::audio_specific_config_bytes(48_000, 6);
+
+        let track = AudioTrackInfo {
+            track_id: 2,
+            codec: AudioCodec::Aac,
+            language: Some("deu".into()),
+            title: Some("Deutsch AAC 5.1".into()),
+            channels: 6,
+            sample_rate: 48_000,
+            extradata: asc,
+        };
+        let mut pipeline = CinemaAudioPipeline::new(&track).unwrap();
+        let mut opus_packets = Vec::new();
+        let mut pts = 0u64;
+        while let Ok(pkt) = enc.next_packet() {
+            pipeline.push(&pkt.data, pts).unwrap();
+            pts += 21;
+            while let Some(frame) = pipeline.next_frame() {
+                opus_packets.push(frame);
+            }
+        }
+        assert!(
+            opus_packets.len() >= 3,
+            "AAC 5.1 muss Opus-Rahmen liefern, bekam {}",
+            opus_packets.len()
+        );
+
+        let mut dec = Opus.decoder(StreamKind::Music).unwrap();
+        let mut decoded = [0.0f32; MUSIC_FRAME_VALUES];
+        let mut peak = 0.0f32;
+        for frame in &opus_packets {
+            let n = dec.decode(&frame.opus, &mut decoded).unwrap();
+            for &s in &decoded[..n * MUSIC_CHANNELS] {
+                peak = peak.max(s.abs());
+            }
+        }
+        assert!(peak > 0.15, "AAC 5.1 darf nicht stumm sein (peak={peak})");
     }
 }
