@@ -130,24 +130,60 @@ pub fn bgra_to_i420(src: &Bgra<'_>, out: &mut I420) {
 
 /// I420 zurueck nach BGRA mit deckendem Alpha, fuer die Oberflaeche.
 #[must_use]
-#[allow(clippy::many_single_char_names)]
+#[allow(
+    clippy::many_single_char_names,
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss
+)]
 pub fn i420_to_bgra(picture: &I420) -> Vec<u8> {
     let (width, height) = (picture.width, picture.height);
+    if width == 0 || height == 0 {
+        return Vec::new();
+    }
     let half = width.div_ceil(2);
     let mut out = vec![0u8; width * height * BYTES_PER_PIXEL];
+    let row_bytes = width * BYTES_PER_PIXEL;
+
     for y in 0..height {
-        for x in 0..width {
-            let c = i32::from(picture.y[y * width + x]) - 16;
-            let at = (y / 2) * half + x / 2;
-            let d = i32::from(picture.u[at]) - 128;
-            let e = i32::from(picture.v[at]) - 128;
-            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-            let clamp = |v: i32| ((v + 128) >> 8).clamp(0, 255) as u8;
-            let p = &mut out[(y * width + x) * BYTES_PER_PIXEL..][..BYTES_PER_PIXEL];
-            p[0] = clamp(298 * c + 516 * d);
-            p[1] = clamp(298 * c - 100 * d - 208 * e);
-            p[2] = clamp(298 * c + 409 * e);
-            p[3] = u8::MAX;
+        let y_row = &picture.y[y * width..y * width + width];
+        let c_row = (y / 2) * half;
+        let u_row = &picture.u[c_row..c_row + half];
+        let v_row = &picture.v[c_row..c_row + half];
+        let dst_row = &mut out[y * row_bytes..y * row_bytes + row_bytes];
+
+        let (dst_pairs, dst_rem) = dst_row.as_chunks_mut::<{ BYTES_PER_PIXEL * 2 }>();
+        let (y_pairs, y_rem) = y_row.as_chunks::<2>();
+        for (((dst_pair, y_pair), &u), &v) in
+            dst_pairs.iter_mut().zip(y_pairs).zip(u_row).zip(v_row)
+        {
+            let d = i32::from(u) - 128;
+            let e = i32::from(v) - 128;
+            let b_add = 516 * d + 128;
+            let g_add = -100 * d - 208 * e + 128;
+            let r_add = 409 * e + 128;
+
+            let c0 = 298 * (i32::from(y_pair[0]) - 16);
+            dst_pair[0] = ((c0 + b_add) >> 8).clamp(0, 255) as u8;
+            dst_pair[1] = ((c0 + g_add) >> 8).clamp(0, 255) as u8;
+            dst_pair[2] = ((c0 + r_add) >> 8).clamp(0, 255) as u8;
+            dst_pair[3] = u8::MAX;
+
+            let c1 = 298 * (i32::from(y_pair[1]) - 16);
+            dst_pair[4] = ((c1 + b_add) >> 8).clamp(0, 255) as u8;
+            dst_pair[5] = ((c1 + g_add) >> 8).clamp(0, 255) as u8;
+            dst_pair[6] = ((c1 + r_add) >> 8).clamp(0, 255) as u8;
+            dst_pair[7] = u8::MAX;
+        }
+
+        if let (Some(&y_last), Some(dst_last)) = (y_rem.first(), dst_rem.get_mut(..BYTES_PER_PIXEL))
+        {
+            let d = i32::from(u_row[half - 1]) - 128;
+            let e = i32::from(v_row[half - 1]) - 128;
+            let c = 298 * (i32::from(y_last) - 16);
+            dst_last[0] = ((c + 516 * d + 128) >> 8).clamp(0, 255) as u8;
+            dst_last[1] = ((c - 100 * d - 208 * e + 128) >> 8).clamp(0, 255) as u8;
+            dst_last[2] = ((c + 409 * e + 128) >> 8).clamp(0, 255) as u8;
+            dst_last[3] = u8::MAX;
         }
     }
     out

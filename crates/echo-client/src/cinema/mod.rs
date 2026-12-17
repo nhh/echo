@@ -12,7 +12,8 @@ mod viewer;
 
 use std::path::Path;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU16, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU16, AtomicU64, Ordering};
+use std::time::Instant;
 
 pub use echo_media::video::{DecodedPicture, VideoQuality};
 use echo_media::voice::PictureClock;
@@ -20,19 +21,56 @@ pub use echo_protocol::{AudioTrackDto, CinemaActionDto, CinemaCommand, CinemaSta
 
 pub use self::live::LiveCinema;
 
+/// Hoechste Extrapolation zwischen zwei Videobildern; haengt das Bild laenger,
+/// bleibt die Uhr stehen, damit der Ton nicht davonlaeuft.
+const MAX_CLOCK_EXTRAPOLATION_MS: u32 = 250;
+
 /// Gemeinsame Bild-Uhr fuer lippensynchronen Filmton (Host-Vorschau und
 /// Zuschauer). Lockfrei, damit der Audio-Render-Thread nie blockiert.
-#[derive(Debug, Default)]
+///
+/// Zwischen zwei Videobildern (z. B. 41,7 ms bei 24 fps) laeuft die Uhr
+/// stetig per Wanduhr weiter, sonst wuerde `MusicMixer` (20-ms-Opus-Rahmen,
+/// 10 ms Toleranz) jeden zweiten Tonrahmen als "zu frueh" mit Stille ersetzen.
+#[derive(Debug)]
 pub struct CinemaPictureClock {
+    origin: Instant,
     sender: AtomicU16,
-    stamp_ms: AtomicU32,
+    /// Gepackt: obere 32 Bit = `wall_ms` seit `origin`, untere 32 Bit = `stamp_ms`.
+    anchor: AtomicU64,
     running: AtomicBool,
+}
+
+impl Default for CinemaPictureClock {
+    fn default() -> Self {
+        Self {
+            origin: Instant::now(),
+            sender: AtomicU16::new(0),
+            anchor: AtomicU64::new(0),
+            running: AtomicBool::new(false),
+        }
+    }
 }
 
 impl CinemaPictureClock {
     #[must_use]
     pub fn new() -> Arc<Self> {
         Arc::new(Self::default())
+    }
+
+    #[allow(clippy::cast_possible_truncation)] // u32-Ueberlauf nach ~49 Tagen ist Protokolldesign.
+    fn wall_ms(&self) -> u32 {
+        self.origin.elapsed().as_millis() as u32
+    }
+
+    fn pack_anchor(stamp_ms: u32, wall_ms: u32) -> u64 {
+        (u64::from(wall_ms) << 32) | u64::from(stamp_ms)
+    }
+
+    #[allow(clippy::cast_possible_truncation)]
+    fn unpack_anchor(packed: u64) -> (u32, u32) {
+        let stamp_ms = packed as u32;
+        let wall_ms = (packed >> 32) as u32;
+        (stamp_ms, wall_ms)
     }
 
     /// Aktiviert die Synchronisation fuer `stream_id`, zunaechst wartend.
@@ -59,7 +97,8 @@ impl CinemaPictureClock {
         if !self.shows(stream_id) {
             return;
         }
-        self.stamp_ms.store(stamp_ms, Ordering::Release);
+        let packed = Self::pack_anchor(stamp_ms, self.wall_ms());
+        self.anchor.store(packed, Ordering::Release);
         self.running.store(true, Ordering::Release);
     }
 
@@ -91,11 +130,15 @@ impl PictureClock for CinemaPictureClock {
     }
 
     fn now(&self, sender: u16) -> Option<u32> {
-        if self.shows(sender) && self.running.load(Ordering::Acquire) {
-            Some(self.stamp_ms.load(Ordering::Acquire))
-        } else {
-            None
+        if !self.shows(sender) || !self.running.load(Ordering::Acquire) {
+            return None;
         }
+        let (stamp_ms, anchor_wall) = Self::unpack_anchor(self.anchor.load(Ordering::Acquire));
+        let elapsed = self
+            .wall_ms()
+            .wrapping_sub(anchor_wall)
+            .min(MAX_CLOCK_EXTRAPOLATION_MS);
+        Some(stamp_ms.wrapping_add(elapsed))
     }
 }
 
@@ -495,8 +538,19 @@ mod tests {
         assert_eq!(clock.now(5), None);
 
         clock.update(5, 1_240);
-        assert_eq!(clock.now(5), Some(1_240));
+        let now = clock.now(5).unwrap();
+        assert!(
+            (1_240..=1_290).contains(&now),
+            "stetige Uhr nahe Anker: {now}"
+        );
         assert_eq!(clock.now(6), None);
+
+        std::thread::sleep(std::time::Duration::from_millis(25));
+        let later = clock.now(5).unwrap();
+        assert!(
+            later >= now + 15,
+            "Uhr laeuft zwischen Videobildern weiter: {now} -> {later}"
+        );
 
         clock.pause(5);
         assert!(clock.shows(5));
