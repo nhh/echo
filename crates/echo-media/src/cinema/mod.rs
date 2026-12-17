@@ -6,6 +6,7 @@
 mod audio;
 mod clock;
 mod container;
+mod mkv;
 mod nal;
 mod video;
 

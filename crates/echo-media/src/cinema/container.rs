@@ -9,10 +9,11 @@ use std::path::Path;
 use std::time::Duration;
 
 use matroska_demuxer::{
-    Frame as MkvFrame, MatroskaFile, TrackEntry, TrackType as MkvTrackType, TransferCharacteristics,
+    MatroskaFile, TrackEntry, TrackType as MkvTrackType, TransferCharacteristics,
 };
 use mp4::{Mp4Reader, TrackType as Mp4TrackType};
 
+use super::mkv::MkvStream;
 use super::{
     AudioCodec, AudioTrackInfo, CinemaError, ColorTransfer, MediaInfo, MediaPacket, VideoCodec,
     VideoTrackInfo,
@@ -22,6 +23,9 @@ use super::{
 const EBML_MAGIC: [u8; 4] = [0x1a, 0x45, 0xdf, 0xa3];
 /// Standard-Bildrate, wenn ein Container keine Dauer je Frame angibt.
 const FALLBACK_FPS: u32 = 24;
+/// Grosser Lesepuffer (4 MiB) fuer fluessiges Streaming von NAS/SMB-Freigaben
+/// ohne staendige 8-KiB-Roundtrips.
+const FILE_READ_BUFFER: usize = 4 * 1024 * 1024;
 
 /// Geoeffnete Filmdatei (MKV oder MP4) mit einheitlicher Paket- und Seek-API.
 pub struct MediaFile {
@@ -32,14 +36,13 @@ pub struct MediaFile {
 
 enum Backend {
     Mkv {
-        file: MatroskaFile<BufReader<File>>,
-        frame: MkvFrame,
+        stream: MkvStream<BufReader<File>>,
         scale_ns: u64,
         video_track: u64,
         audio_tracks: HashMap<u64, u32>,
     },
     Mp4 {
-        reader: Mp4Reader<BufReader<File>>,
+        reader: Box<Mp4Reader<BufReader<File>>>,
         video_track: u32,
         video_sample: u32,
         video_count: u32,
@@ -111,12 +114,12 @@ impl MediaFile {
     /// ungefaehre Zielzeit zurueck.
     pub fn seek(&mut self, target: Duration) -> Result<(), CinemaError> {
         match &mut self.backend {
-            Backend::Mkv { file, scale_ns, .. } => {
+            Backend::Mkv {
+                stream, scale_ns, ..
+            } => {
                 let ns = u64::try_from(target.as_nanos()).unwrap_or(u64::MAX);
                 let ts = ns / (*scale_ns).max(1);
-                file.seek(ts)
-                    .map_err(|e| CinemaError::Container(format!("MKV seek: {e}")))?;
-                Ok(())
+                stream.seek(ts)
             }
             Backend::Mp4 {
                 reader,
@@ -141,33 +144,36 @@ impl MediaFile {
     pub fn next_packet(&mut self) -> Result<Option<MediaPacket>, CinemaError> {
         match &mut self.backend {
             Backend::Mkv {
-                file,
-                frame,
+                stream,
                 scale_ns,
                 video_track,
                 audio_tracks,
             } => {
-                while file
-                    .next_frame(frame)
-                    .map_err(|e| CinemaError::Container(format!("MKV: {e}")))?
-                {
-                    let pts_ms = mkv_timestamp_ms(frame.timestamp, *scale_ns);
-                    if frame.track == *video_track {
-                        return Ok(Some(MediaPacket::Video {
-                            pts_ms,
-                            keyframe: frame.is_keyframe.unwrap_or(false),
-                            data: frame.data.clone(),
-                        }));
-                    }
-                    if let Some(&tid) = audio_tracks.get(&frame.track)
-                        && self.active_audio == Some(tid)
-                    {
-                        return Ok(Some(MediaPacket::Audio {
-                            track_id: tid,
-                            pts_ms,
-                            data: frame.data.clone(),
-                        }));
-                    }
+                let v_track = *video_track;
+                let active = self.active_audio;
+                let frame = stream.next_frame(|track| {
+                    track == v_track
+                        || audio_tracks
+                            .get(&track)
+                            .is_some_and(|&tid| active == Some(tid))
+                })?;
+                let Some(frame) = frame else {
+                    return Ok(None);
+                };
+                let pts_ms = mkv_timestamp_ms(frame.timestamp_ticks, *scale_ns);
+                if frame.track == v_track {
+                    return Ok(Some(MediaPacket::Video {
+                        pts_ms,
+                        keyframe: frame.keyframe,
+                        data: frame.data,
+                    }));
+                }
+                if let Some(&tid) = audio_tracks.get(&frame.track) {
+                    return Ok(Some(MediaPacket::Audio {
+                        track_id: tid,
+                        pts_ms,
+                        data: frame.data,
+                    }));
                 }
                 Ok(None)
             }
@@ -241,60 +247,67 @@ impl MediaFile {
 // --- Matroska / WebM --------------------------------------------------------
 
 fn open_mkv(raw: File) -> Result<MediaFile, CinemaError> {
-    let file = MatroskaFile::open(BufReader::new(raw))
-        .map_err(|e| CinemaError::Container(format!("MKV: {e}")))?;
-    let scale_ns = file.info().timestamp_scale().get();
-    let duration_ms = file.info().duration().map_or(0, |d| {
-        #[allow(
-            clippy::cast_possible_truncation,
-            clippy::cast_sign_loss,
-            clippy::cast_precision_loss
-        )]
-        {
-            ((d * scale_ns as f64) / 1_000_000.0).max(0.0) as u64
-        }
-    });
-
-    let mut video: Option<VideoTrackInfo> = None;
-    let mut video_track_num = 0u64;
-    let mut audio_tracks = Vec::new();
-    let mut audio_map = HashMap::new();
-
-    for track in file.tracks() {
-        let num = track.track_number().get();
-        let tid = u32::try_from(num).unwrap_or(u32::MAX);
-        match track.track_type() {
-            MkvTrackType::Video if video.is_none() => {
-                if let Some(info) = parse_mkv_video(track, tid) {
-                    video_track_num = num;
-                    video = Some(info);
-                }
+    let mut reader = BufReader::with_capacity(FILE_READ_BUFFER, raw);
+    let (info, scale_ns, video_track_num, audio_map) = {
+        let file = MatroskaFile::open(&mut reader)
+            .map_err(|e| CinemaError::Container(format!("MKV: {e}")))?;
+        let scale_ns = file.info().timestamp_scale().get();
+        let duration_ms = file.info().duration().map_or(0, |d| {
+            #[allow(
+                clippy::cast_possible_truncation,
+                clippy::cast_sign_loss,
+                clippy::cast_precision_loss
+            )]
+            {
+                ((d * scale_ns as f64) / 1_000_000.0).max(0.0) as u64
             }
-            MkvTrackType::Audio => {
-                if let Some(info) = parse_mkv_audio(track, tid) {
-                    audio_map.insert(num, tid);
-                    audio_tracks.push(info);
-                }
-            }
-            _ => {}
-        }
-    }
+        });
 
-    let video = video.ok_or_else(|| {
-        CinemaError::Unsupported("Keine unterstuetzte H.264- oder H.265-Videospur gefunden.".into())
-    })?;
-    let active_audio = audio_tracks.first().map(|t| t.track_id);
-    let info = MediaInfo {
-        duration_ms,
-        video,
-        audio_tracks,
+        let mut video: Option<VideoTrackInfo> = None;
+        let mut video_track_num = 0u64;
+        let mut audio_tracks = Vec::new();
+        let mut audio_map = HashMap::new();
+
+        for track in file.tracks() {
+            let num = track.track_number().get();
+            let tid = u32::try_from(num).unwrap_or(u32::MAX);
+            match track.track_type() {
+                MkvTrackType::Video if video.is_none() => {
+                    if let Some(info) = parse_mkv_video(track, tid) {
+                        video_track_num = num;
+                        video = Some(info);
+                    }
+                }
+                MkvTrackType::Audio => {
+                    if let Some(info) = parse_mkv_audio(track, tid) {
+                        audio_map.insert(num, tid);
+                        audio_tracks.push(info);
+                    }
+                }
+                _ => {}
+            }
+        }
+
+        let video = video.ok_or_else(|| {
+            CinemaError::Unsupported(
+                "Keine unterstuetzte H.264- oder H.265-Videospur gefunden.".into(),
+            )
+        })?;
+        let info = MediaInfo {
+            duration_ms,
+            video,
+            audio_tracks,
+        };
+        (info, scale_ns, video_track_num, audio_map)
     };
+
+    let stream = MkvStream::new(reader, video_track_num)?;
+    let active_audio = info.audio_tracks.first().map(|t| t.track_id);
     Ok(MediaFile {
         info,
         active_audio,
         backend: Backend::Mkv {
-            file,
-            frame: MkvFrame::default(),
+            stream,
             scale_ns,
             video_track: video_track_num,
             audio_tracks: audio_map,
@@ -415,7 +428,7 @@ fn open_mp4(mut raw: File) -> Result<MediaFile, CinemaError> {
     raw.seek(SeekFrom::Start(0))
         .map_err(|e| CinemaError::Io(e.to_string()))?;
 
-    let reader = Mp4Reader::read_header(BufReader::new(raw), size)
+    let reader = Mp4Reader::read_header(BufReader::with_capacity(FILE_READ_BUFFER, raw), size)
         .map_err(|e| CinemaError::Container(format!("MP4: {e}")))?;
     let duration_ms = u64::try_from(reader.duration().as_millis()).unwrap_or(u64::MAX);
 
@@ -461,7 +474,7 @@ fn open_mp4(mut raw: File) -> Result<MediaFile, CinemaError> {
         info,
         active_audio,
         backend: Backend::Mp4 {
-            reader,
+            reader: Box::new(reader),
             video_track,
             video_sample: 1,
             video_count,
