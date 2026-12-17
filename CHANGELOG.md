@@ -2,6 +2,19 @@
 
 All notable changes to **echo** are documented in this file.
 
+## v0.3.2 — 2026-12-17
+
+Multicore performance release for the cinema: scales H.264 encoding, closed-GOP decoding, H.265 plane scaling, and YUV-to-BGRA conversion across CPU cores with zero added startup or seek latency. Compatible with `v0.3.0` and `v0.3.1` (wire version stays at 31).
+
+### Performance
+
+- **Streaming GOP-Parallel Cinema Transcoding**
+  - Replaced single-threaded host H.264 encoding with a streaming GOP-parallel pool (up to 4 `VideoEncoder` workers) where frame 0 streams out immediately while subsequent ~1 s IDR GOPs encode in parallel, raising 1080p H.265 throughput above 3× realtime.
+  - Added a closed-GOP-parallel video decoder pool (up to 3 `CinemaVideoDecoder` workers) that splits strictly on closed IDR frames (H.264 NAL 5, H.265 NAL 19/20) so open-GOP HEVC CRA streams never lose RASL frames.
+- **Parallel Plane Scaling & Color Conversion**
+  - Added a fast 1:1 crop path (no fixed-point resampling when source and target sizes match) and parallel luma/chroma scaling for H.265 frames.
+  - Parallelized `i420_to_bgra` across 4 horizontal strips, speeding up both host preview and viewer playback.
+
 ## v0.3.1 — 2026-12-17
 
 Bug-fix and performance release for the cinema: smooth multi-threaded 1080p H.265 playback from network shares, glitch-free audio sync, reliable MKV seeking, and multichannel AAC support. Compatible with `v0.3.0` (wire version stays at 31).
