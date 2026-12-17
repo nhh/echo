@@ -2,6 +2,20 @@
 
 All notable changes to **echo** are documented in this file.
 
+## v0.3.3 — 2026-12-17
+
+Cinema usability release: adds true OS borderless fullscreen with auto-hiding controls and a detachable pop-out video window for multi-monitor setups. Compatible with `v0.3.0`–`v0.3.2` (wire version stays at 31).
+
+### Features
+
+- **True OS Fullscreen for Cinema & Shared Screens**
+  - Replaced the in-window overlay with native GPUI OS fullscreen (`window.toggle_fullscreen()`), filling the entire monitor edge-to-edge while cleanly restoring window style and bounds on exit (`Esc`, `F`, double-click, button, or leaving/stopping the stream).
+  - Added auto-hiding translucent overlay top and transport bars in fullscreen (hidden after 2.5 s of pointer inactivity while playing; always visible when paused or hovered) with automatic keyboard focus (`Space`, `←`/`→`, `M`, `↑`/`↓`, `F`, `Esc`).
+- **Detachable Pop-Out Video Window**
+  - Added a pop-out button next to the fullscreen button for both movies and shared screens to open the active stream in its own independent GPUI window with its own GPU texture atlas, transport/audio-track/quality controls, and independent OS fullscreen (ideal for a second monitor while keeping chat, timeline, and channels open).
+  - Closing the pop-out window or clicking „Return to main window“ seamlessly docks playback back into the main window without interrupting the stream; stopping, leaving, or closing the app cleans up the pop-out automatically.
+  - Localized all new pop-out and dock-back labels across all 7 languages (`de`, `en`, `es`, `fr`, `it`, `nl`, `pt-BR`).
+
 ## v0.3.2 — 2026-12-17
 
 Multicore performance release for the cinema: scales H.264 encoding, closed-GOP decoding, H.265 plane scaling, and YUV-to-BGRA conversion across CPU cores with zero added startup or seek latency. Compatible with `v0.3.0` and `v0.3.1` (wire version stays at 31).
