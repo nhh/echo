@@ -2,6 +2,19 @@
 
 All notable changes to **echo** are documented in this file.
 
+## v0.4.2 — 2026-12-19
+
+Adds local preview and stop controls for your own shared desktop stream inside the Cinema tab, and prepares SignPath Foundation code signing for Windows releases.
+
+### Summary of Changes
+
+- **Preview & Stop Your Own Desktop Stream in Cinema**
+  - Clicking your own shared screen card in the Cinema gallery (or starting a screen share from **Start stream**) now opens a live local preview on the Cinema stage and supports pop-out and OS fullscreen.
+  - Restored explicit **Stop** controls for screen sharing in the own-screen stage header, pop-out window, on own stream cards in the gallery, and in the **Start stream** dropdown menu; **Overview** hides the local preview without interrupting the live share for others.
+  - Lighting up the Cinema tab live indicator dot immediately when sharing your screen.
+- **SignPath Foundation Code Signing Preparation**
+  - Added `CODE_SIGNING_POLICY.md`, `.signpath/artifact-configuration.xml` (Deep Signing for `.msi` and `.exe`), and optional SignPath signing support in `.github/workflows/release.yml`.
+
 ## v0.4.1 — 2026-12-19
 
 Unifies the reaction bar and emoji picker across Chat, Timeline, and Thread views, enables multiline chat messages with automatic line wrapping and `Shift+Enter` line breaks, and streamlines the sidebar and narrow/mobile navigation into a single icon tab bar.
