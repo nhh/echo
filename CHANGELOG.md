@@ -2,6 +2,24 @@
 
 All notable changes to **echo** are documented in this file.
 
+## v0.4.7 — 2026-12-19
+
+Eliminates QUIC video congestion/Head-of-Line blocking and removes major per-frame allocations and thread spawns across both the capture and viewer video pipelines for smoother 60 fps streaming. Wire version stays at `32`.
+
+### Summary of Changes
+
+- **QUIC Transport & Anti-Congestion (`echo-core`, `echo-server`)**
+  - Enabled **BBR congestion control** (`quinn::congestion::BbrConfig`) and bounded send windows (`512 KB` for Screen/Game, `2 MB` for Cinema, `4 MB` on the server) to prevent multi-second QUIC bufferbloat on packet loss or Wi-Fi jitter.
+  - Matched client control connection receive windows (`16 MB` stream / `32 MB` connection) to server and data links so viewers are never flow-control throttled on higher-RTT links.
+  - Isolated video GOPs on independent QUIC unidirectional streams with immediate `reset()` on drop/congestion and sequence guards against late frames from older GOPs, eliminating Head-of-Line blocking across keyframes.
+  - Switched companion screen/cinema audio from 50 reliable uni-streams/s to **unreliable QUIC datagrams** (with uni-stream fallback and server-side media datagram support).
+  - Delivered received video payloads zero-copy as `bytes::Bytes` using a reusable `BytesMut` receive buffer and lock-free `ArcSwap` sink lookup.
+- **Zero-Alloc & Hotpath CPU Optimizations (`echo-media`, `echo-client`)**
+  - Replaced per-frame `std::thread::scope` OS thread spawning in `bgra_to_i420` / `i420_to_bgra` with a persistent 4-thread `rayon` worker pool and vectorized 1:1 `bgra_to_i420` via `as_chunks`.
+  - Switched `VideoEncoder` to a pre-allocated reusable output scratch buffer (`encode_borrowed`), recycled `rusty_h264::Decoder` YUV planes via `recycle_frame`, and stopped `is_keyframe` at the first VCL slice NAL instead of scanning full P-frame payloads.
+  - Moved decoded BGRA frames directly into `gpui::RenderImage` on the decoder/prep thread, eliminating the 8.3 MB/frame (`~500 MB/s` at 60 fps) `bgra.clone()` on the GPUI main thread and halving per-frame viewer RAM.
+  - Replaced fallible `Work::Gap` / `Work::Restart` channel sends in `screen::Viewer` and `cinema::Viewer` with atomic flags so queue overflows and stream switches are never lost.
+
 ## v0.4.6 — 2026-12-19
 
 Adds 60 fps game streaming with turbo H.264 encoding, zero-allocation capture buffer recycling, and companion desktop/game audio via WASAPI Process Loopback. Wire version stays at `32`; update the server as well so viewers receive screen-stream audio.
