@@ -2,7 +2,7 @@
 
 All notable changes to **echo** are documented in this file.
 
-## Unreleased
+## v0.4.4 — 2026-12-19
 
 Makes minimizing to the taskbar/system tray when closing the window configurable in Client Settings (disabled by default).
 
