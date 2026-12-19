@@ -10,9 +10,10 @@ pub const STANDARD_FPS: u32 = 30;
 /// nicht (echo-234).
 pub const FRAME_RATES: [u32; 3] = [15, 30, 60];
 
-/// So oft kommt ein Keyframe von selbst; wer spaeter zuschaut, wartet
-/// hoechstens so lange.
-pub const KEYFRAME_INTERVAL: Duration = Duration::from_secs(2);
+/// Sicherheits-Intervall fuer automatische Keyframes. Neue Zuschauer und
+/// Paketverlust loesen ohnehin sofort per `KeyframeRequest` ein Keyframe aus,
+/// sodass 10 s periodische Keyframe-Bursts ueber WLAN/LTE drastisch reduzieren.
+pub const KEYFRAME_INTERVAL: Duration = Duration::from_secs(10);
 
 const MIN_BITRATE: u64 = 1_500_000;
 const MAX_BITRATE: u64 = 12_000_000;

@@ -308,9 +308,10 @@ fn accept_gop_frame(
     true
 }
 
-/// Schiebt jedes GOP in einen eigenen unidirektionalen QUIC-Stream (kein
-/// Head-of-Line-Blocking ueber Keyframe-Grenzen hinweg, sofortiger `reset`
-/// bei Stau) und begleitende Tonrahmen als QUIC-Datagramme mit Stream-Fallback.
+/// Schiebt Bilder in den geordneten QUIC-Stream; nur bei echtem Rueckstau/Drop
+/// bricht das naechste Keyframe den gestauten Stream sofort per `reset` ab und
+/// oeffnet einen frischen (kein Abschneiden von P-Frames im gesunden Betrieb).
+/// Begleitende Tonrahmen gehen als QUIC-Datagramme mit Stream-Fallback.
 async fn pump(
     link: DataLink,
     control: Option<quinn::Connection>,
@@ -325,13 +326,10 @@ async fn pump(
         let mut stream: Option<quinn::SendStream> = None;
         while let Some(frame) = queue.recv().await {
             if frame.keyframe
-                && let Some(mut old) = stream.take()
+                && dropped.swap(false, Ordering::AcqRel)
+                && let Some(mut stalled) = stream.take()
             {
-                if dropped.swap(false, Ordering::AcqRel) {
-                    let _ = old.reset(0u32.into());
-                } else {
-                    let _ = old.finish();
-                }
+                let _ = stalled.reset(0u32.into());
             }
             let active = if let Some(active) = stream.as_mut() {
                 active

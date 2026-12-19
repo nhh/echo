@@ -35,6 +35,14 @@ const CONNECTION_WINDOW: u32 = 32 * 1024 * 1024;
 /// Videokunden kein mehrsekundiger Bufferbloat entsteht, waehrend Dateien
 /// weiterhin hohen Durchsatz behalten.
 const SERVER_SEND_WINDOW: u64 = 4 * 1024 * 1024;
+/// Kernel-UDP-Puffer fuer den Server-Socket: vermeidet Paketverluste bei
+/// Keyframe-Bursts (Linux-Standard `rmem_default` ist oft nur 212 KB).
+const UDP_SOCKET_BUFFER_BYTES: usize = 4 * 1024 * 1024;
+/// Start-CWND fuer BBR (128 KB statt 12 KB) und realistische Start-RTT fuer
+/// sofortigen Anlauf bei Video- und Audiostreams.
+const BBR_INITIAL_WINDOW_BYTES: u64 = 128 * 1024;
+const INITIAL_RTT: Duration = Duration::from_millis(40);
+const DATAGRAM_BUFFER_BYTES: usize = 256 * 1024;
 
 /// Je Sprachframe ein Stream, wenn Datagramme nicht gehen.
 const MAX_UNI_STREAMS: u32 = 4096;
@@ -232,6 +240,8 @@ fn saved_or_default(database: &ServerDatabase) -> Result<ServerSettings, ServerE
 }
 
 fn transport(idle_timeout: Duration) -> TransportConfig {
+    let mut bbr = quinn::congestion::BbrConfig::default();
+    bbr.initial_window(BBR_INITIAL_WINDOW_BYTES);
     let mut transport = TransportConfig::default();
     transport
         .max_idle_timeout(IdleTimeout::try_from(idle_timeout).ok())
@@ -240,7 +250,10 @@ fn transport(idle_timeout: Duration) -> TransportConfig {
         .stream_receive_window(VarInt::from_u32(STREAM_WINDOW))
         .receive_window(VarInt::from_u32(CONNECTION_WINDOW))
         .send_window(SERVER_SEND_WINDOW)
-        .congestion_controller_factory(Arc::new(quinn::congestion::BbrConfig::default()));
+        .initial_rtt(INITIAL_RTT)
+        .datagram_receive_buffer_size(Some(DATAGRAM_BUFFER_BYTES))
+        .datagram_send_buffer_size(DATAGRAM_BUFFER_BYTES)
+        .congestion_controller_factory(Arc::new(bbr));
     transport
 }
 
@@ -256,6 +269,8 @@ fn bind_socket(address: SocketAddr) -> std::io::Result<UdpSocket> {
     if address.is_ipv6() {
         socket.set_only_v6(false)?;
     }
+    let _ = socket.set_recv_buffer_size(UDP_SOCKET_BUFFER_BYTES);
+    let _ = socket.set_send_buffer_size(UDP_SOCKET_BUFFER_BYTES);
     socket.bind(&address.into())?;
     Ok(socket.into())
 }

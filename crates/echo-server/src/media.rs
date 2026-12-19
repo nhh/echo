@@ -113,6 +113,9 @@ fn stamp_sound(mut bytes: Vec<u8>, stream_id: u16) -> Option<Bytes> {
     Some(Bytes::from(bytes))
 }
 
+/// Anfangsgroesse des wiederverwendeten Lese-Puffers fuer eingehende Bilder.
+const VIDEO_READ_CAPACITY: usize = 64 * 1024;
+
 /// Bilder bis zum Ende des Streams. Eine unmoegliche Laenge heisst, dass der
 /// Stream nicht mehr zu lesen ist; ein Bild, das keines ist, faellt weg.
 async fn read_video(
@@ -120,18 +123,23 @@ async fn read_video(
     state: &ServerState,
     stream: &MediaStream,
 ) -> Result<(), quinn::ReadExactError> {
+    let mut scratch = BytesMut::with_capacity(VIDEO_READ_CAPACITY);
     loop {
         let mut prefix = [0u8; VideoFrame::LENGTH_PREFIX];
         packet.read_exact(&mut prefix).await?;
         let Some(length) = VideoFrame::body_length(prefix) else {
             return Ok(());
         };
-        // Gelesen wird gleich dorthin, wo das Bild zum Weiterreichen liegt.
-        let mut wire = BytesMut::zeroed(VideoFrame::LENGTH_PREFIX + length);
-        wire[..VideoFrame::LENGTH_PREFIX].copy_from_slice(&prefix);
+        // Gelesen wird direkt in den wiederverwendeten Puffer und per `split`
+        // kopierfrei an alle Zuschauer weitergereicht.
+        let total = VideoFrame::LENGTH_PREFIX + length;
+        scratch.clear();
+        scratch.resize(total, 0);
+        scratch[..VideoFrame::LENGTH_PREFIX].copy_from_slice(&prefix);
         packet
-            .read_exact(&mut wire[VideoFrame::LENGTH_PREFIX..])
+            .read_exact(&mut scratch[VideoFrame::LENGTH_PREFIX..])
             .await?;
+        let wire = scratch.split();
         if let Some((sequence, frame)) = seal(wire, stream.id) {
             if !stream.accept_video_frame(sequence, frame.keyframe) {
                 let _ = packet.stop(0u32.into());

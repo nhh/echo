@@ -24,7 +24,7 @@ pub use streams::StreamTicket;
 pub use voice_out::VoiceSender;
 
 use std::collections::{HashMap, VecDeque};
-use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr};
+use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, AtomicU16, AtomicU32, AtomicU64, Ordering};
@@ -812,12 +812,7 @@ fn not_found(host: &str) -> Failure {
 
 /// Ein eigener Endpunkt je Verbindung, in der Adressfamilie des Ziels.
 fn client_endpoint(target: SocketAddr) -> Result<quinn::Endpoint, Failure> {
-    let bind: SocketAddr = if target.is_ipv4() {
-        (Ipv4Addr::UNSPECIFIED, 0).into()
-    } else {
-        (Ipv6Addr::UNSPECIFIED, 0).into()
-    };
-    let socket = std::net::UdpSocket::bind(bind)
+    let socket = data_connection::bind_udp_socket(target)
         .map_err(|e| Failure::new(DisconnectReason::Network(e.to_string())))?;
     let endpoint_config = echo_quic::endpoint_config()
         .map_err(|e| Failure::new(DisconnectReason::Store(e.to_string())))?;
@@ -831,7 +826,10 @@ fn client_endpoint(target: SocketAddr) -> Result<quinn::Endpoint, Failure> {
         .max_idle_timeout(quinn::IdleTimeout::try_from(IDLE_TIMEOUT).ok())
         .stream_receive_window(CONTROL_STREAM_WINDOW.into())
         .receive_window(CONTROL_CONNECTION_WINDOW.into())
-        .congestion_controller_factory(Arc::new(quinn::congestion::BbrConfig::default()));
+        .initial_rtt(data_connection::INITIAL_RTT)
+        .datagram_receive_buffer_size(Some(data_connection::DATAGRAM_BUFFER_BYTES))
+        .datagram_send_buffer_size(data_connection::DATAGRAM_BUFFER_BYTES)
+        .congestion_controller_factory(data_connection::bbr_config());
     config.transport_config(Arc::new(transport));
     endpoint.set_default_client_config(config);
     Ok(endpoint)

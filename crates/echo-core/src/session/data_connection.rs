@@ -10,6 +10,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use echo_protocol::{Envelope, Message, Wire, read_message, write_message};
+use socket2::{Domain, Protocol, Socket, Type};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio_util::sync::CancellationToken;
 
@@ -42,6 +43,37 @@ const PACED_BLOCK_BYTES: usize = 64 * 1024;
 /// ist, und gelesen wird sofort.
 const STREAM_WINDOW_BYTES: u32 = 16 * 1024 * 1024;
 const CONNECTION_WINDOW_BYTES: u32 = 32 * 1024 * 1024;
+/// Kernel-UDP-Puffer fuer Client-Sockets: Windows vergibt sonst nur 64 KB,
+/// womit ein einzelnes 1080p-Keyframe (100-300 KB) direkt im Kernel tropft.
+const UDP_SOCKET_BUFFER_BYTES: usize = 4 * 1024 * 1024;
+/// Start-CWND fuer BBR (128 KB statt 12 KB), damit Video sofort anlaeuft.
+const BBR_INITIAL_WINDOW_BYTES: u64 = 128 * 1024;
+/// Realistische Start-RTT statt 333 ms RFC-Vorgabe fuer schnelles BBR-Pacing.
+pub(super) const INITIAL_RTT: Duration = Duration::from_millis(40);
+/// Grosszuegige Datagramm-Puffer fuer Sprache und Begleitton.
+pub(super) const DATAGRAM_BUFFER_BYTES: usize = 256 * 1024;
+
+/// BBR-Staukontrolle mit groesserem Startfenster fuer Live-Video.
+pub(super) fn bbr_config() -> Arc<quinn::congestion::BbrConfig> {
+    let mut cfg = quinn::congestion::BbrConfig::default();
+    cfg.initial_window(BBR_INITIAL_WINDOW_BYTES);
+    Arc::new(cfg)
+}
+
+/// Bindet einen UDP-Socket in der Adressfamilie von `target` mit 4-MB-Kernel-
+/// Puffern (best-effort, falls das OS eine kleinere Grenze setzt).
+pub(super) fn bind_udp_socket(target: SocketAddr) -> std::io::Result<std::net::UdpSocket> {
+    let bind: SocketAddr = if target.is_ipv4() {
+        (Ipv4Addr::UNSPECIFIED, 0).into()
+    } else {
+        (Ipv6Addr::UNSPECIFIED, 0).into()
+    };
+    let socket = Socket::new(Domain::for_address(bind), Type::DGRAM, Some(Protocol::UDP))?;
+    let _ = socket.set_recv_buffer_size(UDP_SOCKET_BUFFER_BYTES);
+    let _ = socket.set_send_buffer_size(UDP_SOCKET_BUFFER_BYTES);
+    socket.bind(&bind.into())?;
+    Ok(socket.into())
+}
 
 /// Transportprofil einer Nebenverbindung: Dateitransfer optimiert auf
 /// Durchsatz, Live-Video auf geringe Pufferlatenz und BBR.
@@ -247,12 +279,7 @@ fn data_endpoint(
     target: SocketAddr,
     profile: DataProfile,
 ) -> Result<quinn::Endpoint, TransferError> {
-    let bind: SocketAddr = if target.is_ipv4() {
-        (Ipv4Addr::UNSPECIFIED, 0).into()
-    } else {
-        (Ipv6Addr::UNSPECIFIED, 0).into()
-    };
-    let socket = std::net::UdpSocket::bind(bind)?;
+    let socket = bind_udp_socket(target)?;
     let endpoint_config = echo_quic::endpoint_config().map_err(quic)?;
     let mut endpoint =
         quinn::Endpoint::new(endpoint_config, None, socket, Arc::new(quinn::TokioRuntime))?;
@@ -268,7 +295,10 @@ fn data_endpoint(
     if let DataProfile::LiveMedia { send_window } = profile {
         transport
             .send_window(send_window)
-            .congestion_controller_factory(Arc::new(quinn::congestion::BbrConfig::default()));
+            .initial_rtt(INITIAL_RTT)
+            .datagram_receive_buffer_size(Some(DATAGRAM_BUFFER_BYTES))
+            .datagram_send_buffer_size(DATAGRAM_BUFFER_BYTES)
+            .congestion_controller_factory(bbr_config());
     }
     config.transport_config(Arc::new(transport));
     endpoint.set_default_client_config(config);
