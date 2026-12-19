@@ -416,20 +416,15 @@ impl SettingsForm {
             )
             .child(
                 Field::new().label_indent(false).child(
-                    div()
-                        .w_full()
-                        .pt_3()
-                        .border_t_1()
-                        .border_color(cx.theme().border)
-                        .child(
-                            Switch::new("join-sounds")
-                                .label(t!("ui_settings.join_sounds").into_owned())
-                                .checked(d.sounds.join_leave)
-                                .on_click(cx.listener(|this, on: &bool, _, cx| {
-                                    this.draft.sounds.join_leave = *on;
-                                    this.preview(cx);
-                                })),
-                        ),
+                    div().w_full().pt_2().child(
+                        Switch::new("join-sounds")
+                            .label(t!("ui_settings.join_sounds").into_owned())
+                            .checked(d.sounds.join_leave)
+                            .on_click(cx.listener(|this, on: &bool, _, cx| {
+                                this.draft.sounds.join_leave = *on;
+                                this.preview(cx);
+                            })),
+                    ),
                 ),
             )
             .child(
@@ -446,20 +441,15 @@ impl SettingsForm {
             .when(tray_available, |form| {
                 form.child(
                     Field::new().label_indent(false).child(
-                        div()
-                            .w_full()
-                            .pt_3()
-                            .border_t_1()
-                            .border_color(cx.theme().border)
-                            .child(
-                                Switch::new("close-to-tray")
-                                    .label(t!("ui_settings.close_to_tray").into_owned())
-                                    .checked(d.close_to_tray)
-                                    .on_click(cx.listener(|this, on: &bool, _, cx| {
-                                        this.draft.close_to_tray = *on;
-                                        this.preview(cx);
-                                    })),
-                            ),
+                        div().w_full().pt_2().child(
+                            Switch::new("close-to-tray")
+                                .label(t!("ui_settings.close_to_tray").into_owned())
+                                .checked(d.close_to_tray)
+                                .on_click(cx.listener(|this, on: &bool, _, cx| {
+                                    this.draft.close_to_tray = *on;
+                                    this.preview(cx);
+                                })),
+                        ),
                     ),
                 )
             })
@@ -470,8 +460,6 @@ impl SettingsForm {
                         .px_3()
                         .py_2()
                         .rounded_md()
-                        .border_1()
-                        .border_color(cx.theme().border)
                         .bg(cx.theme().muted)
                         .note(cx)
                         .child(t!("ui_settings.hint").into_owned()),

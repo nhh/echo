@@ -821,13 +821,10 @@ fn message_key(entry: &Entry) -> Option<(std::time::SystemTime, i64)> {
 /// der Primaerfarbe getoent, fremde liegen auf der gedaempften Flaeche.
 fn bubble(own: bool, body: AnyElement, cx: &Context<ChatPane>) -> AnyElement {
     let theme = cx.theme();
-    let (fill, border) = if own {
-        (
-            theme.primary.opacity(layout::OWN_TINT),
-            theme.primary.opacity(layout::OWN_BORDER_TINT),
-        )
+    let fill = if own {
+        theme.primary.opacity(layout::OWN_TINT)
     } else {
-        (theme.muted, theme.border)
+        theme.muted
     };
     h_flex()
         .min_w_0()
@@ -839,8 +836,6 @@ fn bubble(own: bool, body: AnyElement, cx: &Context<ChatPane>) -> AnyElement {
                 .px(px(layout::BUBBLE_PAD_X))
                 .py(px(layout::BUBBLE_PAD_Y))
                 .rounded_lg()
-                .border_1()
-                .border_color(border)
                 .bg(fill)
                 .child(body),
         )
@@ -905,8 +900,7 @@ fn picture(line: &ChatLine, state: &ChatImageState, cx: &Context<ChatPane>) -> A
         .mt_1()
         .rounded_md()
         .overflow_hidden()
-        .border_1()
-        .border_color(cx.theme().border);
+        .bg(cx.theme().muted);
     match state {
         ChatImageState::Ready(path) => {
             let open = path.clone();

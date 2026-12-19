@@ -298,8 +298,6 @@ fn open_host_key(
                         .px_3()
                         .py_2()
                         .rounded_md()
-                        .border_1()
-                        .border_color(cx.theme().border)
                         .bg(cx.theme().muted)
                         .font_family(mono.clone())
                         .text_sm()

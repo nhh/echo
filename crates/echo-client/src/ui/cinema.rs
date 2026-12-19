@@ -680,8 +680,6 @@ fn popped_out_stage(
                 cx,
             )
             .rounded_lg()
-            .border_1()
-            .border_color(cx.theme().border)
             .bg(cx.theme().secondary)
             .child(
                 h_flex()
@@ -917,8 +915,6 @@ pub(super) fn action_pill(action: &CinemaActionDto, cx: &App) -> AnyElement {
         .py_0p5()
         .rounded_full()
         .bg(cx.theme().secondary)
-        .border_1()
-        .border_color(cx.theme().border)
         .text_xs()
         .text_color(cx.theme().muted_foreground)
         .child(describe_action(action))
@@ -1061,9 +1057,7 @@ pub(super) fn stage_canvas_frame(
         .id("cinema-canvas")
         .size_full()
         .relative()
-        .when(rounded, |d| {
-            d.rounded_lg().border_1().border_color(cx.theme().border)
-        })
+        .when(rounded, gpui_kit::Styled::rounded_lg)
         .bg(rgb(THEATER_BG))
         .overflow_hidden()
         .child(picture)
@@ -1077,8 +1071,6 @@ pub(super) fn stage_canvas_frame(
                     .py_1()
                     .rounded_full()
                     .bg(cx.theme().background.opacity(0.85))
-                    .border_1()
-                    .border_color(cx.theme().border)
                     .text_xs()
                     .strong()
                     .child(t!("ui_cinema.paused_badge")),

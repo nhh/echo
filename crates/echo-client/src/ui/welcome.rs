@@ -162,8 +162,6 @@ fn member_pill(members: &[&echo_core::ClientInfo], cx: &Context<ClientView>) -> 
         .py_1()
         .gap_1p5()
         .rounded_full()
-        .border_1()
-        .border_color(cx.theme().border)
         .bg(cx.theme().muted)
         .child(stack)
         .child(div().meta(cx).child(members.len().to_string()))

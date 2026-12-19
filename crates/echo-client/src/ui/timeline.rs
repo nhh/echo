@@ -412,11 +412,7 @@ fn card(
 ) -> AnyElement {
     let id = post.id;
     let total = post.comments.len();
-    let mut comments = v_flex()
-        .gap(px(CARD_COMMENT_GAP))
-        .pt(px(CARD_GAP))
-        .border_t_1()
-        .border_color(cx.theme().border);
+    let mut comments = v_flex().gap(px(CARD_COMMENT_GAP)).pt_1();
     for c in post.latest_comments(SHOWN_COMMENTS) {
         comments = comments.child(comment(id, c, look, actions, cx));
     }

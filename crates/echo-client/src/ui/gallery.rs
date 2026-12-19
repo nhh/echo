@@ -186,7 +186,7 @@ fn thumbnail(
         .rounded_lg()
         .overflow_hidden()
         .border_1()
-        .border_color(cx.theme().border)
+        .border_color(gpui_kit::transparent_black())
         .bg(rgb(THEATER_BG))
         .group_hover(CARD_GROUP, move |s| s.border_color(accent))
         .child(

@@ -108,8 +108,6 @@ pub(super) fn empty_badge(icon: IconName, cx: &App) -> Div {
         .items_center()
         .justify_center()
         .rounded_xl()
-        .border_1()
-        .border_color(cx.theme().border)
         .bg(cx.theme().muted)
         .text_color(cx.theme().muted_foreground)
         .child(Icon::new(icon).size(px(APP_ICON)))

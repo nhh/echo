@@ -169,11 +169,11 @@ pub(super) fn bar(
         };
         let (border, fill) = if mine {
             (
-                cx.theme().primary,
+                cx.theme().primary.opacity(layout::OWN_BORDER_TINT),
                 cx.theme().primary.opacity(layout::OWN_TINT),
             )
         } else {
-            (cx.theme().border, cx.theme().background)
+            (gpui_kit::transparent_black(), cx.theme().muted)
         };
         let toggle = Rc::clone(on_toggle);
         let pill = h_flex()

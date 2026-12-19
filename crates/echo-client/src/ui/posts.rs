@@ -116,8 +116,6 @@ fn channel_tag(name: &str, cx: &App) -> AnyElement {
         .px(px(TAG_PAD_X))
         .py(px(TAG_PAD_Y))
         .rounded_sm()
-        .border_1()
-        .border_color(cx.theme().border)
         .text_xs()
         .bg(cx.theme().muted)
         .text_color(cx.theme().muted_foreground)
@@ -231,8 +229,6 @@ pub(super) fn comment(
         .px(px(layout::BUBBLE_PAD_X))
         .py(px(layout::BUBBLE_PAD_Y))
         .rounded_lg()
-        .border_1()
-        .border_color(cx.theme().border)
         .bg(cx.theme().muted)
         .child(
             div()
@@ -370,14 +366,12 @@ fn single_image(
     if let ChatImageState::Ready(path) = state
         && is_gif(path)
     {
-        return native_gif(key, fitted, path, ready, bounds, actions, cx);
+        return native_gif(key, fitted, path, ready, bounds, actions);
     }
     let frame = div()
         .id(ElementId::Name(SharedString::from(format!("{key}-tile-0"))))
         .relative()
         .rounded_md()
-        .border_1()
-        .border_color(cx.theme().border)
         .overflow_hidden()
         .bg(cx.theme().muted)
         .flex()
@@ -420,7 +414,6 @@ fn native_gif(
     ready: &[PathBuf],
     bounds: ImageBounds,
     actions: &PostActions,
-    cx: &App,
 ) -> AnyElement {
     let at = ready.iter().position(|p| p == path).unwrap_or(0);
     let (all, view) = (ready.to_vec(), Rc::clone(&actions.view));
@@ -430,8 +423,6 @@ fn native_gif(
         ))))
         .relative()
         .rounded_md()
-        .border_1()
-        .border_color(cx.theme().border)
         .overflow_hidden()
         .cursor_pointer()
         .on_click(move |_, window, cx| view(all.clone(), at, window, cx));

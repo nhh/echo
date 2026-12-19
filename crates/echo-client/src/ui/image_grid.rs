@@ -96,8 +96,6 @@ fn tile(
         .min_w_0()
         .h(px(tile_h))
         .rounded_md()
-        .border_1()
-        .border_color(cx.theme().border)
         .overflow_hidden()
         .bg(cx.theme().muted)
         .flex()
