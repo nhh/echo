@@ -2,7 +2,7 @@
 
 All notable changes to **echo** are documented in this file.
 
-## Unreleased — Deep Channels (Sub-Communities)
+## v0.4.0 — 2026-12-19
 
 Introduces **Deep Channels** for organizing sub-communities inside a single echo server without cluttering the main channel tree. Server and clients must be updated together, because the wire version changes from `31` to `32`.
 
