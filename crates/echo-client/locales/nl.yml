@@ -248,6 +248,7 @@ ui_settings:
   appearance: Weergave
   join_sounds: Geluid bij binnenkomen en vertrekken
   chat_sounds: Geluid bij nieuwe berichten
+  close_to_tray: In de taakbalk houden bij sluiten
   hint: "Wijzigingen gelden meteen; opgeslagen wordt met “Toepassen”."
   sound: Geluid
   general: Algemeen

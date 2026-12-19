@@ -395,6 +395,7 @@ impl SettingsForm {
     fn general(&self, cx: &mut Context<Self>) -> Form {
         let d = &self.draft;
         let appearance_at = APPEARANCES.iter().position(|a| *a == d.appearance);
+        let tray_available = self.view.read(cx).docking.available();
         Form::new()
             .child(
                 Field::new()
@@ -442,6 +443,26 @@ impl SettingsForm {
                         })),
                 ),
             )
+            .when(tray_available, |form| {
+                form.child(
+                    Field::new().label_indent(false).child(
+                        div()
+                            .w_full()
+                            .pt_3()
+                            .border_t_1()
+                            .border_color(cx.theme().border)
+                            .child(
+                                Switch::new("close-to-tray")
+                                    .label(t!("ui_settings.close_to_tray").into_owned())
+                                    .checked(d.close_to_tray)
+                                    .on_click(cx.listener(|this, on: &bool, _, cx| {
+                                        this.draft.close_to_tray = *on;
+                                        this.preview(cx);
+                                    })),
+                            ),
+                    ),
+                )
+            })
             .child(
                 Field::new().label_indent(false).child(
                     div()

@@ -446,13 +446,18 @@ impl ClientView {
         }
     }
 
-    /// Das X des Fensters: mit Tray dorthin, sonst wirklich schliessen.
+    /// Das X des Fensters: angedockt oder mit eingeschalteter Tray-Option
+    /// dorthin, sonst wirklich schliessen.
     pub(super) fn should_close(&mut self, cx: &mut Context<Self>) -> bool {
         if !self.docking.available() {
             self.close_popout(cx);
             return true;
         }
-        self.docking.state.close_to_tray();
+        let keep_in_tray = self.client.settings().close_to_tray;
+        if self.docking.state.on_close(keep_in_tray) {
+            self.close_popout(cx);
+            return true;
+        }
         self.sync_dock(cx);
         if self.docking.tray.is_none() {
             // Ohne Symbol kaeme man nicht zurueck.

@@ -96,6 +96,8 @@ pub struct Settings {
     /// RNNoise vor dem Senden (echo-124).
     pub noise_suppression: bool,
     pub sounds: Sounds,
+    /// Beim Schliessen des Fensters im Infobereich der Taskleiste bleiben.
+    pub close_to_tray: bool,
     /// Die Leiste am Bildschirmrand (echo-267).
     pub docked: bool,
     /// Geraetename des Bildschirms (`\\.\DISPLAY2`), `None` fuer den Hauptbildschirm.
@@ -143,6 +145,7 @@ impl Default for Settings {
             output_volume: 1.0,
             noise_suppression: true,
             sounds: Sounds::default(),
+            close_to_tray: false,
             docked: false,
             dock_display: None,
             dock_edge: Edge::Right,
@@ -203,6 +206,7 @@ mod tests {
             nickname: "Thrall".into(),
             mic_muted: true,
             appearance: Appearance::Dark,
+            close_to_tray: true,
             docked: true,
             dock_display: Some(r"\\.\DISPLAY2".into()),
             dock_edge: Edge::Left,
@@ -213,6 +217,7 @@ mod tests {
         let json = db.settings_json().unwrap().unwrap();
         assert!(json.contains("\"micMuted\":true"), "{json}");
         assert!(json.contains("\"appearance\":\"Dark\""), "{json}");
+        assert!(json.contains("\"closeToTray\":true"), "{json}");
         assert!(json.contains("\"dockEdge\":\"Left\""), "{json}");
     }
 
@@ -225,6 +230,7 @@ mod tests {
         let s = Settings::load(&db).unwrap();
         assert_eq!(s.nickname, "Jaina");
         assert!((s.tree_share - DEFAULT_TREE_SHARE).abs() < f64::EPSILON);
+        assert!(!s.close_to_tray);
         assert_eq!(s.min_loading(), MIN_LOADING);
         db.save_settings_json("{").unwrap();
         assert!(matches!(Settings::load(&db), Err(SettingsError::Json(_))));

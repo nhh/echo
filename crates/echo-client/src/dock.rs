@@ -472,12 +472,18 @@ impl DockState {
         }
     }
 
-    /// Das X des Fensters: in den Tray statt beenden.
-    pub fn close_to_tray(&mut self) {
+    /// Das X des Fensters: angedockt klappt es das Panel ein; ungedockt
+    /// versteckt es das Fenster nur dann im Tray, wenn `keep_in_tray` an
+    /// ist. Liefert `true`, wenn die Anwendung wirklich schliessen soll.
+    pub fn on_close(&mut self, keep_in_tray: bool) -> bool {
         if self.docked {
             self.fold();
-        } else {
+            false
+        } else if keep_in_tray {
             self.closed_to_tray = true;
+            false
+        } else {
+            true
         }
     }
 
@@ -658,7 +664,10 @@ mod tests {
         assert!(!s.shows_tray_icon());
         s.toggle(now);
         assert!(!s.open(), "ohne Leiste kein Panel");
-        s.close_to_tray();
+        assert!(s.on_close(false), "standardmaessig wirklich schliessen");
+        assert_eq!(s.main(), Main::Normal);
+        assert!(!s.shows_tray_icon());
+        assert!(!s.on_close(true), "mit Option in den Tray");
         assert_eq!(s.main(), Main::Hidden);
         assert!(s.shows_tray_icon());
         s.open_from_tray(now);
@@ -669,7 +678,7 @@ mod tests {
         assert_eq!(s.main(), Main::Panel);
         s.open_from_tray(now);
         assert!(s.open(), "zweiter Klick laesst es offen");
-        s.close_to_tray();
+        assert!(!s.on_close(false), "angedockt klappt es nur das Panel ein");
         assert_eq!(s.main(), Main::Hidden);
         s.configuring(true);
         assert_eq!(s.main(), Main::Normal);

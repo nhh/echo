@@ -248,6 +248,7 @@ ui_settings:
   appearance: Apariencia
   join_sounds: Sonidos al entrar y salir
   chat_sounds: Sonido con mensajes nuevos
+  close_to_tray: Mantener en la barra de tareas al cerrar
   hint: "Los cambios se aplican al instante; se guardan con «Aplicar»."
   sound: Sonido
   general: General

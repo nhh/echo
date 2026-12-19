@@ -248,6 +248,7 @@ ui_settings:
   appearance: Appearance
   join_sounds: Sounds on join and leave
   chat_sounds: Sound on new messages
+  close_to_tray: Keep in taskbar when closing
   hint: "Changes apply immediately; they are saved with “Apply”."
   sound: Sound
   general: General
