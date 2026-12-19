@@ -42,40 +42,50 @@ const BYTES_PER_PIXEL: usize = 4;
 /// Ein Pixel als (r, g, b).
 type Rgb = (u32, u32, u32);
 
-/// Der Mittelwert der Quellpixel, die auf das Zielpixel `(x, y)` fallen.
-/// Beim Verkleinern bleibt so Text lesbar, statt dass Zeilen wegfallen.
-// r, g, b, n und x, y sind die Namen aus der Farbformel; laenger liest sich schlechter.
+/// Berechnet je Zielkoordinate einmalig den ganzzahligen Quellbereich `[from, to)`,
+/// ueber den beim Verkleinern gemittelt wird. So bleibt Text lesbar, ohne pro
+/// Pixel Fliesskomma-Arithmetik auszufuehren.
+fn build_spans(src_len: usize, dst_len: usize) -> Vec<(usize, usize)> {
+    #[allow(clippy::cast_precision_loss)]
+    let factor = src_len as f64 / dst_len as f64;
+    (0..dst_len)
+        .map(|at| {
+            // Abschneiden ist gewollt: Pixelgrenzen sind ganzzahlig.
+            #[allow(
+                clippy::cast_possible_truncation,
+                clippy::cast_sign_loss,
+                clippy::cast_precision_loss
+            )]
+            let from = ((at as f64 * factor) as usize).min(src_len - 1);
+            #[allow(
+                clippy::cast_possible_truncation,
+                clippy::cast_sign_loss,
+                clippy::cast_precision_loss
+            )]
+            let to = ((((at + 1) as f64) * factor).ceil() as usize).clamp(from + 1, src_len);
+            (from, to)
+        })
+        .collect()
+}
+
+/// Der Mittelwert der Quellpixel im vorberechneten Bereich `(xs, ys)`.
+// r, g, b, n sind die Namen aus der Farbformel; laenger liest sich schlechter.
 #[allow(clippy::many_single_char_names)]
-fn sample(src: &Bgra<'_>, scale: (f64, f64), x: usize, y: usize) -> Rgb {
-    let width = src.width as usize;
-    let span = |at: usize, factor: f64, limit: usize| {
-        // Abschneiden ist gewollt: Pixelgrenzen sind ganzzahlig.
-        #[allow(
-            clippy::cast_possible_truncation,
-            clippy::cast_sign_loss,
-            clippy::cast_precision_loss
-        )]
-        let from = ((at as f64 * factor) as usize).min(limit - 1);
-        #[allow(
-            clippy::cast_possible_truncation,
-            clippy::cast_sign_loss,
-            clippy::cast_precision_loss
-        )]
-        let to = ((((at + 1) as f64) * factor).ceil() as usize).clamp(from + 1, limit);
-        from..to
-    };
-    let (xs, ys) = (
-        span(x, scale.0, width),
-        span(y, scale.1, src.height as usize),
-    );
+#[inline]
+fn sample_box(
+    data: &[u8],
+    src_stride: usize,
+    (x0, x1): (usize, usize),
+    (y0, y1): (usize, usize),
+) -> Rgb {
     let (mut r, mut g, mut b, mut n) = (0u32, 0u32, 0u32, 0u32);
-    for row in ys {
-        let line = &src.data[row * width * BYTES_PER_PIXEL..];
-        for col in xs.clone() {
-            let p = &line[col * BYTES_PER_PIXEL..col * BYTES_PER_PIXEL + 3];
-            b += u32::from(p[0]);
-            g += u32::from(p[1]);
-            r += u32::from(p[2]);
+    for row in y0..y1 {
+        let line = &data[row * src_stride..];
+        for col in x0..x1 {
+            let off = col * BYTES_PER_PIXEL;
+            b += u32::from(line[off]);
+            g += u32::from(line[off + 1]);
+            r += u32::from(line[off + 2]);
             n += 1;
         }
     }
@@ -83,6 +93,7 @@ fn sample(src: &Bgra<'_>, scale: (f64, f64), x: usize, y: usize) -> Rgb {
 }
 
 #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+#[inline]
 fn luma((r, g, b): Rgb) -> u8 {
     (((66 * r + 129 * g + 25 * b + 128) >> 8) + 16) as u8
 }
@@ -93,6 +104,7 @@ fn luma((r, g, b): Rgb) -> u8 {
     clippy::cast_possible_wrap,
     clippy::many_single_char_names
 )]
+#[inline]
 fn chroma((r, g, b): Rgb) -> (u8, u8) {
     let (r, g, b) = (r as i32, g as i32, b as i32);
     let u = ((-38 * r - 74 * g + 112 * b + 128) >> 8) + 128;
@@ -100,31 +112,206 @@ fn chroma((r, g, b): Rgb) -> (u8, u8) {
     (u.clamp(0, 255) as u8, v.clamp(0, 255) as u8)
 }
 
+#[inline]
+fn bgra_pixel(row: &[u8], x: usize) -> Rgb {
+    let off = x * BYTES_PER_PIXEL;
+    (
+        u32::from(row[off + 2]),
+        u32::from(row[off + 1]),
+        u32::from(row[off]),
+    )
+}
+
+/// 1:1-Fastpath ohne Skalierung fuer einen Streifen von Chroma-Zeilen.
+fn bgra_to_i420_exact_strip(
+    src_data: &[u8],
+    width: usize,
+    cy_start: usize,
+    y_dst: &mut [u8],
+    u_dst: &mut [u8],
+    v_dst: &mut [u8],
+) {
+    let half = width / 2;
+    let src_stride = width * BYTES_PER_PIXEL;
+    let chroma_rows = u_dst.len() / half;
+    for local_cy in 0..chroma_rows {
+        let sy0 = (cy_start + local_cy) * 2;
+        let src_row0 = &src_data[sy0 * src_stride..sy0 * src_stride + src_stride];
+        let src_row1 = &src_data[(sy0 + 1) * src_stride..(sy0 + 1) * src_stride + src_stride];
+        let (y_row0, y_row1) =
+            y_dst[local_cy * 2 * width..(local_cy * 2 + 2) * width].split_at_mut(width);
+        let u_row = &mut u_dst[local_cy * half..local_cy * half + half];
+        let v_row = &mut v_dst[local_cy * half..local_cy * half + half];
+
+        for cx in 0..half {
+            let x0 = cx * 2;
+            let p00 = bgra_pixel(src_row0, x0);
+            let p10 = bgra_pixel(src_row0, x0 + 1);
+            let p01 = bgra_pixel(src_row1, x0);
+            let p11 = bgra_pixel(src_row1, x0 + 1);
+
+            y_row0[x0] = luma(p00);
+            y_row0[x0 + 1] = luma(p10);
+            y_row1[x0] = luma(p01);
+            y_row1[x0 + 1] = luma(p11);
+
+            let avg = (
+                (p00.0 + p10.0 + p01.0 + p11.0) >> 2,
+                (p00.1 + p10.1 + p01.1 + p11.1) >> 2,
+                (p00.2 + p10.2 + p01.2 + p11.2) >> 2,
+            );
+            let (u, v) = chroma(avg);
+            u_row[cx] = u;
+            v_row[cx] = v;
+        }
+    }
+}
+
+/// Vorberechneter Skalierungsplan fuer alle parallelen Streifen eines Bilds.
+struct ScalePlan<'a> {
+    data: &'a [u8],
+    stride: usize,
+    x_spans: &'a [(usize, usize)],
+    y_spans: &'a [(usize, usize)],
+    width: usize,
+}
+
+/// Disjunkter Zielstreifen innerhalb eines `I420`-Bilds.
+struct I420Strip<'a> {
+    y: &'a mut [u8],
+    u: &'a mut [u8],
+    v: &'a mut [u8],
+}
+
+/// Box-Filter-Verkleinerung + I420-Wandlung fuer einen Streifen von Chroma-Zeilen.
+fn bgra_to_i420_scaled_strip(plan: &ScalePlan<'_>, cy_start: usize, dst: &mut I420Strip<'_>) {
+    let width = plan.width;
+    let half = width / 2;
+    let chroma_rows = dst.u.len() / half;
+    for local_cy in 0..chroma_rows {
+        let dy0 = (cy_start + local_cy) * 2;
+        let ys0 = plan.y_spans[dy0];
+        let ys1 = plan.y_spans[dy0 + 1];
+        let y0_off = local_cy * 2 * width;
+        let y1_off = (local_cy * 2 + 1) * width;
+        let c_off = local_cy * half;
+
+        for cx in 0..half {
+            let x0 = cx * 2;
+            let xs0 = plan.x_spans[x0];
+            let xs1 = plan.x_spans[x0 + 1];
+            let p00 = sample_box(plan.data, plan.stride, xs0, ys0);
+            let p10 = sample_box(plan.data, plan.stride, xs1, ys0);
+            let p01 = sample_box(plan.data, plan.stride, xs0, ys1);
+            let p11 = sample_box(plan.data, plan.stride, xs1, ys1);
+
+            dst.y[y0_off + x0] = luma(p00);
+            dst.y[y0_off + x0 + 1] = luma(p10);
+            dst.y[y1_off + x0] = luma(p01);
+            dst.y[y1_off + x0 + 1] = luma(p11);
+
+            let avg = (
+                (p00.0 + p10.0 + p01.0 + p11.0) >> 2,
+                (p00.1 + p10.1 + p01.1 + p11.1) >> 2,
+                (p00.2 + p10.2 + p01.2 + p11.2) >> 2,
+            );
+            let (u, v) = chroma(avg);
+            dst.u[c_off + cx] = u;
+            dst.v[c_off + cx] = v;
+        }
+    }
+}
+
 /// Verkleinert `src` auf die Groesse von `out` und wandelt nach I420.
 /// `out` wird wiederverwendet, damit je Bild nichts allokiert wird.
+/// Bei gleicher Quell- und Zielgroesse laeuft ein direkter 1:1-Pfad; ab
+/// `PARALLEL_CONVERT_PIXELS` teilen sich mehrere Streifen die Arbeit.
 pub fn bgra_to_i420(src: &Bgra<'_>, out: &mut I420) {
-    if src.width == 0 || src.height == 0 || src.data.len() < (src.width * src.height) as usize * 4 {
+    if src.width == 0
+        || src.height == 0
+        || out.width == 0
+        || out.height == 0
+        || src.data.len() < (src.width * src.height) as usize * BYTES_PER_PIXEL
+    {
         return;
     }
-    #[allow(clippy::cast_precision_loss)]
-    let scale = (
-        f64::from(src.width) / out.width as f64,
-        f64::from(src.height) / out.height as f64,
-    );
-    let half = out.width / 2;
-    for cy in 0..out.height / 2 {
-        for cx in 0..half {
-            let mut sum = (0, 0, 0);
-            for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
-                let (x, y) = (cx * 2 + dx, cy * 2 + dy);
-                let rgb = sample(src, scale, x, y);
-                out.y[y * out.width + x] = luma(rgb);
-                sum = (sum.0 + rgb.0, sum.1 + rgb.1, sum.2 + rgb.2);
-            }
-            let (u, v) = chroma((sum.0 / 4, sum.1 / 4, sum.2 / 4));
-            out.u[cy * half + cx] = u;
-            out.v[cy * half + cx] = v;
+    let (width, height) = (out.width, out.height);
+    let half = width / 2;
+    let chroma_rows = height / 2;
+    let exact = src.width as usize == width && src.height as usize == height;
+    let parallel = width * height >= PARALLEL_CONVERT_PIXELS && chroma_rows >= CONVERT_STRIPS;
+
+    if exact {
+        if parallel {
+            let strip_cy = chroma_rows.div_ceil(CONVERT_STRIPS);
+            std::thread::scope(|scope| {
+                let mut cy_start = 0;
+                for ((y_s, u_s), v_s) in out
+                    .y
+                    .chunks_mut(strip_cy * 2 * width)
+                    .zip(out.u.chunks_mut(strip_cy * half))
+                    .zip(out.v.chunks_mut(strip_cy * half))
+                {
+                    let rows = u_s.len() / half;
+                    let start = cy_start;
+                    scope.spawn(move || {
+                        bgra_to_i420_exact_strip(src.data, width, start, y_s, u_s, v_s);
+                    });
+                    cy_start += rows;
+                }
+            });
+        } else {
+            bgra_to_i420_exact_strip(src.data, width, 0, &mut out.y, &mut out.u, &mut out.v);
         }
+        return;
+    }
+
+    let x_spans = build_spans(src.width as usize, width);
+    let y_spans = build_spans(src.height as usize, height);
+    let plan = ScalePlan {
+        data: src.data,
+        stride: src.width as usize * BYTES_PER_PIXEL,
+        x_spans: &x_spans,
+        y_spans: &y_spans,
+        width,
+    };
+    if parallel {
+        let strip_cy = chroma_rows.div_ceil(CONVERT_STRIPS);
+        let plan_ref = &plan;
+        std::thread::scope(|scope| {
+            let mut cy_start = 0;
+            for ((y_s, u_s), v_s) in out
+                .y
+                .chunks_mut(strip_cy * 2 * width)
+                .zip(out.u.chunks_mut(strip_cy * half))
+                .zip(out.v.chunks_mut(strip_cy * half))
+            {
+                let rows = u_s.len() / half;
+                let start = cy_start;
+                scope.spawn(move || {
+                    bgra_to_i420_scaled_strip(
+                        plan_ref,
+                        start,
+                        &mut I420Strip {
+                            y: y_s,
+                            u: u_s,
+                            v: v_s,
+                        },
+                    );
+                });
+                cy_start += rows;
+            }
+        });
+    } else {
+        bgra_to_i420_scaled_strip(
+            &plan,
+            0,
+            &mut I420Strip {
+                y: &mut out.y,
+                u: &mut out.u,
+                v: &mut out.v,
+            },
+        );
     }
 }
 
@@ -298,5 +485,38 @@ mod tests {
             &mut picture,
         );
         assert_eq!(picture, I420::black(2, 2));
+    }
+
+    #[test]
+    fn parallel_exact_and_scaled_bgra_to_i420_round_trip() {
+        let color = [40, 120, 200, 255];
+        let exact_src = solid(640, 360, color);
+        let mut exact_out = I420::black(640, 360);
+        bgra_to_i420(
+            &Bgra {
+                width: 640,
+                height: 360,
+                data: &exact_src,
+            },
+            &mut exact_out,
+        );
+        let back = i420_to_bgra(&exact_out);
+        for pixel in back.as_chunks::<4>().0.iter().step_by(997) {
+            for (a, b) in pixel.iter().zip(color) {
+                assert!(close(*a, b), "exact {color:?} -> {pixel:?}");
+            }
+        }
+
+        let big_src = solid(1280, 720, color);
+        let mut scaled_out = I420::black(640, 360);
+        bgra_to_i420(
+            &Bgra {
+                width: 1280,
+                height: 720,
+                data: &big_src,
+            },
+            &mut scaled_out,
+        );
+        assert_eq!(scaled_out, exact_out);
     }
 }

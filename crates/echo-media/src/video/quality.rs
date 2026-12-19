@@ -40,6 +40,29 @@ pub enum VideoQuality {
 impl VideoQuality {
     pub const ALL: [Self; 4] = [Self::P480, Self::P720, Self::P1080, Self::Source];
 
+    /// Kompakte Kennzahl fuer lockfreie `AtomicU8`-Steuerung zwischen Threads.
+    #[must_use]
+    pub const fn to_u8(self) -> u8 {
+        match self {
+            Self::P480 => 0,
+            Self::P720 => 1,
+            Self::P1080 => 2,
+            Self::Source => 3,
+        }
+    }
+
+    /// Rueckwandlung aus [`Self::to_u8`]; unbekannte Werte fallen auf den
+    /// Standard (`1080p`) zurueck.
+    #[must_use]
+    pub const fn from_u8(value: u8) -> Self {
+        match value {
+            0 => Self::P480,
+            1 => Self::P720,
+            3 => Self::Source,
+            _ => Self::P1080,
+        }
+    }
+
     #[must_use]
     pub fn label(self) -> &'static str {
         match self {
@@ -149,5 +172,9 @@ mod tests {
             1_500_000
         );
         assert_eq!(VideoQuality::ALL.map(VideoQuality::label)[3], "Quelle");
+        for q in VideoQuality::ALL {
+            assert_eq!(VideoQuality::from_u8(q.to_u8()), q);
+        }
+        assert_eq!(VideoQuality::from_u8(99), VideoQuality::P1080);
     }
 }
