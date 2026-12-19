@@ -2,6 +2,21 @@
 
 All notable changes to **echo** are documented in this file.
 
+## v0.4.6 — 2026-12-19
+
+Adds 60 fps game streaming with turbo H.264 encoding, zero-allocation capture buffer recycling, and companion desktop/game audio via WASAPI Process Loopback. Wire version stays at `32`; update the server as well so viewers receive screen-stream audio.
+
+### Summary of Changes
+
+- **60 FPS Game Streaming & Turbo H.264 (`echo-media`, `echo-client`)**
+  - Enabled `rusty_h264::set_turbo(true)` (~1.8× faster real-time H.264 encoding) and raised `MAX_BITRATE` from `8 Mbps` to `12 Mbps` for crisp 1080p60 / 1440p gameplay.
+  - Added a BGRA capture buffer pool (`BgraPool`) in `screen/sender.rs` to eliminate per-frame 8 MB heap allocations (~480 MB/s churn at 1080p60).
+  - Added live framerate switching (`15 / 30 / 60 fps`) without interrupting the stream for viewers, combined with the quality dropdown (`1080p · 60 fps`) in both the main stage and pop-out window.
+- **Desktop & Game Audio Sharing (`echo-server`, `echo-client`)**
+  - Enabled companion Opus audio forwarding for `StreamKind::Screen` on the server (`Stream::has_sound`), sending audio exclusively to active viewers so the streamer never hears an echo.
+  - Wired WASAPI Process Loopback (`LoopbackCapture`) into screen sharing: sharing a monitor captures system audio excluding echo itself (`SystemWithoutEcho`), and sharing a window captures only that application and its child processes (`Program(pid)`).
+  - Added a live audio-sharing toggle (`Volume2`/`VolumeX`) for `StageRole::OwnScreen` and viewer mute + volume controls for `StageRole::Screen` (in the desktop stage header and a compact mobile audio bar), localized across all 7 languages.
+
 ## v0.4.5 — 2026-12-19
 
 Brings the Cinema video performance and resilience improvements to screen sharing, deduplicates video flow control across both features, and adds live quality selection for shared desktop streams.
