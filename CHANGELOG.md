@@ -2,6 +2,26 @@
 
 All notable changes to **echo** are documented in this file.
 
+## Unreleased
+
+Makes minimizing to the taskbar/system tray when closing the window configurable in Client Settings (disabled by default).
+
+### Summary of Changes
+
+- **Configurable “Keep in Taskbar” on Close**
+  - Added `closeToTray` (`close_to_tray: bool`, default `false`) to client settings so closing the undocked window exits the application cleanly by default instead of staying hidden in the system tray.
+  - Added the **Keep in taskbar when closing** toggle under **General** in Settings (shown on platforms with system tray support, i.e., Windows), localized across all 7 languages (`de`, `en`, `es`, `fr`, `it`, `nl`, `pt-BR`).
+  - Preserved docked panel folding when the edge bar is active.
+
+### Before / After Detail Comparisons
+
+#### Settings → General: Keep in Taskbar on Close
+Disabled by default so clicking the window close button exits echo cleanly unless the user opts in.
+
+| Before | After |
+| :---: | :---: |
+| ![General settings before adding the close-to-tray switch](docs/changelog/v0.4.4/settings-before.png) | ![General settings with Keep in taskbar when closing disabled by default](docs/changelog/v0.4.4/settings-after.png) |
+
 ## v0.4.3 — 2026-12-19
 
 Refines list padding and UI layout consistency across desktop and mobile, and moves the live voice activation level meter with a threshold marker into Settings.
@@ -16,6 +36,29 @@ Refines list padding and UI layout consistency across desktop and mobile, and mo
   - Unified header/footer bars (`header_bar`, `footer_bar`), cards (`card`), section headers (`section_header`), empty/loading states (`empty_state`, `loading_state`), and narrow dialog scrolling (`dialog_scroll`) across the client UI.
   - Extracted a shared `image_grid` module for 2×2 image galleries in Chat and Timeline with consistent `+N` overflow counts, and deduplicated attachment chip bars in Timeline and Thread composers.
 
+### Before / After Detail Comparisons
+
+#### Settings: Live Voice Level Meter & Threshold Marker
+The microphone level meter now lives directly underneath the voice activation threshold slider with a vertical marker aligned to the configured dB threshold.
+
+| Before | After |
+| :---: | :---: |
+| ![Voice activation slider without live meter in Settings](docs/changelog/v0.4.3/settings-meter-before.png) | ![Voice activation slider with live level bar and aligned threshold marker](docs/changelog/v0.4.3/settings-meter-after.png) |
+
+#### Desktop Sidebar: Calmer Action Bar
+Removing the inline voice level bar from beneath the sidebar action buttons keeps the main channel view calm and focused.
+
+| Before | After |
+| :---: | :---: |
+| ![Desktop sidebar with voice level meter beneath action buttons](docs/changelog/v0.4.3/sidebar-desktop-before.png) | ![Calmer desktop sidebar without inline voice level meter](docs/changelog/v0.4.3/sidebar-desktop-after.png) |
+
+#### Mobile View: File Browser List Padding & Action Bar
+Top folder rows no longer touch the header divider in the mobile file browser thanks to `layout::list_view` and `layout::list_row`, alongside the cleaner action bar above.
+
+| Before | After |
+| :---: | :---: |
+| ![Mobile file browser with top folder touching header divider and inline level bar](docs/changelog/v0.4.3/mobile-files-before.png) | ![Mobile file browser with consistent list padding and cleaner action bar](docs/changelog/v0.4.3/mobile-files-after.png) |
+
 ## v0.4.2 — 2026-12-19
 
 Adds local preview and stop controls for your own shared desktop stream inside the Cinema tab, and prepares SignPath Foundation code signing for Windows releases.
@@ -28,6 +71,20 @@ Adds local preview and stop controls for your own shared desktop stream inside t
   - Lighting up the Cinema tab live indicator dot immediately when sharing your screen.
 - **SignPath Foundation Code Signing Preparation**
   - Added `CODE_SIGNING_POLICY.md`, `.signpath/artifact-configuration.xml` (Deep Signing for `.msi` and `.exe`), and optional SignPath signing support in `.github/workflows/release.yml`.
+
+### Before / After Detail Comparisons
+
+#### Cinema Gallery: Stop & Open Your Own Screen Stream
+Your own shared desktop card now provides a direct **Stop** button and opens a live local preview on click.
+
+| Before | After |
+| :---: | :---: |
+| ![Cinema gallery own stream card without stop control](docs/changelog/v0.4.2/gallery-before.png) | ![Cinema gallery own stream card with stop button and preview click](docs/changelog/v0.4.2/gallery-after.png) |
+
+#### Local Preview Stage for Your Own Desktop Stream
+Opening your own shared screen inside Cinema shows a live local preview with **Overview**, **Pop out**, **Fullscreen**, and **Stop** controls:
+
+![Own shared desktop stream preview on the Cinema stage](docs/changelog/v0.4.2/own-stage-after.png)
 
 ## v0.4.1 — 2026-12-19
 
