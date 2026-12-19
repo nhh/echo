@@ -2,6 +2,57 @@
 
 All notable changes to **echo** are documented in this file.
 
+## Unreleased — Deep Channels (Sub-Communities)
+
+Introduces **Deep Channels** for organizing sub-communities inside a single echo server without cluttering the main channel tree. Server and clients must be updated together, because the wire version changes from `31` to `32`.
+
+### Feature Introduction
+
+Large servers often host distinct sub-communities (raid teams, game squads, project groups) that each need their own room hierarchy. Previously, every subchannel lived inside one shared tree, making the sidebar tall and noisy for everyone else.
+
+Marking a permanent channel as a **Deep Channel** turns it into a self-contained space:
+
+- **At-a-glance presence from the outside:** In the parent tree, a Deep Channel collapses to a single row with a grid icon and right chevron. Next to its name, **all** members anywhere inside its subtree appear as horizontally stacked avatars (up to 5 avatars plus a `+N` counter when more people are inside), along with a live stream indicator if anyone in the sub-community is streaming.
+- **Rerooted tree perspective upon joining:** Double-clicking a Deep Channel joins it (voice & chat) and switches the sidebar tree so the Deep Channel becomes the new **root**. Its direct members appear at the top, followed by its subchannels starting cleanly at depth `0`.
+- **Non-destructive back navigation & nesting:** A dedicated root header sits above the tree with a **Back** button (returning the sidebar to the parent perspective without leaving voice), a `+` button to create subchannels directly inside the Deep Channel, and breadcrumb trails for arbitrarily nested Deep Channels.
+
+| Main Tree (Outside View) | Inside a Deep Channel (Rerooted View) |
+| :---: | :---: |
+| ![Deep Channel collapsed in the main tree with stacked avatars](docs/changelog/deep-channels/outer.png) | ![Inside a Deep Channel with root header, direct members, and subchannels](docs/changelog/deep-channels/inside.png) |
+
+Admins and server owners can enable or toggle Deep Channel mode on any permanent channel when creating or editing it:
+
+![Edit channel dialog showing the Deep Channel switch](docs/changelog/deep-channels/dialog.png)
+
+### Before / After Detail Comparisons
+
+#### Main Server Tree: Flat Subchannels vs. Collapsed Deep Channel Row
+Instead of expanding every subchannel and member of a sub-community into the shared server tree, a Deep Channel stays a single compact row displaying all subtree members as horizontally stacked avatars (first 5 + `+N` counter).
+
+| Before | After |
+| :---: | :---: |
+| ![Expanded Raids subchannels in the main tree](docs/changelog/deep-channels/tree-before.png) | ![Collapsed Raids Deep Channel with stacked avatars and +1 counter](docs/changelog/deep-channels/tree-after.png) |
+
+#### Inside a Sub-Community: Shared Tree vs. Rerooted Perspective
+Once joined, the sidebar focuses exclusively on the sub-community: a root header (`< Raids +`) anchors the view, direct members sit at the top, subchannels start at depth `0`, and nested Deep Channels (`Naxxramas 10`) show their own avatar stacks.
+
+| Before | After |
+| :---: | :---: |
+| ![Indented subchannel inside the full server tree](docs/changelog/deep-channels/perspective-before.png) | ![Rerooted Deep Channel tree with root header and nested Deep Channel](docs/changelog/deep-channels/perspective-after.png) |
+
+### Summary of Changes
+
+- **Deep Channel UI & Navigation**
+  - Added `Row::DeepChannel` with a horizontal stacked avatar strip (`DEEP_AVATAR_MAX = 5`) and `+N` overflow counter across the entire channel subtree (including nested Deep Channels).
+  - Added `TreeState` root-perspective tracking (`root`, `enter_deep`, `leave_deep`, `sync`) that automatically enters a Deep Channel on join, preserves manual back-navigation without disconnecting voice, re-enters on double-clicking the already-joined Deep Channel, and falls back gracefully if the channel is deleted or unflagged.
+  - Added the Deep Channel root header (`ChevronLeft` back button with parent tooltip, nested breadcrumb trail, double-click to rejoin the root voice room, `+` quick-create subchannel button, and full channel context menu).
+  - Added the Deep Channel toggle to the Create/Edit Channel dialog (automatically pairing with permanent channels) and localized all new strings across all 7 languages (`de`, `en`, `es`, `fr`, `it`, `nl`, `pt-BR`).
+  - Added `--view deep` and `--view deep-innen` screenshot scenes for `--shot`.
+- **Protocol, Server & Storage**
+  - Added `is_deep: bool` to `ChannelDto`, `CreateChannel`, and `EditChannel`, added `Rights::may_set_deep_channel` (Admin/Owner on permanent channels, excluding spacers), and raised `Wire::VERSION` from `31` to `32`.
+  - Added the `is_deep INTEGER NOT NULL DEFAULT 0` column to the `channels` table in `server.sqlar` with an automatic forward migration (`PRAGMA table_info` + `ALTER TABLE`) for existing archives.
+  - Documented in `CLAUDE.md`, `docs/techstack.md`, and `README.md` that schema compatibility with the legacy .NET/C# server is no longer a goal.
+
 ## v0.3.3 — 2026-12-17
 
 Cinema usability release: adds true OS borderless fullscreen with auto-hiding controls and a detachable pop-out video window for multi-monitor setups. Compatible with `v0.3.0`–`v0.3.2` (wire version stays at 31).
