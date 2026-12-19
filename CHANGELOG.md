@@ -2,6 +2,21 @@
 
 All notable changes to **echo** are documented in this file.
 
+## v0.4.5 — 2026-12-19
+
+Brings the Cinema video performance and resilience improvements to screen sharing, deduplicates video flow control across both features, and adds live quality selection for shared desktop streams.
+
+### Summary of Changes
+
+- **Faster, Parallel BGRA → I420 Conversion (`echo-media`)**
+  - Added a direct 1:1 fast path (no floating-point scaling or division when source and target dimensions match), precomputed integer downscaling spans (`ScalePlan`), and 4-strip thread-scoped parallelism (`std::thread::scope`) to `bgra_to_i420`, matching `i420_to_bgra`.
+- **2-Stage Screen Sharing Pipeline & Zero-Copy Local Preview**
+  - Split screen sharing into decoupled `echo-screen-prep` (parallel BGRA → I420 into recycled `I420` buffers) and `echo-screen-encode` (`VideoEncoder` + `VideoUplink`) stages so conversion and encoding overlap instead of blocking each other on a single thread.
+  - Passed captured BGRA frames zero-copy directly to the local own-screen preview stage (avoiding the `BGRA → I420 → BGRA` round-trip while keeping `i420_to_bgra` as a still-frame fallback).
+- **Shared Video Flow Control & Live Screen Quality Selection**
+  - Extracted shared `KeyframeGate`, `KeyframeCooldown` (750 ms upload-drop keyframe storm protection), and `VideoQuality::to_u8` / `from_u8` into `echo-media::video`, eliminating duplicated gate/cooldown logic across Cinema and Screen senders/viewers.
+  - Reused the Cinema quality dropdown in the main and pop-out stage headers for `StageRole::OwnScreen`, allowing live switching between `480p`, `720p`, `1080p`, and `Source` while sharing your screen.
+
 ## v0.4.4 — 2026-12-19
 
 Makes minimizing to the taskbar/system tray when closing the window configurable in Client Settings (disabled by default).
