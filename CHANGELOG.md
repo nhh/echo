@@ -2,7 +2,7 @@
 
 All notable changes to **echo** are documented in this file.
 
-## Unreleased — Unified Reactions, Multiline Chat & Mobile/Desktop UI Polish
+## v0.4.1 — 2026-12-19
 
 Unifies the reaction bar and emoji picker across Chat, Timeline, and Thread views, enables multiline chat messages with automatic line wrapping and `Shift+Enter` line breaks, and streamlines the sidebar and narrow/mobile navigation into a single icon tab bar.
 
@@ -17,7 +17,7 @@ Unifies the reaction bar and emoji picker across Chat, Timeline, and Thread view
   - Normalized `\r\n` / `\r` line endings on send and render so pasted multiline text and multi-line links preserve line breaks and paragraphs.
 - **Sidebar & Mobile Layout Polish**
   - Consolidated the stacked narrow/mobile tab bars (`Channels | Chat` above a separate app bar) into **one** horizontal icon tab bar (`#` Channels, Timeline, Chat, Files, Cinema with live dot).
-  - Moved the voice activation level meter (without label, with clean vertical padding) directly beneath the sidebar action buttons, leaving the username and status cleanly centered in `self_bar` under the channel tree.
+  - Moved the voice activation level meter (without label, with clean vertical padding) directly beneath the sidebar action buttons, and dropped the redundant online transmit-mode subtitle beneath the username in `self_bar` (keeping Away and Offline indicators).
   - Removed `justify_between` stretching and the redundant screen-share button from the sidebar action bar (screen sharing lives in the Stream/Cinema menu).
   - Increased narrow server/channel header height from `52 px` to `56 px` with explicit vertical padding so the server avatar and name have comfortable breathing room in mobile view.
 
@@ -42,7 +42,7 @@ Left-aligned action buttons without `justify_between` or the duplicate screen-sh
 | ![Old desktop action bar stretched across sidebar](docs/changelog/ui-polish-v2/desktop-sidebar-before.png) | ![Compact desktop action bar with voice meter underneath](docs/changelog/ui-polish-v2/desktop-sidebar-after.png) |
 
 #### Self Bar & Multiline Chat Input Footer
-Username and mode stay cleanly centered in `self_bar` below the tree, aligned with the new multiline `Textarea` chat input bar.
+Username stays cleanly centered in `self_bar` below the tree (without the redundant online transmit-mode subtitle), aligned with the new multiline `Textarea` chat input bar.
 
 | Before | After |
 | :---: | :---: |
