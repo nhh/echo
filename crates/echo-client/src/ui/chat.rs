@@ -20,7 +20,7 @@ use gpui_kit::component::menu::ContextMenuExt as _;
 use gpui_kit::component::menu::PopupMenuItem;
 use gpui_kit::component::popover::Popover;
 use gpui_kit::component::tab::{Tab, TabBar};
-use gpui_kit::component::{ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _};
+use gpui_kit::component::{ActiveTheme as _, Disableable as _, Icon, Sizable as _};
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::{
     AnyElement, App, AppContext as _, ClipboardEntry, ClipboardItem, Context, Entity, EventEmitter,
@@ -32,6 +32,7 @@ use gpui_kit::{
 use time::{Date, OffsetDateTime, UtcOffset};
 
 use super::emoji_picker::{EmojiPicker, Picked};
+use super::image_grid;
 use super::layout;
 use super::reactions::{self, CustomEmojis, PickerTrigger};
 use super::typography::Typography as _;
@@ -53,10 +54,7 @@ const IMAGE_MAX_H: f32 = 280.0;
 /// Gruppe einer Zeile im Verlauf, fuer den Knopf, der beim Darueberfahren
 /// erscheint.
 const LINE_GROUP: &str = "chat-line";
-/// Kacheln einer Galerie; die letzte zeigt "+n".
-const GALLERY_TILES: usize = 4;
 const TILE_H: f32 = 136.0;
-const TILE_GAP: f32 = 4.0;
 /// So nah am Ende gilt der Verlauf noch als "unten".
 const STICK_SLACK: f32 = 4.0;
 /// Deckkraft von Hintergrund und Rahmen eines Anstups-Hinweises.
@@ -786,7 +784,7 @@ impl ChatPane {
             .flex_1()
             .min_h_0()
             .drag_over::<ExternalPaths>(|style, _, _, cx| {
-                style.bg(cx.theme().primary.opacity(0.08))
+                style.bg(cx.theme().primary.opacity(layout::DROP_AREA_TINT))
             })
             .on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| {
                 this.send_images(paths.paths().to_vec(), cx);
@@ -937,7 +935,7 @@ fn picture(line: &ChatLine, state: &ChatImageState, cx: &Context<ChatPane>) -> A
             .items_center()
             .justify_center()
             .bg(cx.theme().muted)
-            .child(Icon::new(IconName::LoaderCircle).text_color(cx.theme().muted_foreground))
+            .child(image_grid::state_icon(true, cx))
             .into_any_element(),
         ChatImageState::Failed(reason) => h_flex()
             .gap_2()
@@ -956,101 +954,25 @@ fn gallery(
     items: &[(ChatLine, ChatImageState)],
     cx: &Context<ChatPane>,
 ) -> AnyElement {
-    let (shown, more) = gallery_tiles(items.len());
-    let ready: Vec<PathBuf> = items
-        .iter()
-        .filter_map(|(_, s)| match s {
-            ChatImageState::Ready(p) => Some(p.clone()),
-            _ => None,
-        })
-        .collect();
-    let mut grid = v_flex()
-        .id(("gallery", index))
+    let states: Vec<ChatImageState> = items.iter().map(|(_, s)| s.clone()).collect();
+    let pane = cx.entity().downgrade();
+    let on_open: Rc<image_grid::OpenImageFn> = Rc::new(move |images, at, _, cx| {
+        let _ = pane.update(cx, |_, cx| {
+            cx.emit(ChatEvent::View { images, index: at });
+        });
+    });
+    div()
         .mt_1()
         .w(px(IMAGE_MAX_W))
         .max_w_full()
-        .gap(px(TILE_GAP));
-    for (row_idx, chunk) in items[..shown].chunks(2).enumerate() {
-        let mut row = h_flex().w_full().gap(px(TILE_GAP));
-        for (offset, (line, state)) in chunk.iter().enumerate() {
-            let i = row_idx * 2 + offset;
-            let tile = div()
-                .id(("tile", i))
-                .relative()
-                .flex_1()
-                .min_w_0()
-                .h(px(TILE_H))
-                .rounded_md()
-                .border_1()
-                .border_color(cx.theme().border)
-                .overflow_hidden()
-                .bg(cx.theme().muted)
-                .flex()
-                .items_center()
-                .justify_center();
-            let tile = match state {
-                ChatImageState::Ready(path) => {
-                    let at = ready.iter().position(|p| p == path).unwrap_or(0);
-                    let images = ready.clone();
-                    tile.cursor_pointer()
-                        .on_click(cx.listener(move |_, _, _, cx| {
-                            cx.emit(ChatEvent::View {
-                                images: images.clone(),
-                                index: at,
-                            });
-                        }))
-                        .child(
-                            img(path.clone())
-                                // Mit Id spielt GPUI ein GIF ab, ohne nur das erste Bild.
-                                .id(("chat-tile-img", line.seq.unsigned_abs()))
-                                .absolute()
-                                .inset_0()
-                                .size_full()
-                                .object_fit(ObjectFit::Cover),
-                        )
-                }
-                ChatImageState::Loading => tile.child(
-                    Icon::new(IconName::LoaderCircle).text_color(cx.theme().muted_foreground),
-                ),
-                ChatImageState::Failed(_) => tile
-                    .child(Icon::new(IconName::ImageOff).text_color(cx.theme().muted_foreground)),
-            };
-            let last = i + 1 == shown;
-            row = row.child(tile.when(last && more > 0, |t| {
-                t.child(
-                    div()
-                        .absolute()
-                        .inset_0()
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .bg(gpui_kit::black().opacity(0.55))
-                        .text_color(gpui_kit::white())
-                        .text_xl()
-                        .font_semibold()
-                        .child(format!("+{more}")),
-                )
-            }));
-        }
-        if chunk.len() == 1 {
-            row = row.child(div().flex_1().min_w_0());
-        }
-        grid = grid.child(row);
-    }
-    grid.into_any_element()
-}
-
-/// Wie viele Kacheln eine Galerie zeigt und wie viele Bilder dahinter
-/// warten.
-#[must_use]
-pub(crate) fn gallery_tiles(count: usize) -> (usize, usize) {
-    let shown = count.min(GALLERY_TILES);
-    let more = if count > GALLERY_TILES {
-        count - GALLERY_TILES + 1
-    } else {
-        0
-    };
-    (shown, more)
+        .child(image_grid::render(
+            &format!("chat-gallery-{index}"),
+            &states,
+            TILE_H,
+            &on_open,
+            cx,
+        ))
+        .into_any_element()
 }
 
 /// Oeffnet ein Chatbild im Bildbetrachter des Systems; die Kopie mit Endung

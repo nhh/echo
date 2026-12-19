@@ -4,11 +4,15 @@
 //! Dialog-Fusszeilen folgen demselben Raster.
 
 use gpui_kit::assets::IconName;
+use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::{ActiveTheme as _, Icon, h_flex, v_flex};
 use gpui_kit::{
-    App, Div, ElementId, InteractiveElement as _, ParentElement as _, Pixels, Stateful,
-    StatefulInteractiveElement as _, Styled as _, div, px,
+    AnyElement, App, Div, ElementId, Hsla, InteractiveElement as _, IntoElement,
+    ParentElement as _, Pixels, SharedString, Stateful, StatefulInteractiveElement as _,
+    Styled as _, Window, div, px,
 };
+
+use super::typography::Typography as _;
 
 /// Hoehe der oberen Leisten (Serverkopf und Kanalkopf), damit ihre
 /// Trennlinien buendig durchlaufen.
@@ -60,6 +64,10 @@ pub(super) const BUBBLE_MAX_W: f32 = 760.0;
 /// Toenung und Rand eigener Nachrichten und Reaktionen.
 pub(super) const OWN_TINT: f32 = 0.12;
 pub(super) const OWN_BORDER_TINT: f32 = 0.28;
+/// Leichte Flaechentoenung beim Ziehen von Dateien ueber grosse Bereiche
+/// (Chat, Dateibereich) und gezielte Ablageziele (Ordner, Pfadstufen).
+pub(super) const DROP_AREA_TINT: f32 = 0.08;
+pub(super) const DROP_TARGET_TINT: f32 = 0.15;
 
 /// Reaktions-Pille und eigenes Emoji darin (Chat, Posts, Kommentare).
 pub(super) const REACTION_H: f32 = 26.0;
@@ -67,6 +75,11 @@ pub(super) const REACTION_IMAGE: f32 = 18.0;
 
 /// Kantenlaenge der Plakette in leeren Ansichten (Dateien, Bildschirm).
 pub(super) const EMPTY_BADGE: f32 = 48.0;
+/// Hoechstbreite des Hinweistexts in Leerzustaenden und Statuskarten.
+pub(super) const EMPTY_TEXT_W: f32 = 400.0;
+/// Fester Platz fuer Titelzeile, Fusszeile und Aussenrand eines Dialogs;
+/// alles darueber darf in `dialog_scroll` scrollen.
+pub(super) const DIALOG_CHROME_H: f32 = 200.0;
 /// Gruener Punkt fuer aktive Bildschirm-Streams in der App-Leiste.
 pub(super) const LIVE_DOT: f32 = 8.0;
 /// Hoehe eines senkrechten Trennstrichs in Kopfleisten.
@@ -109,6 +122,105 @@ pub(super) fn header_divider(cx: &App) -> Div {
         .h(px(HEADER_DIVIDER_H))
         .flex_none()
         .bg(cx.theme().border)
+}
+
+/// Einheitliche Kopfleiste (Serverkopf und Kanalkopf): gleiche Hoehe,
+/// vertikaler Innenabstand und untere Trennlinie.
+pub(super) fn header_bar(narrow: bool, border: Hsla) -> Div {
+    h_flex()
+        .h(bar_header_h(narrow))
+        .flex_none()
+        .py_1p5()
+        .gap_3()
+        .items_center()
+        .border_b_1()
+        .border_color(border)
+}
+
+/// Einheitliche Fussleiste (Eigenleiste und Dateifuss): feste Hoehe,
+/// mittige Ausrichtung und obere Trennlinie.
+pub(super) fn footer_bar(border: Hsla) -> Div {
+    h_flex()
+        .h(px(BAR_FOOTER_H))
+        .flex_none()
+        .items_center()
+        .border_t_1()
+        .border_color(border)
+}
+
+/// Einheitliche Karte mit Rahmen, Rundung, Hintergrund und Innenabstand
+/// (Timeline-Composer, Post-Karten).
+pub(super) fn card(cx: &App) -> Div {
+    v_flex()
+        .px(px(CARD_PAD_X))
+        .py(px(CARD_PAD_Y))
+        .rounded_lg()
+        .border_1()
+        .border_color(cx.theme().border)
+        .bg(cx.theme().background)
+}
+
+/// Leise Abschnitts-Ueberschrift mit feiner unterer Trennlinie
+/// (Favoriten-Liste, Einstellungs-Abschnitte).
+pub(super) fn section_header(label: impl Into<SharedString>, cx: &App) -> Div {
+    div()
+        .flex_none()
+        .pb_2()
+        .border_b_1()
+        .border_color(cx.theme().border)
+        .section(cx)
+        .child(label.into())
+}
+
+/// Zentrierter Leerzustand mit Symbol-Plakette, Titel und erklaerendem
+/// Inhalt (Dateibereich, Stream-Galerie, Pop-out-Platzhalter, Timeline).
+pub(super) fn empty_state(
+    icon: IconName,
+    title: impl Into<SharedString>,
+    body: impl IntoElement,
+    cx: &App,
+) -> Div {
+    v_flex()
+        .size_full()
+        .p_6()
+        .gap_2p5()
+        .items_center()
+        .justify_center()
+        .child(empty_badge(icon, cx))
+        .child(div().strong().text_center().child(title.into()))
+        .child(
+            div()
+                .max_w(px(EMPTY_TEXT_W))
+                .text_center()
+                .note(cx)
+                .child(body),
+        )
+}
+
+/// Zentrierter Ladezustand mit Spinner.
+pub(super) fn loading_state() -> AnyElement {
+    v_flex()
+        .size_full()
+        .p_6()
+        .items_center()
+        .justify_center()
+        .child(Spinner::new())
+        .into_any_element()
+}
+
+/// Hoechsthoehe fuer scrollbare Dialog-Inhalte im aktuellen Fenster.
+pub(super) fn dialog_max_h(window: &Window) -> Pixels {
+    (window.viewport_size().height - px(DIALOG_CHROME_H)).max(px(120.0))
+}
+
+/// Scrollbarer Dialog-Inhalt, damit lange Formulare auf schmalen oder
+/// niedrigen Fenstern nicht abgeschnitten werden.
+pub(super) fn dialog_scroll(id: impl Into<ElementId>, window: &Window) -> Stateful<Div> {
+    v_flex()
+        .id(id)
+        .max_h(dialog_max_h(window))
+        .pb_2()
+        .overflow_y_scroll()
 }
 
 /// Einheitliche Fusszeile fuer Dialoge: feine Trennlinie oben, rechtsbuendige
@@ -177,6 +289,8 @@ mod tests {
         const {
             assert!(LIST_PAD_Y >= 8.0);
             assert!(LIST_ROW_PAD_Y >= 6.0);
+            assert!(DROP_AREA_TINT > 0.0 && DROP_AREA_TINT < DROP_TARGET_TINT);
+            assert!(EMPTY_TEXT_W > 0.0 && DIALOG_CHROME_H > 0.0);
         }
     }
 }

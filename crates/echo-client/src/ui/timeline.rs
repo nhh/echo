@@ -126,12 +126,7 @@ impl ClientView {
     }
 
     fn attach_images(window: &mut Window, cx: &mut Context<Self>) {
-        let picked = cx.prompt_for_paths(PathPromptOptions {
-            files: true,
-            directories: false,
-            multiple: true,
-            prompt: Some(t!("ui_timeline.attach_images").into()),
-        });
+        let picked = cx.prompt_for_paths(image_prompt_options());
         cx.spawn_in(window, async move |this, cx| {
             if let Ok(Ok(Some(paths))) = picked.await {
                 let _ = this.update(cx, |v, cx| {
@@ -183,6 +178,8 @@ pub(super) fn render(
     }
     column = column.child(if !timeline.loaded() {
         div()
+            .py_6()
+            .text_center()
             .note(cx)
             .child(t!("ui_timeline.loading"))
             .into_any_element()
@@ -202,11 +199,15 @@ pub(super) fn render(
             .is_none()
     {
         div()
+            .py_6()
+            .text_center()
             .note(cx)
             .child(t!("ui_timeline.no_posts_in_channel"))
             .into_any_element()
     } else if timeline.posts().is_empty() {
         div()
+            .py_6()
+            .text_center()
             .note(cx)
             .child(t!("ui_timeline.no_posts"))
             .into_any_element()
@@ -356,32 +357,17 @@ fn filter_choices(view: &ClientView) -> Vec<(ChannelFilter, String)> {
 
 fn composer(view: &ClientView, cx: &mut Context<ClientView>) -> AnyElement {
     let ui = &view.timeline_ui;
-    let mut chips = h_flex().gap_1().flex_wrap();
-    for (i, path) in ui.attached.iter().enumerate() {
-        chips = chips.child(
-            Button::new(("attached", i))
-                .xsmall()
-                .outline()
-                .label(file_name(path))
-                .icon(IconName::X)
-                .tooltip(t!("ui_timeline.remove"))
-                .on_click(cx.listener(move |v, _, _, cx| {
-                    if i < v.timeline_ui.attached.len() {
-                        v.timeline_ui.attached.remove(i);
-                    }
-                    cx.notify();
-                })),
-        );
-    }
-    v_flex()
+    let chips = attached_chips("attached", &ui.attached, |i| {
+        cx.listener(move |v, _, _, cx| {
+            if i < v.timeline_ui.attached.len() {
+                v.timeline_ui.attached.remove(i);
+            }
+            cx.notify();
+        })
+    });
+    layout::card(cx)
         .id("composer")
         .gap_3()
-        .px(px(layout::CARD_PAD_X))
-        .py(px(layout::CARD_PAD_Y))
-        .rounded_lg()
-        .border_1()
-        .border_color(cx.theme().border)
-        .bg(cx.theme().background)
         .on_drop(cx.listener(|v, paths: &ExternalPaths, _, cx| {
             v.timeline_ui.attached.extend(paths.paths().iter().cloned());
             cx.notify();
@@ -439,14 +425,8 @@ fn card(
     } else {
         t!("ui_timeline.comment").into_owned()
     };
-    v_flex()
+    layout::card(cx)
         .gap(px(CARD_GAP))
-        .px(px(layout::CARD_PAD_X))
-        .py(px(layout::CARD_PAD_Y))
-        .rounded_lg()
-        .border_1()
-        .border_color(cx.theme().border)
-        .bg(cx.theme().background)
         .child(post_body(post, look, actions, cx))
         .when(total > 0, |col| col.child(comments))
         .child(
@@ -534,12 +514,7 @@ impl ThreadPane {
     }
 
     fn attach_images(window: &mut Window, cx: &mut Context<Self>) {
-        let picked = cx.prompt_for_paths(PathPromptOptions {
-            files: true,
-            directories: false,
-            multiple: true,
-            prompt: Some(t!("ui_timeline.attach_images").into()),
-        });
+        let picked = cx.prompt_for_paths(image_prompt_options());
         cx.spawn_in(window, async move |this, cx| {
             if let Ok(Ok(Some(paths))) = picked.await {
                 let _ = this.update(cx, |this, cx| {
@@ -553,23 +528,14 @@ impl ThreadPane {
 
     /// Eingabe, angehaengte Bilder und die Knoepfe darunter.
     fn composer(&self, cx: &mut Context<Self>) -> AnyElement {
-        let mut chips = h_flex().gap_1().flex_wrap();
-        for (i, path) in self.attached.iter().enumerate() {
-            chips = chips.child(
-                Button::new(("comment-attached", i))
-                    .xsmall()
-                    .outline()
-                    .label(file_name(path))
-                    .icon(IconName::X)
-                    .tooltip(t!("ui_timeline.remove"))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        if i < this.attached.len() {
-                            this.attached.remove(i);
-                        }
-                        cx.notify();
-                    })),
-            );
-        }
+        let chips = attached_chips("comment-attached", &self.attached, |i| {
+            cx.listener(move |this, _, _, cx| {
+                if i < this.attached.len() {
+                    this.attached.remove(i);
+                }
+                cx.notify();
+            })
+        });
         v_flex()
             .id("comment-composer")
             .pt_3()
@@ -676,6 +642,37 @@ impl Render for ThreadPane {
             .child(composer)
             .into_any_element()
     }
+}
+
+fn image_prompt_options() -> PathPromptOptions {
+    PathPromptOptions {
+        files: true,
+        directories: false,
+        multiple: true,
+        prompt: Some(t!("ui_timeline.attach_images").into()),
+    }
+}
+
+/// Einheitliche Chip-Leiste fuer angehaengte Bilder im Post- und Kommentar-Composer.
+fn attached_chips<F, H>(prefix: &'static str, attached: &[PathBuf], mut on_remove: F) -> AnyElement
+where
+    F: FnMut(usize) -> H,
+    H: Fn(&gpui_kit::ClickEvent, &mut Window, &mut App) + 'static,
+{
+    let mut chips = h_flex().gap_1().flex_wrap();
+    for (i, path) in attached.iter().enumerate() {
+        let remove = on_remove(i);
+        chips = chips.child(
+            Button::new((prefix, i))
+                .xsmall()
+                .outline()
+                .label(file_name(path))
+                .icon(IconName::X)
+                .tooltip(t!("ui_timeline.remove"))
+                .on_click(remove),
+        );
+    }
+    chips.into_any_element()
 }
 
 fn file_name(path: &std::path::Path) -> String {

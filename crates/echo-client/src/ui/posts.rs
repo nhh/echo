@@ -11,7 +11,7 @@ use echo_core::timeline::{Comment, Post};
 use echo_core::{ChatArchive, ChatImage, ChatImageState, Reaction};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::{
     AnyElement, App, ElementId, Entity, InteractiveElement as _, IntoElement, ObjectFit,
     ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
@@ -21,6 +21,7 @@ use time::{OffsetDateTime, UtcOffset};
 
 use super::chat::linked_text;
 use super::emoji_picker::EmojiPicker;
+use super::image_grid;
 use super::layout;
 use super::reactions::{self, PickerTrigger};
 use super::typography::Typography as _;
@@ -35,9 +36,6 @@ const TILE_H: f32 = 180.0;
 const SINGLE_MAX_H: f32 = 360.0;
 const COMMENT_SINGLE_MAX_H: f32 = 220.0;
 const COMMENT_TILE_H: f32 = 128.0;
-const TILE_GAP: f32 = 4.0;
-/// Kacheln einer Bildergruppe; die letzte zeigt "+n".
-const TILES: usize = 4;
 /// Abstand zwischen Kreis und Name/Zeit im Kopf.
 const HEAD_GAP: f32 = 10.0;
 /// Abstand zwischen Name und Zeit; beide stehen auf einer Grundlinie.
@@ -338,14 +336,14 @@ fn images(
     cx: &App,
 ) -> AnyElement {
     let states: Vec<_> = pictures.iter().map(|i| look.image(i)).collect();
-    let ready: Vec<PathBuf> = states
-        .iter()
-        .filter_map(|s| match s {
-            ChatImageState::Ready(p) => Some(p.clone()),
-            _ => None,
-        })
-        .collect();
     if states.len() == 1 {
+        let ready: Vec<PathBuf> = states
+            .iter()
+            .filter_map(|s| match s {
+                ChatImageState::Ready(p) => Some(p.clone()),
+                _ => None,
+            })
+            .collect();
         return single_image(
             key,
             pictures.first(),
@@ -356,34 +354,7 @@ fn images(
             cx,
         );
     }
-    let shown = states.len().min(TILES);
-    let more = states.len().saturating_sub(TILES);
-    let mut grid = v_flex()
-        .id(ElementId::Name(SharedString::from(format!("{key}-images"))))
-        .w_full()
-        .gap(px(TILE_GAP));
-    for (row_idx, chunk) in states[..shown].chunks(2).enumerate() {
-        let mut row = h_flex().w_full().gap(px(TILE_GAP));
-        for (offset, state) in chunk.iter().enumerate() {
-            let i = row_idx * 2 + offset;
-            let badge = (i + 1 == shown && more > 0).then_some(more);
-            row = row.child(image_tile(
-                key,
-                i,
-                state,
-                &ready,
-                bounds.tile_h,
-                badge,
-                actions,
-                cx,
-            ));
-        }
-        if chunk.len() == 1 {
-            row = row.child(div().flex_1().min_w_0());
-        }
-        grid = grid.child(row);
-    }
-    grid.into_any_element()
+    image_grid::render(key, &states, bounds.tile_h, &actions.view, cx)
 }
 
 fn single_image(
@@ -433,83 +404,9 @@ fn single_image(
                         .object_fit(ObjectFit::Contain),
                 )
         }
-        ChatImageState::Loading => {
-            frame.child(Icon::new(IconName::LoaderCircle).text_color(cx.theme().muted_foreground))
-        }
-        ChatImageState::Failed(_) => {
-            frame.child(Icon::new(IconName::ImageOff).text_color(cx.theme().muted_foreground))
-        }
+        ChatImageState::Loading => frame.child(image_grid::state_icon(true, cx)),
+        ChatImageState::Failed(_) => frame.child(image_grid::state_icon(false, cx)),
     }
-    .into_any_element()
-}
-
-#[allow(clippy::too_many_arguments)]
-fn image_tile(
-    key: &str,
-    i: usize,
-    state: &ChatImageState,
-    ready: &[PathBuf],
-    tile_h: f32,
-    more: Option<usize>,
-    actions: &PostActions,
-    cx: &App,
-) -> AnyElement {
-    let tile = div()
-        .id(ElementId::Name(SharedString::from(format!(
-            "{key}-tile-{i}"
-        ))))
-        .relative()
-        .flex_1()
-        .min_w_0()
-        .h(px(tile_h))
-        .rounded_md()
-        .border_1()
-        .border_color(cx.theme().border)
-        .overflow_hidden()
-        .bg(cx.theme().muted)
-        .flex()
-        .items_center()
-        .justify_center();
-    let tile = match state {
-        ChatImageState::Ready(path) => {
-            let at = ready.iter().position(|p| p == path).unwrap_or(0);
-            let (all, view) = (ready.to_vec(), Rc::clone(&actions.view));
-            tile.cursor_pointer()
-                .on_click(move |_, window, cx| view(all.clone(), at, window, cx))
-                .child(
-                    img(path.clone())
-                        // Mit Id spielt GPUI ein GIF ab, ohne nur das erste Bild.
-                        .id(ElementId::Name(SharedString::from(format!(
-                            "{key}-img-{i}"
-                        ))))
-                        .absolute()
-                        .inset_0()
-                        .size_full()
-                        .object_fit(ObjectFit::Cover),
-                )
-        }
-        ChatImageState::Loading => {
-            tile.child(Icon::new(IconName::LoaderCircle).text_color(cx.theme().muted_foreground))
-        }
-        ChatImageState::Failed(_) => {
-            tile.child(Icon::new(IconName::ImageOff).text_color(cx.theme().muted_foreground))
-        }
-    };
-    tile.when_some(more, |t, extra| {
-        t.child(
-            div()
-                .absolute()
-                .inset_0()
-                .flex()
-                .items_center()
-                .justify_center()
-                .bg(gpui_kit::black().opacity(0.55))
-                .text_color(gpui_kit::white())
-                .text_xl()
-                .font_semibold()
-                .child(format!("+{extra}")),
-        )
-    })
     .into_any_element()
 }
 

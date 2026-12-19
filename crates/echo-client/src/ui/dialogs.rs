@@ -177,14 +177,7 @@ impl Render for ConnectForm {
                 ),
             );
         }
-        let header = div()
-            .flex_none()
-            .px_2()
-            .pb_2()
-            .border_b_1()
-            .border_color(cx.theme().border)
-            .section(cx)
-            .child(t!("ui_dialogs.favorites"));
+        let header = layout::section_header(t!("ui_dialogs.favorites"), cx).px_2();
         let list = v_flex().border_color(cx.theme().border).child(header);
         // Schmal stehen die Favoriten ueber dem Formular statt daneben.
         let list = if narrow {
@@ -198,36 +191,41 @@ impl Render for ConnectForm {
                 .border_r_1()
                 .child(div().flex_1().min_h_0().child(items))
         };
-        let layout = if narrow {
-            v_flex()
+        let form = Form::new()
+            .child(
+                Field::new()
+                    .label(t!("ui_dialogs.name").into_owned())
+                    .child(Input::new(&self.name)),
+            )
+            .child(
+                Field::new()
+                    .label(t!("ui_dialogs.address").into_owned())
+                    .child(Input::new(&self.address)),
+            )
+            .child(
+                Field::new()
+                    .label(t!("ui_dialogs.nickname").into_owned())
+                    .child(Input::new(&self.nickname)),
+            )
+            .child(
+                Field::new()
+                    .label(t!("ui_dialogs.server_password").into_owned())
+                    .child(Input::new(&self.password).mask_toggle()),
+            );
+        if narrow {
+            layout::dialog_scroll("connect-body", window)
+                .gap_4()
+                .child(list)
+                .child(form)
+                .into_any_element()
         } else {
-            h_flex().items_stretch()
-        };
-        layout.gap_4().child(list).child(
-            div().flex_1().child(
-                Form::new()
-                    .child(
-                        Field::new()
-                            .label(t!("ui_dialogs.name").into_owned())
-                            .child(Input::new(&self.name)),
-                    )
-                    .child(
-                        Field::new()
-                            .label(t!("ui_dialogs.address").into_owned())
-                            .child(Input::new(&self.address)),
-                    )
-                    .child(
-                        Field::new()
-                            .label(t!("ui_dialogs.nickname").into_owned())
-                            .child(Input::new(&self.nickname)),
-                    )
-                    .child(
-                        Field::new()
-                            .label(t!("ui_dialogs.server_password").into_owned())
-                            .child(Input::new(&self.password).mask_toggle()),
-                    ),
-            ),
-        )
+            h_flex()
+                .items_stretch()
+                .gap_4()
+                .child(list)
+                .child(div().flex_1().child(form))
+                .into_any_element()
+        }
     }
 }
 

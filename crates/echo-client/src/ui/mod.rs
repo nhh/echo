@@ -18,6 +18,7 @@ mod emoji_picker;
 mod files;
 mod gallery;
 mod image_cache;
+mod image_grid;
 mod layout;
 pub(crate) mod palette;
 mod people_dialog;

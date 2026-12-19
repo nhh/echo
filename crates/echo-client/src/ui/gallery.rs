@@ -28,7 +28,6 @@ const THUMB_NARROW_H: f32 = 196.0;
 const THUMB_ICON: f32 = 44.0;
 const THUMB_ICON_OPACITY: f32 = 0.35;
 const PLAY_BADGE: f32 = 52.0;
-const EMPTY_TEXT_W: f32 = 400.0;
 const BADGE_BG: u32 = 0x0000_00cc;
 const ON_VIDEO: u32 = 0x00ff_ffff;
 const CARD_GROUP: &str = "stream-card";
@@ -278,26 +277,14 @@ fn start_button(cx: &mut Context<ClientView>) -> AnyElement {
 
 /// Noch streamt niemand im Kanal.
 fn empty(cx: &mut Context<ClientView>) -> AnyElement {
-    v_flex()
-        .flex_1()
-        .min_h_0()
-        .size_full()
-        .items_center()
-        .justify_center()
-        .p_6()
-        .gap_3()
-        .child(layout::empty_badge(IconName::Clapperboard, cx))
-        .child(div().strong().child(t!("ui_cinema.empty_heading")))
-        .child(
-            div()
-                .max_w(px(EMPTY_TEXT_W))
-                .text_center()
-                .text_sm()
-                .note(cx)
-                .child(t!("ui_cinema.empty_hint")),
-        )
-        .child(start_button(cx))
-        .into_any_element()
+    layout::empty_state(
+        IconName::Clapperboard,
+        t!("ui_cinema.empty_heading"),
+        t!("ui_cinema.empty_hint"),
+        cx,
+    )
+    .child(div().mt_1().child(start_button(cx)))
+    .into_any_element()
 }
 
 #[cfg(test)]

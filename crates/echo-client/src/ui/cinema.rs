@@ -41,7 +41,6 @@ pub(super) const SEEK_SCALE: f32 = 1_000.0;
 pub(super) const VOLUME_SLIDER_W: f32 = 88.0;
 pub(super) const SEEK_STEP_MS: u64 = 10_000;
 const CLOCK_W: f32 = 54.0;
-const POPPED_OUT_HINT_W: f32 = 380.0;
 pub(super) const THEATER_BG: u32 = 0x000b_0c10;
 /// Nach so langer Mausruhe blenden sich die Leisten im Vollbild aus.
 pub(super) const CONTROLS_HIDE_DELAY: Duration = Duration::from_millis(2_500);
@@ -649,49 +648,34 @@ fn popped_out_stage(
         .justify_center()
         .p(super::app_inset(narrow))
         .child(
-            v_flex()
-                .size_full()
-                .items_center()
-                .justify_center()
-                .gap_3()
-                .rounded_lg()
-                .border_1()
-                .border_color(cx.theme().border)
-                .bg(cx.theme().secondary)
-                .p_6()
-                .child(layout::empty_badge(IconName::PictureInPicture2, cx))
-                .child(
-                    div()
-                        .text_base()
-                        .strong()
-                        .text_center()
-                        .child(t!("ui_cinema.popped_out_title")),
-                )
-                .child(
-                    div()
-                        .max_w(px(POPPED_OUT_HINT_W))
-                        .text_center()
-                        .note(cx)
-                        .child(t!("ui_cinema.popped_out_hint")),
-                )
-                .child(
-                    h_flex()
-                        .mt_2()
-                        .gap_2()
-                        .child(
-                            Button::new("cinema-focus-popout")
-                                .primary()
-                                .icon(IconName::AppWindow)
-                                .label(t!("ui_cinema.focus_window"))
-                                .on_click(cx.listener(|v, _, _, cx| v.focus_popout(cx))),
-                        )
-                        .child(
-                            Button::new("cinema-dock-back")
-                                .icon(IconName::PictureInPicture)
-                                .label(t!("ui_cinema.dock_back"))
-                                .on_click(cx.listener(|v, _, _, cx| v.dock_back_cinema(cx))),
-                        ),
-                ),
+            layout::empty_state(
+                IconName::PictureInPicture2,
+                t!("ui_cinema.popped_out_title"),
+                t!("ui_cinema.popped_out_hint"),
+                cx,
+            )
+            .rounded_lg()
+            .border_1()
+            .border_color(cx.theme().border)
+            .bg(cx.theme().secondary)
+            .child(
+                h_flex()
+                    .mt_2()
+                    .gap_2()
+                    .child(
+                        Button::new("cinema-focus-popout")
+                            .primary()
+                            .icon(IconName::AppWindow)
+                            .label(t!("ui_cinema.focus_window"))
+                            .on_click(cx.listener(|v, _, _, cx| v.focus_popout(cx))),
+                    )
+                    .child(
+                        Button::new("cinema-dock-back")
+                            .icon(IconName::PictureInPicture)
+                            .label(t!("ui_cinema.dock_back"))
+                            .on_click(cx.listener(|v, _, _, cx| v.dock_back_cinema(cx))),
+                    ),
+            ),
         );
     v_flex()
         .id("cinema-stage-popped-out")

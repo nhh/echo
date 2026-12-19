@@ -239,7 +239,7 @@ impl ChannelForm {
 }
 
 impl Render for ChannelForm {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let mut form = Form::new()
             .child(
                 Field::new()
@@ -325,7 +325,7 @@ impl Render for ChannelForm {
             }
             Target::Create { .. } => {}
         }
-        form
+        layout::dialog_scroll("channel-form", window).child(form)
     }
 }
 

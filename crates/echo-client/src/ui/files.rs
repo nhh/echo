@@ -71,7 +71,7 @@ pub(super) fn render(view: &ClientView, narrow: bool, cx: &mut Context<ClientVie
             .child(error.to_owned())
             .into_any_element()
     } else if files.entries().is_empty() && files.is_loading() {
-        loading()
+        layout::loading_state()
     } else if files.entries().is_empty() {
         empty(cx)
     } else if files.is_acting() {
@@ -83,7 +83,9 @@ pub(super) fn render(view: &ClientView, narrow: bool, cx: &mut Context<ClientVie
         .id("files")
         .flex_1()
         .min_h_0()
-        .drag_over::<ExternalPaths>(|style, _, _, cx| style.bg(cx.theme().primary.opacity(0.08)))
+        .drag_over::<ExternalPaths>(|style, _, _, cx| {
+            style.bg(cx.theme().primary.opacity(layout::DROP_AREA_TINT))
+        })
         .on_drop(cx.listener(|this, paths: &ExternalPaths, window, cx| {
             this.client.upload(paths.paths().to_vec());
             this.after_change(window, cx);
@@ -126,34 +128,15 @@ fn busy(table: AnyElement) -> AnyElement {
         .into_any_element()
 }
 
-/// Der Spinner, zentriert wie der leere Zustand.
-fn loading() -> AnyElement {
-    v_flex()
-        .size_full()
-        .p_6()
-        .items_center()
-        .justify_center()
-        .child(Spinner::new())
-        .into_any_element()
-}
-
 fn empty(cx: &mut Context<ClientView>) -> AnyElement {
-    v_flex()
-        .size_full()
-        .p_6()
-        .gap_1()
-        .items_center()
-        .justify_center()
-        .text_color(cx.theme().muted_foreground)
-        .child(layout::empty_badge(IconName::FolderOpen, cx))
-        .child(
-            div()
-                .text_color(cx.theme().foreground)
-                .font_semibold()
-                .child(t!("ui_files.empty")),
-        )
-        .child(
-            h_flex().gap_1().child(t!("ui_files.empty_drop")).child(
+    layout::empty_state(
+        IconName::FolderOpen,
+        t!("ui_files.empty"),
+        h_flex()
+            .justify_center()
+            .gap_1()
+            .child(t!("ui_files.empty_drop"))
+            .child(
                 h_flex()
                     .child(
                         Button::new("files-empty-upload")
@@ -163,8 +146,9 @@ fn empty(cx: &mut Context<ClientView>) -> AnyElement {
                     )
                     .child("."),
             ),
-        )
-        .into_any_element()
+        cx,
+    )
+    .into_any_element()
 }
 
 /// Der Pfad erst im Unterordner: in der Wurzel stuende nur der Kanalname,
@@ -202,7 +186,9 @@ fn breadcrumb(view: &ClientView, narrow: bool, cx: &mut Context<ClientView>) -> 
                         this.after_change(window, cx);
                     }))
             })
-            .drag_over::<DraggedFiles>(|s, _, _, cx| s.bg(cx.theme().primary.opacity(0.15)))
+            .drag_over::<DraggedFiles>(|s, _, _, cx| {
+                s.bg(cx.theme().primary.opacity(layout::DROP_TARGET_TINT))
+            })
             .on_drop(
                 cx.listener(move |this, dragged: &DraggedFiles, window, cx| {
                     this.client.move_files(&dragged.ids, &into);
@@ -592,11 +578,7 @@ fn confirm_delete(
         dialog
             .title(title.clone())
             .w(super::dialog_w(DIALOG_W, window))
-            .child(
-                div()
-                    .text_color(cx.theme().muted_foreground)
-                    .child(body.clone()),
-            )
+            .child(div().note(cx).child(body.clone()))
             .footer(
                 layout::dialog_footer(cx)
                     .child(
@@ -706,13 +688,9 @@ fn ask_name(view: Entity<ClientView>, ask: NameAsk, window: &mut Window, cx: &mu
 fn footer(view: &ClientView, narrow: bool, cx: &mut Context<ClientView>) -> AnyElement {
     let transfers = view.client.transfers();
     let quota = view.client.files().quota();
-    let mut bar = h_flex()
-        .h(px(layout::BAR_FOOTER_H))
-        .flex_none()
+    let mut bar = layout::footer_bar(cx.theme().border)
         .px(super::app_inset(narrow))
         .gap_4()
-        .border_t_1()
-        .border_color(cx.theme().border)
         .text_xs()
         .text_color(cx.theme().muted_foreground);
     if let Some(t) = transfers.shown() {

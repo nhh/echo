@@ -326,7 +326,9 @@ fn draggable(
             cx.notify();
         }))
         // Eintraege des Dateibereichs ziehen in die Wurzel dieses Kanals.
-        .drag_over::<DraggedFiles>(|s, _, _, cx| s.bg(cx.theme().primary.opacity(0.15)))
+        .drag_over::<DraggedFiles>(|s, _, _, cx| {
+            s.bg(cx.theme().primary.opacity(layout::DROP_TARGET_TINT))
+        })
         .on_drop(cx.listener(move |v, dragged: &DraggedFiles, window, cx| {
             v.client.move_files_to_channel(&dragged.ids, id);
             v.after_change(window, cx);

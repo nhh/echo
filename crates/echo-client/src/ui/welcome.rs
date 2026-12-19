@@ -125,13 +125,8 @@ pub(super) fn channel_header(
     let show_presence = !(members.is_empty() || narrow && (actions.is_some() || streams.is_some()));
     let has_context = streams.is_some() || show_presence;
     let presence = show_presence.then(|| member_pill(&members, cx));
-    h_flex()
-        .h(layout::bar_header_h(narrow))
-        .flex_none()
+    layout::header_bar(narrow, cx.theme().border)
         .px(super::app_inset(narrow))
-        .gap_3()
-        .border_b_1()
-        .border_color(cx.theme().border)
         .child(Icon::new(IconName::Hash).text_color(cx.theme().muted_foreground))
         .child(
             v_flex()
