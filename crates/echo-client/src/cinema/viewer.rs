@@ -11,7 +11,7 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender};
 use std::time::{Duration, Instant};
 
 use echo_core::{ReceivedVideo, Session};
-use echo_media::video::{DecodedPicture, VideoDecoder};
+use echo_media::video::{DecodedPicture, KeyframeGate, VideoDecoder};
 use parking_lot::Mutex;
 
 use super::CinemaPictureClock;
@@ -42,9 +42,6 @@ const MAX_PRESENT_QUEUE: usize = 96;
 /// wird sofort geleert und das neue Bild ohne Verzoegerung gezeigt.
 const SEEK_JUMP_MS: i32 = 1_500;
 
-/// Hoechstens so oft wird ein Keyframe nachgefordert.
-const KEYFRAME_RETRY: Duration = Duration::from_secs(1);
-
 /// Nach so langer Funkstille ohne neue Bilder wechselt der Zuschauer sauber
 /// zurueck ins Rebuffering und pausiert die Bild-Uhr fuer den Ton.
 const REBUFFER_STALL: Duration = Duration::from_millis(350);
@@ -53,49 +50,6 @@ enum Work {
     Frame(ReceivedVideo),
     Restart,
     Gap,
-}
-
-#[derive(Debug)]
-struct Gate {
-    waiting: bool,
-    asked: Option<Instant>,
-}
-
-impl Default for Gate {
-    fn default() -> Self {
-        Self {
-            waiting: true,
-            asked: None,
-        }
-    }
-}
-
-impl Gate {
-    fn restart(&mut self) {
-        *self = Self::default();
-    }
-
-    fn admit(&mut self, keyframe: bool, now: Instant) -> (bool, bool) {
-        if keyframe {
-            self.waiting = false;
-            self.asked = None;
-            return (true, false);
-        }
-        if !self.waiting {
-            return (true, false);
-        }
-        let ask = self
-            .asked
-            .is_none_or(|at| now.duration_since(at) >= KEYFRAME_RETRY);
-        if ask {
-            self.asked = Some(now);
-        }
-        (false, ask)
-    }
-
-    fn broken(&mut self) {
-        self.waiting = true;
-    }
 }
 
 struct ReadyFrame {
@@ -384,7 +338,7 @@ fn decode_and_present(
     wake: &WakeCell,
 ) {
     let mut decoder = VideoDecoder::default();
-    let mut gate = Gate::default();
+    let mut gate = KeyframeGate::default();
     let mut presenter = Presenter::default();
 
     loop {
@@ -428,7 +382,7 @@ fn handle_work(
     shared: &Shared,
     session: &Session,
     decoder: &mut VideoDecoder,
-    gate: &mut Gate,
+    gate: &mut KeyframeGate,
     presenter: &mut Presenter,
 ) {
     let video = match work {

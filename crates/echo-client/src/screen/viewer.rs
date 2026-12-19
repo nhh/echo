@@ -6,10 +6,10 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU16, Ordering};
 use std::sync::mpsc::{self, Receiver, SyncSender};
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use echo_core::{ReceivedVideo, Session};
-use echo_media::video::{DecodedPicture, VideoDecoder};
+use echo_media::video::{DecodedPicture, KeyframeGate, VideoDecoder};
 use parking_lot::Mutex;
 
 use super::super::voice::WakeCell;
@@ -18,9 +18,6 @@ use super::super::voice::WakeCell;
 /// nicht nach, und es geht am naechsten Keyframe weiter.
 const DECODE_QUEUE: usize = 8;
 
-/// So oft wird hoechstens um ein Keyframe gebeten (wie `VideoReceiver.cs`).
-const KEYFRAME_RETRY: Duration = Duration::from_secs(1);
-
 /// Was der Decoder-Thread bekommt.
 enum Work {
     Picture(ReceivedVideo),
@@ -28,54 +25,6 @@ enum Work {
     Restart,
     /// Die Warteschlange lief ueber: Bilder fehlen.
     Gap,
-}
-
-/// Ob ein Bild dekodiert wird und ob um ein Keyframe gebeten werden muss.
-/// Nach einem Neustart oder einer Luecke geht es erst mit einem Keyframe
-/// weiter; bis dahin wird hoechstens einmal je `KEYFRAME_RETRY` gefragt.
-#[derive(Debug)]
-pub(super) struct Gate {
-    waiting: bool,
-    asked: Option<Instant>,
-}
-
-impl Default for Gate {
-    fn default() -> Self {
-        Self {
-            waiting: true,
-            asked: None,
-        }
-    }
-}
-
-impl Gate {
-    pub(super) fn restart(&mut self) {
-        *self = Self::default();
-    }
-
-    /// Ein Bild kam; `(dekodieren, fragen)`.
-    pub(super) fn admit(&mut self, keyframe: bool, now: Instant) -> (bool, bool) {
-        if keyframe {
-            self.waiting = false;
-            self.asked = None;
-            return (true, false);
-        }
-        if !self.waiting {
-            return (true, false);
-        }
-        let ask = self
-            .asked
-            .is_none_or(|at| now.duration_since(at) >= KEYFRAME_RETRY);
-        if ask {
-            self.asked = Some(now);
-        }
-        (false, ask)
-    }
-
-    /// Der Decoder scheiterte: auf das naechste Keyframe warten.
-    pub(super) fn broken(&mut self) {
-        self.waiting = true;
-    }
 }
 
 /// Was Netz-, Decoder- und UI-Thread teilen.
@@ -144,7 +93,7 @@ impl Viewer {
 
 fn decode_loop(inbox: &Receiver<Work>, shared: &Shared, session: &Session, wake: &WakeCell) {
     let mut decoder = VideoDecoder::default();
-    let mut gate = Gate::default();
+    let mut gate = KeyframeGate::default();
     while let Ok(work) = inbox.recv() {
         let video = match work {
             Work::Restart => {
@@ -176,39 +125,5 @@ fn decode_loop(inbox: &Receiver<Work>, shared: &Shared, session: &Session, wake:
             Ok(None) => {}
             Err(_) => gate.broken(),
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn nothing_is_shown_before_the_first_keyframe() {
-        let mut gate = Gate::default();
-        let start = Instant::now();
-        assert_eq!(gate.admit(false, start), (false, true), "einmal fragen");
-        assert_eq!(
-            gate.admit(false, start + Duration::from_millis(300)),
-            (false, false)
-        );
-        assert_eq!(
-            gate.admit(false, start + KEYFRAME_RETRY),
-            (false, true),
-            "nach einer Sekunde wieder"
-        );
-        assert_eq!(gate.admit(true, start + KEYFRAME_RETRY), (true, false));
-        assert_eq!(gate.admit(false, start + KEYFRAME_RETRY), (true, false));
-    }
-
-    #[test]
-    fn a_broken_stream_waits_for_the_next_keyframe() {
-        let mut gate = Gate::default();
-        let now = Instant::now();
-        gate.admit(true, now);
-        gate.broken();
-        assert_eq!(gate.admit(false, now), (false, true));
-        gate.restart();
-        assert_eq!(gate.admit(false, now), (false, true));
     }
 }

@@ -6,7 +6,7 @@ use std::sync::mpsc;
 
 use echo_core::Session;
 use echo_devices::video::{ScreenSource, list_monitors, list_windows, screen_label};
-use echo_media::video::DecodedPicture;
+use echo_media::video::{DecodedPicture, VideoQuality};
 use echo_protocol::StreamKind;
 
 use super::sender::Sharing;
@@ -25,6 +25,7 @@ pub struct LiveScreen {
     viewer: Viewer,
     watching: Option<u16>,
     previewing_own: bool,
+    quality: VideoQuality,
     errors: mpsc::Sender<String>,
     error_inbox: mpsc::Receiver<String>,
 }
@@ -52,6 +53,7 @@ impl LiveScreen {
             viewer,
             watching: None,
             previewing_own: false,
+            quality: VideoQuality::default(),
             errors,
             error_inbox,
         }
@@ -88,6 +90,7 @@ impl Screen for LiveScreen {
         self.previewing_own = false;
         match Sharing::start(
             source,
+            self.quality,
             &self.session,
             &self.runtime,
             self.errors.clone(),
@@ -112,6 +115,17 @@ impl Screen for LiveScreen {
     fn keyframe_requested(&mut self, stream_id: u16) {
         if let Some(sharing) = &self.sharing {
             sharing.keyframe_requested(stream_id);
+        }
+    }
+
+    fn quality(&self) -> VideoQuality {
+        self.quality
+    }
+
+    fn set_quality(&mut self, quality: VideoQuality) {
+        self.quality = quality;
+        if let Some(sharing) = &self.sharing {
+            sharing.set_quality(quality);
         }
     }
 

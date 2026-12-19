@@ -27,7 +27,7 @@ use echo_media::cinema::{
     MediaPacket,
 };
 use echo_media::video::{
-    DecodedPicture, EncodedPicture, I420, VideoQuality, VideoSize, i420_to_bgra,
+    DecodedPicture, EncodedPicture, I420, KeyframeCooldown, VideoQuality, VideoSize, i420_to_bgra,
 };
 use echo_media::voice::PictureClock as _;
 use echo_protocol::{AudioTrackDto, CinemaActionDto, CinemaCommand, CinemaStateDto, StreamKind};
@@ -68,10 +68,6 @@ const REBUFFER_STALL: Duration = Duration::from_millis(300);
 /// Kurze Pause beim Rueckstau in einem vollen Pipeline-Kanal, damit Stop
 /// oder Seek innerhalb von Millisekunden abbrechen koennen.
 const BACKPRESSURE_POLL: Duration = Duration::from_millis(2);
-
-/// Mindestabstand zwischen automatisch erzwungenen Keyframes bei Upload-Stau,
-/// damit schwache Leitungen nicht in einen Keyframe-Sturm geraten.
-const DROP_KEYFRAME_COOLDOWN: Duration = Duration::from_millis(750);
 
 /// Steuerbefehle an den laufenden Host-Thread.
 pub(super) enum HostCommand {
@@ -209,7 +205,7 @@ impl PipelineControl {
         Arc::new(Self {
             stop: AtomicBool::new(false),
             generation: AtomicU64::new(0),
-            quality: AtomicU8::new(quality_to_u8(quality)),
+            quality: AtomicU8::new(quality.to_u8()),
             keyframe: AtomicBool::new(false),
         })
     }
@@ -231,12 +227,11 @@ impl PipelineControl {
     }
 
     pub(super) fn quality(&self) -> VideoQuality {
-        quality_from_u8(self.quality.load(Ordering::Acquire))
+        VideoQuality::from_u8(self.quality.load(Ordering::Acquire))
     }
 
     fn set_quality(&self, quality: VideoQuality) {
-        self.quality
-            .store(quality_to_u8(quality), Ordering::Release);
+        self.quality.store(quality.to_u8(), Ordering::Release);
     }
 
     fn request_keyframe(&self) {
@@ -245,24 +240,6 @@ impl PipelineControl {
 
     pub(super) fn take_keyframe(&self) -> bool {
         self.keyframe.swap(false, Ordering::AcqRel)
-    }
-}
-
-fn quality_to_u8(q: VideoQuality) -> u8 {
-    match q {
-        VideoQuality::P480 => 0,
-        VideoQuality::P720 => 1,
-        VideoQuality::P1080 => 2,
-        VideoQuality::Source => 3,
-    }
-}
-
-fn quality_from_u8(v: u8) -> VideoQuality {
-    match v {
-        0 => VideoQuality::P480,
-        1 => VideoQuality::P720,
-        3 => VideoQuality::Source,
-        _ => VideoQuality::P1080,
     }
 }
 
@@ -682,7 +659,7 @@ impl WorkerContext {
             last_broadcast: Instant::now()
                 .checked_sub(STATE_HEARTBEAT)
                 .unwrap_or_else(Instant::now),
-            last_drop_keyframe: None,
+            drop_cooldown: KeyframeCooldown::default(),
             last_presented: None,
             phase: PlaybackPhase::Buffering(Instant::now()),
             eof: false,
@@ -733,7 +710,7 @@ struct PlaybackLoop<'a> {
     local_audio_seq: u16,
     last_action: Option<CinemaActionDto>,
     last_broadcast: Instant,
-    last_drop_keyframe: Option<Instant>,
+    drop_cooldown: KeyframeCooldown,
     last_presented: Option<Instant>,
     phase: PlaybackPhase,
     eof: bool,
@@ -1037,15 +1014,8 @@ impl PlaybackLoop<'_> {
         let queued = self
             .uplink
             .send_at(stamp, &frame.encoded.data, frame.encoded.keyframe, w, h);
-        if queued == Queued::Dropped {
-            let now = Instant::now();
-            let may_request = self
-                .last_drop_keyframe
-                .is_none_or(|at| now.saturating_duration_since(at) >= DROP_KEYFRAME_COOLDOWN);
-            if may_request {
-                self.ctrl.request_keyframe();
-                self.last_drop_keyframe = Some(now);
-            }
+        if queued == Queued::Dropped && self.drop_cooldown.on_drop(Instant::now()) {
+            self.ctrl.request_keyframe();
         }
         let bgra = i420_to_bgra(&frame.preview);
         let picture = Arc::new(DecodedPicture {

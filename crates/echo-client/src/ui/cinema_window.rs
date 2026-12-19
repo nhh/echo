@@ -313,7 +313,7 @@ impl Render for CinemaWindow {
             let stream = cinema::active_stream(&streams, role, watched).cloned();
             let picture = owner.client.stage_picture();
             let state = owner.client.cinema_state();
-            let quality = owner.client.cinema_quality();
+            let quality = cinema::stage_quality(owner, role);
             let volume = owner.client.cinema_volume();
             let muted = owner.client.cinema_muted();
             let image = self.stage.update(picture, window);
@@ -504,6 +504,7 @@ impl CinemaWindow {
                 .child(Self::fullscreen_button(fullscreen, cx))
                 .child(Self::leave_button(cx)),
             StageRole::OwnScreen => bar
+                .child(self.quality_button(snap.role, snap.quality, cx))
                 .child(Self::dock_back_button(cx))
                 .child(Self::fullscreen_button(fullscreen, cx))
                 .child(Self::stop_screen_button(cx)),
@@ -513,7 +514,7 @@ impl CinemaWindow {
 
     fn host_buttons(&self, quality: VideoQuality, cx: &mut Context<Self>) -> [AnyElement; 3] {
         [
-            self.quality_button(quality, cx),
+            self.quality_button(StageRole::Host, quality, cx),
             Button::new("popout-change-file")
                 .ghost()
                 .small()
@@ -785,7 +786,12 @@ impl CinemaWindow {
             .into_any_element()
     }
 
-    fn quality_button(&self, current: VideoQuality, cx: &mut Context<Self>) -> AnyElement {
+    fn quality_button(
+        &self,
+        role: StageRole,
+        current: VideoQuality,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let owner = self.owner.clone();
         let this = cx.entity().downgrade();
         Button::new("popout-quality")
@@ -795,7 +801,7 @@ impl CinemaWindow {
             .label(current.label())
             .tooltip(t!("ui_cinema.quality"))
             .dropdown_menu(move |mut menu, _, _| {
-                for q in [VideoQuality::P720, VideoQuality::P1080] {
+                for &q in cinema::quality_choices(role) {
                     let owner = owner.clone();
                     let this = this.clone();
                     menu = menu.item(
@@ -803,7 +809,7 @@ impl CinemaWindow {
                             .checked(current == q)
                             .on_click(move |_, _, cx| {
                                 let _ = owner.update(cx, |v, cx| {
-                                    v.client.set_cinema_quality(q);
+                                    cinema::apply_stage_quality(v, role, q);
                                     cx.notify();
                                 });
                                 let _ = this.update(cx, |_, cx| cx.notify());

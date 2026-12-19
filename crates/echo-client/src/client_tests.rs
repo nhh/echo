@@ -559,6 +559,7 @@ struct ScreenLog {
     shared: RefCell<Vec<crate::screen::ScreenSource>>,
     sharing: Cell<bool>,
     previewing_own: Cell<bool>,
+    quality: Cell<echo_media::video::VideoQuality>,
     keyframes: RefCell<Vec<u16>>,
     watching: Cell<Option<u16>>,
     errors: RefCell<Vec<String>>,
@@ -590,6 +591,14 @@ impl Screen for FakeScreen {
 
     fn keyframe_requested(&mut self, stream_id: u16) {
         self.0.keyframes.borrow_mut().push(stream_id);
+    }
+
+    fn quality(&self) -> echo_media::video::VideoQuality {
+        self.0.quality.get()
+    }
+
+    fn set_quality(&mut self, quality: echo_media::video::VideoQuality) {
+        self.0.quality.set(quality);
     }
 
     fn watch(&mut self, stream: Option<u16>) {
@@ -681,6 +690,16 @@ fn own_screen_stream_can_be_previewed_on_stage() {
     h.client.share_screen(&choice);
     assert!(h.client.sharing());
     assert!(h.client.previewing_own_screen());
+    assert_eq!(
+        h.client.screen_quality(),
+        echo_media::video::VideoQuality::P1080
+    );
+    h.client
+        .set_screen_quality(echo_media::video::VideoQuality::Source);
+    assert_eq!(
+        h.client.screen_quality(),
+        echo_media::video::VideoQuality::Source
+    );
     assert!(h.client.stage_picture().is_some());
     assert!(h.client.cinema_state().is_none());
 

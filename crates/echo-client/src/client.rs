@@ -572,6 +572,15 @@ impl Client {
     }
 
     #[must_use]
+    pub fn screen_quality(&self) -> VideoQuality {
+        self.screen.quality()
+    }
+
+    pub fn set_screen_quality(&mut self, quality: VideoQuality) {
+        self.screen.set_quality(quality);
+    }
+
+    #[must_use]
     pub fn cinema_volume(&self) -> f32 {
         self.cinema.volume()
     }

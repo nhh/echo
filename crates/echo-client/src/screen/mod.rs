@@ -10,7 +10,7 @@ mod viewer;
 use std::sync::Arc;
 
 pub use echo_devices::video::ScreenSource;
-pub use echo_media::video::DecodedPicture;
+pub use echo_media::video::{DecodedPicture, VideoQuality};
 
 pub use self::live::LiveScreen;
 
@@ -32,6 +32,12 @@ pub trait Screen {
     fn sharing(&self) -> bool;
     /// Ein Zuschauer braucht ein ganzes Bild vom eigenen Stream.
     fn keyframe_requested(&mut self, stream_id: u16);
+    /// Gewaehlte Sendequalitaet fuer den eigenen Bildschirm.
+    fn quality(&self) -> VideoQuality {
+        VideoQuality::default()
+    }
+    /// Stellt die Sendequalitaet des eigenen Bildschirms um (gilt sofort).
+    fn set_quality(&mut self, _quality: VideoQuality) {}
     /// Schaut diesem Bildschirm-Stream zu, `None` = keinem.
     fn watch(&mut self, stream: Option<u16>);
     fn watching(&self) -> Option<u16>;
@@ -51,6 +57,7 @@ pub trait Screen {
 pub struct NoScreen {
     watching: Option<u16>,
     previewing_own: bool,
+    quality: VideoQuality,
 }
 
 impl Screen for NoScreen {
@@ -67,6 +74,14 @@ impl Screen for NoScreen {
     }
 
     fn keyframe_requested(&mut self, _stream_id: u16) {}
+
+    fn quality(&self) -> VideoQuality {
+        self.quality
+    }
+
+    fn set_quality(&mut self, quality: VideoQuality) {
+        self.quality = quality;
+    }
 
     fn watch(&mut self, stream: Option<u16>) {
         self.watching = stream;
@@ -109,6 +124,9 @@ mod tests {
         assert!(screen.previewing_own());
         screen.set_preview_own(false);
         assert!(!screen.previewing_own());
+        assert_eq!(screen.quality(), VideoQuality::P1080);
+        screen.set_quality(VideoQuality::P720);
+        assert_eq!(screen.quality(), VideoQuality::P720);
         screen.stop_sharing();
         assert!(screen.picture().is_none() && screen.poll().is_none());
     }

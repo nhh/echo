@@ -535,12 +535,13 @@ fn render_stage(
     let muted = view.client.cinema_muted();
     let watched = view.client.watched_stream();
     let stream = active_stream(streams, role, watched);
+    let quality = stage_quality(view, role);
     if popped_out {
         return Some(popped_out_stage(
             stream,
             state.as_ref(),
             role,
-            view.client.cinema_quality(),
+            quality,
             narrow,
             cx,
         ));
@@ -563,7 +564,7 @@ fn render_stage(
             state: state.as_ref(),
             image,
             role,
-            quality: view.client.cinema_quality(),
+            quality,
             volume,
             muted,
             layout,
@@ -850,6 +851,7 @@ fn stage_bar_content(
             })
             .child(leave_button(cx)),
         StageRole::OwnScreen => bar
+            .child(quality_button(role, quality, cx))
             .child(own_screen_overview_button(cx))
             .when(show_window_actions, |b| {
                 b.child(pop_out_button(cx))
@@ -877,7 +879,7 @@ pub(super) fn action_pill(action: &CinemaActionDto, cx: &App) -> AnyElement {
 /// Qualitaet, Uebersicht, anderer Film, beenden.
 fn host_buttons(quality: VideoQuality, cx: &mut Context<ClientView>) -> [AnyElement; 4] {
     [
-        quality_button(quality, cx),
+        quality_button(StageRole::Host, quality, cx),
         Button::new("cinema-overview")
             .ghost()
             .small()
@@ -1288,7 +1290,35 @@ pub(super) fn active_audio_label(state: &CinemaStateDto, narrow: bool) -> String
         )
 }
 
-fn quality_button(current: VideoQuality, cx: &mut Context<ClientView>) -> AnyElement {
+/// Qualitaet der aktiven eigenen Sendung (Film-Host oder eigener Bildschirm).
+pub(super) fn stage_quality(view: &ClientView, role: StageRole) -> VideoQuality {
+    match role {
+        StageRole::OwnScreen => view.client.screen_quality(),
+        _ => view.client.cinema_quality(),
+    }
+}
+
+/// Waehlbare Qualitaetsstufen fuer eigene Streams.
+pub(super) fn quality_choices(role: StageRole) -> &'static [VideoQuality] {
+    match role {
+        StageRole::OwnScreen => &VideoQuality::ALL,
+        _ => &[VideoQuality::P720, VideoQuality::P1080],
+    }
+}
+
+/// Uebernimmt eine neue Sendequalitaet fuer Film-Host oder eigenen Bildschirm.
+pub(super) fn apply_stage_quality(view: &mut ClientView, role: StageRole, quality: VideoQuality) {
+    match role {
+        StageRole::OwnScreen => view.client.set_screen_quality(quality),
+        _ => view.client.set_cinema_quality(quality),
+    }
+}
+
+fn quality_button(
+    role: StageRole,
+    current: VideoQuality,
+    cx: &mut Context<ClientView>,
+) -> AnyElement {
     let label = current.label();
     let view = cx.entity();
     Button::new("cinema-quality")
@@ -1298,14 +1328,14 @@ fn quality_button(current: VideoQuality, cx: &mut Context<ClientView>) -> AnyEle
         .label(label)
         .tooltip(t!("ui_cinema.quality"))
         .dropdown_menu(move |mut menu, _, _| {
-            for q in [VideoQuality::P720, VideoQuality::P1080] {
+            for &q in quality_choices(role) {
                 let view = view.clone();
                 menu = menu.item(
                     PopupMenuItem::new(q.label())
                         .checked(current == q)
                         .on_click(move |_, _, cx| {
                             view.update(cx, |v, cx| {
-                                v.client.set_cinema_quality(q);
+                                apply_stage_quality(v, role, q);
                                 v.notify_popout(cx);
                                 cx.notify();
                             });
