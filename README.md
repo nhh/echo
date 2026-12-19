@@ -14,8 +14,9 @@
 **Voice chat for your group, on your own server.**
 
 echo brings everything a guild, a team or a circle of friends needs into one
-place: voice channels, chat with images, a timeline, file storage, screen
-sharing and watching movies together. The server runs on your machine, and
+place: voice channels and deep sub-community channels, multiline chat with
+images and reactions, a timeline, file storage, 60 fps screen and game sharing
+with sound, and watching movies together. The server runs on your machine, and
 your data stays with you.
 
 The client is a single file for **Windows, Linux and macOS**, built in Rust
@@ -56,37 +57,43 @@ Portuguese (Brazil)** and follows the language of your system.
 
 | | |
 |---|---|
-| ![Dedicated full-canvas screen sharing view](docs/screenshots/bildschirm-dark.png) | ![Timeline with posts, images and comments](docs/screenshots/timeline.png) |
-| **Share your screen.** Streams open in their own Screen view from the app bar with a live indicator dot, leaving chat, timeline and files uncluttered. | **Timeline.** Announcements, photos from raid night and the comments on them, filtered by channel. |
-| ![Emoji picker with the server's own emojis](docs/screenshots/reagieren.png) | ![File storage of a channel](docs/screenshots/dateien.png) |
-| **React.** One click is enough; next to the standard emojis there are your server's own. | **Files.** Every channel has its own storage with folders, handy for tactics, logs and videos. |
-| ![Settings for sound and appearance](docs/screenshots/einstellungen-dark.png) | ![Setting up the bar at the screen edge](docs/screenshots/andocken-dark.png) |
-| **Good sound.** Voice activation or push-to-talk, noise suppression and levels, light or dark. | **Dock to the edge.** A slim bar stays visible above the game, and clicks simply pass through it. |
+| ![WatchTogether cinema player with audio track selector and timeline](docs/screenshots/kino-dark.png) | ![Dedicated screen and game sharing stage with volume slider and pop-out](docs/screenshots/bildschirm-dark.png) |
+| **Cinema.** Watch local MKV and MP4 movies together in sync, with H.264/H.265 video, selectable audio tracks (AC-3, E-AC-3, DTS, AAC), volume control and a pop-out window. | **Share your screen or game.** Stream windows or monitors up to 60 fps with live quality and frame-rate switching (480p to Source), companion game/desktop audio, per-viewer volume and pop-out playback. |
+| ![Deep channel in the server tree with stacked member avatars](docs/screenshots/deep-dark.png) | ![Timeline with posts, images and comments](docs/screenshots/timeline.png) |
+| **Deep Channels.** Group sub-communities into their own channel spaces: the main tree shows stacked member avatars at a glance, and entering switches the tree to that space's own root perspective. | **Timeline.** Announcements, screenshots from raid night and threaded comments on them, filtered by channel. |
+| ![Unified emoji picker with the server's own emojis](docs/screenshots/reagieren.png) | ![File storage of a channel](docs/screenshots/dateien.png) |
+| **React.** The same searchable emoji picker works in chat and timeline; next to standard emojis there are your server's own. | **Files.** Every channel has its own storage with folders and quota display, handy for tactics, logs and videos. |
+| ![Settings for sound, voice activation meter, appearance and tray behavior](docs/screenshots/einstellungen-dark.png) | ![Setting up the bar at the screen edge](docs/screenshots/andocken-dark.png) |
+| **Good sound.** Voice activation with a live level meter and threshold marker, push-to-talk, noise suppression, light or dark theme, and optional close-to-tray. | **Dock to the edge.** A slim bar stays visible above the game, and clicks simply pass through it. |
 
 <img src="docs/screenshots/schmal-dark.png" alt="echo as a narrow window" width="240" align="right">
 
 **Fits next to anything.** From a width of 400 px, echo stays fully usable:
-channels and chat move into tabs, and nothing gets cut off. Microphone, sound,
-screen and settings are always right below the server.
+channels and all apps (timeline, chat, files and cinema) share a single compact
+icon tab bar, and nothing gets cut off. Microphone, sound, away and settings
+stay right below the server header.
 
 <br clear="right">
 
 ## Under the hood
 
-- **Fast on the network:** a protocol of its own over QUIC. Messages travel
-  over a control stream, voice in 20 ms frames as datagrams. The server only
-  forwards; mixing happens in your client. That keeps latency low and the
-  server light.
+- **Fast on the network:** a protocol of its own over QUIC with BBR
+  congestion control and 4 MB UDP socket buffers. Messages travel over a
+  control stream, while 20 ms voice frames and companion stream audio travel as
+  unreliable datagrams. Video frames stream over dedicated unidirectional
+  streams with congestion-aware drop handling. The server only forwards; mixing
+  happens in your client, keeping latency low and the server light.
 - **Sign in without a password:** like SSH, every user has their own key
   (ECDSA), and its fingerprint is the user ID. echo remembers the server on
   the first connection and checks it every time after that.
 - **Your data in open formats:** every channel is an SQLite file in the
   standard [sqlar](https://sqlite.org/sqlar.html) format with chat, images
   and files. A backup means copying a file, and `sqlite3 -A` reads it.
-- **All in Rust:** echo decodes Opus, AC-3 and DTS itself, without ffmpeg or
-  libopus. Windows and GPU come from GPUI, sound through cpal. echo will also
-  encode video itself, so everyone sees every stream no matter what their
-  system ships with; which codec is still open.
+- **All in Rust:** echo encodes and decodes H.264 (`rusty_h264`, up to 60 fps
+  real-time encoding), decodes H.265 (`rusty_h265`), Opus, AAC, AC-3, E-AC-3,
+  DTS, FLAC, Vorbis and MP3, suppresses noise with RNNoise and demuxes MKV/MP4
+  itself — without ffmpeg, libopus or Media Foundation. Windows and GPU
+  rendering come from GPUI, audio I/O through cpal.
 
 echo is an independent project with no connection to TeamSpeak Systems.
 
@@ -147,14 +154,14 @@ translates. `--lang` forces a language, for example for `--shot`.
 
 | Crate | Contents | Status |
 |---|---|---|
-| `echo-storage` | SQLite via turso: sqlar archives, channel archives and `client.sqlite` | done |
-| `echo-quic` | QUIC with datagrams via quinn, a pure-Rust TLS provider, the server certificate | done |
-| `echo-protocol` | Messages, framing, voice frame, identity, permissions. No IO | done |
-| `echo-core` | Session to the server, server tree as a snapshot, chat with mirror and history, files and chat images over the data connection, announcing and watching streams, media connection for images, whiteboard (document, geometry, undo); errors, notices and times as values, not text | done |
-| `echo-media` | Sound and picture without a device: Opus, jitter buffer, mixer for voice and music, voice activation, RNNoise, pipelines for capture and playback, H.264 for the screen (rusty_h264); movie sound later | voice and screen done; movie sound follows |
-| `echo-devices` | Devices, the only crate with `unsafe`: microphone and speakers via cpal on all platforms (echo-262), device choice and switching; on Windows process loopback for one program or the system sound without echo, push-to-talk, screen and windows via Windows Graphics Capture as BGRA, window styles and tray for docking, device test for `--selftest`. Loopback, push-to-talk and screen are `Unsupported` elsewhere | done |
-| `echo-client` | The client on GPUI and gpui-kit (echo-260): core without UI (`client`), views in `ui`, welcome screen with favorites, connecting, server key, server tree, chat with channel and private messages, timeline instead of server chat (echo-287), own bar, voice through microphone and speakers with speaking indicator, push-to-talk and sounds, settings with devices, transmit mode, levels and appearance, sharing and watching screens (echo-264), all movies and screens of a channel side by side in the cinema tab (echo-172), bar at the screen edge with panel, narrow view and tray (echo-267, Windows only), file storage, seven languages following the system language (echo-320); `--shot` with a made-up server, `--lang`, `--selftest` | window, tree, chat, voice, screen, docking and settings done; the rest of the chat (echo-255) follows |
-| `echo-server` | QUIC, server state, chat with images, file area, whiteboards, moderation, voice as datagrams (SFU), streams for radio, cinema and screen, archives of the .NET server | done |
+| `echo-storage` | SQLite via turso: sqlar archives with automatic forward schema migrations, channel archives and `client.sqlite` | done |
+| `echo-quic` | QUIC with datagrams, BBR congestion control and 4 MB UDP socket buffers via quinn and socket2, a pure-Rust TLS provider, the server certificate | done |
+| `echo-protocol` | Messages, framing, voice and stream-audio datagrams, Deep Channel metadata, identity, permissions. No IO | done |
+| `echo-core` | Session to the server, server tree snapshot (including Deep Channels), chat with mirror and history, timeline, files and chat images over the data connection, announcing and watching streams and cinema, media connection for images, whiteboard (document, geometry, undo); errors, notices and times as values, not text | done |
+| `echo-media` | Sound and picture without a device: Opus, jitter buffer, mixer for voice, music and companion stream audio, voice activation, RNNoise, capture and playback pipelines, pure-Rust H.264 encode/decode (`rusty_h264`) and H.265 decode (`rusty_h265`), AC-3/E-AC-3/DTS/AAC/FLAC/Vorbis/MP3 decoding, MKV/MP4 demuxing, and parallel BGRA↔I420 conversion | done |
+| `echo-devices` | Devices, the only crate with `unsafe`: microphone and speakers via cpal on all platforms, device choice and switching; on Windows WASAPI process loopback for one program or system sound without echo, push-to-talk, screen and windows via Windows Graphics Capture as BGRA, window styles and tray for docking, device test for `--selftest`. Loopback, push-to-talk and screen are `Unsupported` elsewhere | done |
+| `echo-client` | The client on GPUI and gpui-kit: core without UI (`client`), views in `ui`, welcome screen with favorites, connecting, server key, far-left desktop app rail, server tree with Deep Channels, multiline chat with channel/private messages and unified reactions/emoji picker, timeline with threads, own bar, voice through microphone and speakers with speaking indicator, push-to-talk and sounds, settings with live voice activation meter, noise suppression, appearance and close-to-tray, unified Cinema & Streams view (WatchTogether movies and 15/30/60 fps screen/game sharing with loopback audio, per-viewer volume and pop-out window), edge-docked bar and narrow mobile view, file storage, seven languages following the system language; `--shot` with a made-up server, `--lang`, `--selftest` | done |
+| `echo-server` | QUIC (BBR + 4 MB UDP buffers), server state, Deep Channels, chat with images, timeline, file area, whiteboards, moderation, voice and stream-audio forwarding as datagrams (SFU), streams for radio, WatchTogether cinema and 60 fps screen/game sharing, self-migrating sqlar archives | done |
 
 More:
 
