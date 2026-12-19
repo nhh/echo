@@ -4,9 +4,12 @@
 
 use std::borrow::Cow;
 
-use echo_core::{ChannelInfo, ClientInfo, ServerSnapshot};
+use echo_core::{
+    ChannelInfo, ClientInfo, ServerSnapshot, deep_breadcrumb, parent_deep_root, subtree_has_streams,
+};
 use echo_protocol::StreamKind;
 use gpui_kit::assets::IconName;
+use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenu, PopupMenuItem};
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::tag::Tag;
@@ -35,6 +38,9 @@ use crate::tree::{
 const ROW_H: f32 = 30.0;
 const INDENT: f32 = 16.0;
 const RING: f32 = 2.0;
+/// Hoechstens so viele Avatare stehen gestapelt neben einem Deep Channel;
+/// der Rest erscheint dahinter als `+N`.
+const DEEP_AVATAR_MAX: usize = 5;
 /// Abwesende treten zurueck, bleiben aber erkennbar.
 const AWAY_OPACITY: f32 = 0.5;
 /// Leichte Hervorhebung der Personen im eigenen Kanal.
@@ -55,6 +61,7 @@ pub(super) fn render(
             .child(t!("ui_tree.no_server"))
             .into_any_element();
     }
+    view.tree.sync(snapshot);
     let all = rows(snapshot, &view.tree);
     let own = snapshot.own_channel().map(|c| c.id);
     let mut list = v_flex()
@@ -74,66 +81,113 @@ pub(super) fn render(
         );
     let dragging = cx.has_active_drag();
     for row in &all {
-        let selected = view.tree.selected == Some(row.selection());
-        let in_own = matches!(row, Row::Client { client, .. } if own == Some(client.channel));
-        let element = match *row {
-            Row::Channel {
-                channel,
-                depth,
-                clients,
-                expandable,
-                expanded,
-            } => channel_row(
-                channel,
-                depth,
-                clients,
-                expandable,
-                expanded,
-                streams_in(snapshot, channel.id),
-                cx,
-            ),
-            Row::Client { client, depth } => {
-                let talking = view.client.talking(client.id, snapshot);
-                client_row(client, snapshot, depth, talking, cx)
-            }
-        };
-        let id = match row.selection() {
-            Selection::Channel(c) => ElementId::Name(SharedString::from(format!("ch-{c}"))),
-            Selection::Client(c) => ElementId::Name(SharedString::from(format!("cl-{c}"))),
-        };
-        let action = activation(row);
-        let selection = row.selection();
-        let line = div()
-            .id(id)
-            .h(px(ROW_H))
-            .rounded_md()
-            .when(in_own && !selected, |d| {
-                d.bg(cx.theme().accent.opacity(OWN_CHANNEL_OPACITY))
-            })
-            .when(selected, |d| d.bg(cx.theme().list_active))
-            .hover(|d| d.bg(cx.theme().list_hover))
-            .on_click(cx.listener(move |v, ev: &ClickEvent, window, cx| {
-                v.tree.selected = Some(selection);
-                if ev.click_count() >= DOUBLE_CLICK {
-                    match action {
-                        Some(Activation::Join(channel)) => v.client.join(channel),
-                        Some(Activation::OpenChat(client)) => v.client.open_private(client),
-                        None => {}
-                    }
-                    v.after_change(window, cx);
-                }
-                cx.notify();
-            }))
-            .child(element);
-        let line = match (dragging, view.tree.drop) {
-            (true, Some((target, zone))) if row.selection() == Selection::Channel(target) => {
-                drop_hint(line, zone, cx)
-            }
-            _ => line,
-        };
-        list = list.child(with_menu(line, row, snapshot, cx));
+        list = list.child(render_row(view, row, snapshot, own, dragging, cx));
     }
-    list.overflow_y_scrollbar().into_any_element()
+    let body = list.overflow_y_scrollbar();
+    let Some(root_channel) = (view.tree.root != 0)
+        .then(|| snapshot.channel(view.tree.root))
+        .flatten()
+        .filter(|c| c.is_deep)
+    else {
+        return body.into_any_element();
+    };
+    v_flex()
+        .size_full()
+        .child(deep_root_header(root_channel, snapshot, cx))
+        .child(div().flex_1().min_h_0().child(body))
+        .into_any_element()
+}
+
+fn render_row(
+    view: &ClientView,
+    row: &Row<'_>,
+    snapshot: &ServerSnapshot,
+    own: Option<u64>,
+    dragging: bool,
+    cx: &mut Context<ClientView>,
+) -> AnyElement {
+    let selected = view.tree.selected == Some(row.selection());
+    let in_own = matches!(row, Row::Client { client, .. } if own == Some(client.channel));
+    let is_deep = matches!(row, Row::DeepChannel { .. });
+    let element = match row {
+        Row::Channel {
+            channel,
+            depth,
+            clients,
+            expandable,
+            expanded,
+        } => channel_row(
+            channel,
+            *depth,
+            *clients,
+            *expandable,
+            *expanded,
+            streams_in(snapshot, channel.id),
+            cx,
+        ),
+        Row::DeepChannel {
+            channel,
+            depth,
+            members,
+        } => deep_channel_row(
+            channel,
+            *depth,
+            members,
+            subtree_has_streams(snapshot, channel.id),
+            cx,
+        ),
+        Row::Client { client, depth } => {
+            let talking = view.client.talking(client.id, snapshot);
+            client_row(client, snapshot, *depth, talking, cx)
+        }
+    };
+    let id = match row.selection() {
+        Selection::Channel(c) => ElementId::Name(SharedString::from(format!("ch-{c}"))),
+        Selection::Client(c) => ElementId::Name(SharedString::from(format!("cl-{c}"))),
+    };
+    let action = activation(row);
+    let selection = row.selection();
+    let line = div()
+        .id(id)
+        .h(px(ROW_H))
+        .rounded_md()
+        .when(in_own && !selected, |d| {
+            d.bg(cx.theme().accent.opacity(OWN_CHANNEL_OPACITY))
+        })
+        .when(selected, |d| d.bg(cx.theme().list_active))
+        .hover(|d| d.bg(cx.theme().list_hover))
+        .on_click(cx.listener(move |v, ev: &ClickEvent, window, cx| {
+            v.tree.selected = Some(selection);
+            if ev.click_count() >= DOUBLE_CLICK {
+                match action {
+                    Some(Activation::Join(channel)) => {
+                        v.client.join(channel);
+                        // Wer schon im Deep Channel sitzt und ueber "Zurueck"
+                        // herausgesehen hat, oeffnet die Perspektive sofort wieder.
+                        if is_deep
+                            && v.client
+                                .snapshot()
+                                .own_channel()
+                                .is_some_and(|c| c.id == channel)
+                        {
+                            v.tree.enter_deep(channel);
+                        }
+                    }
+                    Some(Activation::OpenChat(client)) => v.client.open_private(client),
+                    None => {}
+                }
+                v.after_change(window, cx);
+            }
+            cx.notify();
+        }))
+        .child(element);
+    let line = match (dragging, view.tree.drop) {
+        (true, Some((target, zone))) if row.selection() == Selection::Channel(target) => {
+            drop_hint(line, zone, cx)
+        }
+        _ => line,
+    };
+    with_menu(line, row, snapshot, cx)
 }
 
 /// Das Menue eines Kanals wie im C#-Client, nur mit dem, was der eigene
@@ -163,12 +217,12 @@ fn channel_menu(
         menu = menu.separator();
     }
     if rights.edit {
-        let (edit, info) = (owner.clone(), channel.clone());
+        let (edit, info, may_deep) = (owner.clone(), channel.clone(), rights.set_deep);
         menu = menu.item(
             PopupMenuItem::new(t!("ui_tree.edit"))
                 .icon(IconName::Pencil)
                 .on_click(move |_, window, cx| {
-                    channel_dialog::open_edit(edit.clone(), &info, window, cx);
+                    channel_dialog::open_edit(edit.clone(), &info, may_deep, window, cx);
                 }),
         );
     }
@@ -205,9 +259,9 @@ fn with_menu(
     cx: &mut Context<ClientView>,
 ) -> AnyElement {
     let owner = cx.entity();
-    match *row {
-        Row::Channel { channel, .. } if !channel.is_spacer() => {
-            let (info, rights) = (channel.clone(), rights(snapshot, channel));
+    match row {
+        Row::Channel { channel, .. } | Row::DeepChannel { channel, .. } if !channel.is_spacer() => {
+            let (info, rights) = ((*channel).clone(), rights(snapshot, channel));
             draggable(line, channel, rights, cx)
                 .context_menu(move |menu, _, _| channel_menu(menu, &info, rights, &owner))
                 .into_any_element()
@@ -217,11 +271,11 @@ fn with_menu(
             if rights == PersonRights::default() {
                 return line.into_any_element();
             }
-            let info = client.clone();
+            let info = (*client).clone();
             line.context_menu(move |menu, _, _| person_menu::build(menu, &info, &rights, &owner))
                 .into_any_element()
         }
-        Row::Channel { .. } => line.into_any_element(),
+        Row::Channel { .. } | Row::DeepChannel { .. } => line.into_any_element(),
     }
 }
 
@@ -375,6 +429,186 @@ fn channel_row(
             row.child(Icon::new(IconName::Lock).xsmall().text_color(muted))
         })
         .child(div().meta(cx).child(occupancy(channel, clients)))
+        .into_any_element()
+}
+
+/// Kopfleiste ueber dem Baum, solange ein Deep Channel als Wurzel aktiv ist:
+/// Zurueck-Knopf (wechselt nur die Perspektive), Name inkl. Breadcrumb bei
+/// Verschachtelung, und `+` fuer neue Unterkanaele.
+fn deep_root_header(
+    root: &ChannelInfo,
+    snapshot: &ServerSnapshot,
+    cx: &mut Context<ClientView>,
+) -> AnyElement {
+    let parent_id = parent_deep_root(snapshot, root.id);
+    let parent_name = if parent_id == 0 {
+        snapshot.server_name.clone()
+    } else {
+        snapshot.channel_name(parent_id)
+    };
+    let crumbs = deep_breadcrumb(snapshot, root.id);
+    let trail = (crumbs.len() > 1).then(|| {
+        let mut names = vec![snapshot.server_name.clone()];
+        names.extend(
+            crumbs[..crumbs.len() - 1]
+                .iter()
+                .map(|c| c.display_name().to_owned()),
+        );
+        names.join(" › ")
+    });
+    let root_id = root.id;
+    let info = root.clone();
+    let root_rights = rights(snapshot, root);
+    let owner = cx.entity();
+    let menu_owner = owner.clone();
+    h_flex()
+        .id("deep-root-header")
+        .flex_none()
+        .px_2()
+        .py_1p5()
+        .gap_1p5()
+        .items_center()
+        .border_b_1()
+        .border_color(cx.theme().sidebar_border)
+        .bg(cx.theme().sidebar)
+        .child(
+            Button::new("deep-back")
+                .ghost()
+                .xsmall()
+                .icon(IconName::ChevronLeft)
+                .tooltip(t!("ui_tree.back_to", name = parent_name))
+                .on_click(cx.listener(|v, _, _, cx| {
+                    let snap = v.client.snapshot();
+                    v.tree.leave_deep(&snap);
+                    cx.notify();
+                })),
+        )
+        .child(
+            v_flex()
+                .id("deep-root-title")
+                .flex_1()
+                .min_w_0()
+                .on_click(cx.listener(move |v, ev: &ClickEvent, window, cx| {
+                    if ev.click_count() >= DOUBLE_CLICK {
+                        v.client.join(root_id);
+                        v.after_change(window, cx);
+                        cx.notify();
+                    }
+                }))
+                .children(trail.map(|text| div().meta(cx).truncate().child(text)))
+                .child(
+                    h_flex()
+                        .gap_1p5()
+                        .items_center()
+                        .child(
+                            Icon::new(IconName::LayoutGrid)
+                                .xsmall()
+                                .text_color(cx.theme().primary),
+                        )
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .text_sm()
+                                .font_semibold()
+                                .truncate()
+                                .child(root.display_name().to_owned()),
+                        ),
+                ),
+        )
+        .when(root_rights.create, |row| {
+            row.child(
+                Button::new("deep-create-sub")
+                    .ghost()
+                    .xsmall()
+                    .icon(IconName::Plus)
+                    .tooltip(t!("ui_tree.create_sub"))
+                    .on_click(move |_, window, cx| {
+                        channel_dialog::open_create(
+                            owner.clone(),
+                            root_id,
+                            root_rights,
+                            window,
+                            cx,
+                        );
+                    }),
+            )
+        })
+        .context_menu(move |menu, _, _| channel_menu(menu, &info, root_rights, &menu_owner))
+        .into_any_element()
+}
+
+/// Ein Deep Channel in der uebergeordneten Ansicht: statt Unterkanaelen stehen
+/// alle Mitglieder seines Teilbaums horizontal gestapelt neben dem Namen.
+fn deep_channel_row(
+    channel: &ChannelInfo,
+    depth: usize,
+    members: &[&ClientInfo],
+    streaming: bool,
+    cx: &Context<ClientView>,
+) -> AnyElement {
+    let muted = cx.theme().muted_foreground;
+    h_flex()
+        .h_full()
+        .pl(px(indent(depth)))
+        .pr_2()
+        .gap_1()
+        .items_center()
+        .child(div().w(px(INDENT)))
+        .child(
+            Icon::new(IconName::LayoutGrid)
+                .xsmall()
+                .text_color(cx.theme().primary),
+        )
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .text_sm()
+                .font_medium()
+                .child(channel.display_name().to_owned()),
+        )
+        .when(streaming, |row| {
+            row.child(
+                Icon::new(IconName::Music)
+                    .xsmall()
+                    .text_color(cx.theme().success),
+            )
+        })
+        .when(channel.has_password, |row| {
+            row.child(Icon::new(IconName::Lock).xsmall().text_color(muted))
+        })
+        .when(!members.is_empty(), |row| {
+            row.child(deep_avatar_stack(members, cx))
+        })
+        .child(Icon::new(IconName::ChevronRight).xsmall().text_color(muted))
+        .into_any_element()
+}
+
+/// Bis zu `DEEP_AVATAR_MAX` (5) horizontal gestapelte Mitglieder-Avatare und
+/// ein Restzaehler (`+N`), wenn mehr Leute im Deep Channel sind.
+fn deep_avatar_stack(members: &[&ClientInfo], cx: &Context<ClientView>) -> AnyElement {
+    let mut stack = h_flex().flex_none().items_center();
+    for (i, member) in members.iter().take(DEEP_AVATAR_MAX).enumerate() {
+        stack = stack.child(
+            div()
+                .when(i > 0, gpui_kit::Styled::ml_neg_1p5)
+                .rounded_full()
+                .border_2()
+                .border_color(cx.theme().sidebar)
+                .child(user_avatar(&member.name, user_avatar::XSMALL, cx)),
+        );
+    }
+    let extra = members.len().saturating_sub(DEEP_AVATAR_MAX);
+    h_flex()
+        .flex_none()
+        .items_center()
+        .gap_1()
+        .child(stack)
+        .when(extra > 0, |row| {
+            row.child(div().meta(cx).child(format!("+{extra}")))
+        })
         .into_any_element()
 }
 

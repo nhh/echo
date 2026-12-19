@@ -1093,6 +1093,7 @@ impl Client {
             password: edit.password,
             needed_talk_power: edit.needed_talk_power.max(0),
             max_clients: edit.max_clients.max(UNLIMITED),
+            is_deep: edit.is_deep,
         });
     }
 
@@ -1523,6 +1524,7 @@ pub struct ChannelEdit {
     pub password: Option<String>,
     pub needed_talk_power: i32,
     pub max_clients: i32,
+    pub is_deep: bool,
 }
 
 /// Kein Limit fuer Plaetze im Kanal.

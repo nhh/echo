@@ -101,6 +101,7 @@ ui_channel_dialog:
   password: Contraseña
   talk_power: "Permiso para hablar necesario · %{power}"
   permanent: "Permanente: se mantiene cuando todos se han ido"
+  deep: "Deep Channel: vista raíz propia para subcomunidades"
   new_channel: Nuevo canal
   new_subchannel: Nuevo subcanal
   create: Crear
@@ -280,6 +281,7 @@ ui_tree:
   edit: Editar canal …
   create_sub: Crear subcanal …
   delete: Eliminar canal
+  back_to: "Volver a %{name}"
 ui_mod:
   timeline: Timeline
   chat: Chat

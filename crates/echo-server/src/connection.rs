@@ -508,6 +508,7 @@ fn channel_request(state: &ServerState, client: &Client, message: Message) -> An
             name,
             parent,
             permanent,
+            is_deep,
             password,
             max_clients,
             topic,
@@ -516,6 +517,7 @@ fn channel_request(state: &ServerState, client: &Client, message: Message) -> An
                 name,
                 parent,
                 permanent,
+                is_deep,
                 password,
                 max_clients,
                 topic,
@@ -530,6 +532,7 @@ fn channel_request(state: &ServerState, client: &Client, message: Message) -> An
             password,
             needed_talk_power,
             max_clients,
+            is_deep,
         } => {
             let edit = ChannelEdit {
                 channel_id,
@@ -539,6 +542,7 @@ fn channel_request(state: &ServerState, client: &Client, message: Message) -> An
                 password,
                 needed_talk_power,
                 max_clients,
+                is_deep,
             };
             done(state.edit_channel(client, edit))
         }

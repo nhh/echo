@@ -427,6 +427,7 @@ async fn temporary_channels_vanish_with_the_last_member() {
         name: " Raum ".into(),
         parent: 0,
         permanent,
+        is_deep: false,
         password: Some("pw".into()),
         max_clients: -1,
         topic: None,
@@ -486,6 +487,7 @@ async fn owners_edit_permanent_channels_and_the_default_stays() {
             name: "Ablage".into(),
             parent: 0,
             permanent: true,
+            is_deep: false,
             password: None,
             max_clients: 1,
             topic: None,
@@ -501,6 +503,7 @@ async fn owners_edit_permanent_channels_and_the_default_stays() {
             password: Some("x".into()),
             needed_talk_power: -5,
             max_clients: 8,
+            is_deep: false,
         })
         .await
         .unwrap();
@@ -533,7 +536,8 @@ async fn owners_edit_permanent_channels_and_the_default_stays() {
                 change_password: false,
                 password: None,
                 needed_talk_power: 0,
-                max_clients: -1
+                max_clients: -1,
+                is_deep: false,
             })
             .await,
         Err("Kanal existiert nicht.".into())
@@ -594,6 +598,7 @@ async fn moderators_move_kick_and_ban_lower_ranks() {
             name: "Nebenan".into(),
             parent: 0,
             permanent: true,
+            is_deep: false,
             password: None,
             max_clients: -1,
             topic: None,
@@ -843,6 +848,7 @@ async fn channels_move_but_never_into_themselves() {
                 name: name.into(),
                 parent: 0,
                 permanent: true,
+                is_deep: false,
                 password: None,
                 max_clients: -1,
                 topic: None,
@@ -898,6 +904,7 @@ async fn channels_move_but_never_into_themselves() {
         name: "Bobs".into(),
         parent: 0,
         permanent: false,
+        is_deep: false,
         password: None,
         max_clients: -1,
         topic: None,
@@ -924,4 +931,124 @@ async fn channels_move_but_never_into_themselves() {
                 .into()
         )
     );
+}
+
+#[tokio::test]
+async fn deep_channels_require_admin_and_permanence_and_survive_restart() {
+    let server = TestServer::start(settings());
+    let mut alice = connect(&server, Login::named("Alice")).await.unwrap();
+    let mut bob = connect(&server, Login::named("Bob")).await.unwrap();
+
+    // Temporaer oder als Mitglied darf kein Deep Channel entstehen.
+    assert!(
+        alice
+            .ask(Message::CreateChannel {
+                name: "TempDeep".into(),
+                parent: 0,
+                permanent: false,
+                is_deep: true,
+                password: None,
+                max_clients: -1,
+                topic: None,
+            })
+            .await
+            .is_err()
+    );
+    assert!(
+        bob.ask(Message::CreateChannel {
+            name: "BobsDeep".into(),
+            parent: 0,
+            permanent: false,
+            is_deep: true,
+            password: None,
+            max_clients: -1,
+            topic: None,
+        })
+        .await
+        .is_err()
+    );
+    assert!(
+        alice
+            .ask(Message::CreateChannel {
+                name: "[spacer]---".into(),
+                parent: 0,
+                permanent: true,
+                is_deep: true,
+                password: None,
+                max_clients: -1,
+                topic: None,
+            })
+            .await
+            .is_err()
+    );
+
+    // Owner legt dauerhaften Deep Channel an und schaltet ihn spaeter um.
+    alice
+        .ask(Message::CreateChannel {
+            name: "Raid-Gilde".into(),
+            parent: 0,
+            permanent: true,
+            is_deep: true,
+            password: None,
+            max_clients: -1,
+            topic: None,
+        })
+        .await
+        .unwrap();
+    let Message::ChannelAdded { channel } = alice
+        .event(|m| matches!(m, Message::ChannelAdded { .. }))
+        .await
+    else {
+        unreachable!()
+    };
+    assert!(channel.is_deep);
+
+    // Nach Neustart bleibt is_deep erhalten.
+    let data = server.dir.path().to_owned();
+    let alice_id = alice.identity;
+    let TestServer {
+        server: running,
+        dir,
+    } = server;
+    drop(bob);
+    running.stop().await;
+    let restarted = TestServer {
+        server: TestServer::start_in(&data, None),
+        dir,
+    };
+    let mut alice = connect(
+        &restarted,
+        Login {
+            identity: Some(alice_id),
+            ..Login::named("Alice")
+        },
+    )
+    .await
+    .unwrap();
+    let Message::Welcome { channels, .. } = &alice.welcome else {
+        unreachable!()
+    };
+    assert!(channels.iter().any(|c| c.id == channel.id && c.is_deep));
+
+    // Umschalten per EditChannel auf false.
+    alice
+        .ask(Message::EditChannel {
+            channel_id: channel.id,
+            name: "Raid-Gilde".into(),
+            topic: None,
+            change_password: false,
+            password: None,
+            needed_talk_power: 0,
+            max_clients: -1,
+            is_deep: false,
+        })
+        .await
+        .unwrap();
+    let Message::ChannelChanged { channel: edited } = alice
+        .event(|m| matches!(m, Message::ChannelChanged { .. }))
+        .await
+    else {
+        unreachable!()
+    };
+    assert!(!edited.is_deep);
 }

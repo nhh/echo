@@ -101,6 +101,7 @@ ui_channel_dialog:
   password: Wachtwoord
   talk_power: "Vereiste spreekrechten · %{power}"
   permanent: "Permanent: blijft als iedereen weg is"
+  deep: "Deep Channel: eigen hoofdaanzicht voor subcommunity's"
   new_channel: Nieuw kanaal
   new_subchannel: Nieuw subkanaal
   create: Aanmaken
@@ -280,6 +281,7 @@ ui_tree:
   edit: Kanaal bewerken …
   create_sub: Subkanaal aanmaken …
   delete: Kanaal verwijderen
+  back_to: "Terug naar %{name}"
 ui_mod:
   timeline: Tijdlijn
   chat: Chat

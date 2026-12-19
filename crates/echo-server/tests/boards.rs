@@ -156,6 +156,7 @@ async fn viewers_see_live_what_participants_draw() {
             name: "Weg".into(),
             parent: 0,
             permanent: true,
+            is_deep: false,
             password: None,
             max_clients: -1,
             topic: None,

@@ -41,6 +41,7 @@ enum Target {
 
 /// Die Felder des Dialogs. `subscriptions` halten die Schieber am Leben,
 /// damit ihre Beschriftung mitlaeuft; gelesen werden sie nie.
+#[allow(clippy::struct_excessive_bools)] // Unabhaengige Schalter im Kanalformular.
 pub(crate) struct ChannelForm {
     view: Entity<ClientView>,
     target: Target,
@@ -52,6 +53,8 @@ pub(crate) struct ChannelForm {
     change_password: bool,
     permanent: bool,
     may_permanent: bool,
+    is_deep: bool,
+    may_deep: bool,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -74,6 +77,7 @@ impl ChannelForm {
         target: Target,
         channel: Option<&ChannelInfo>,
         may_permanent: bool,
+        may_deep: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -144,8 +148,10 @@ impl ChannelForm {
             seats,
             talk_power,
             change_password: false,
-            permanent: false,
+            permanent: channel.is_some_and(|c| c.permanent),
             may_permanent,
+            is_deep: channel.is_some_and(|c| c.is_deep),
+            may_deep,
             _subscriptions: subscriptions,
         }
     }
@@ -169,7 +175,7 @@ impl ChannelForm {
         }
         let topic = value(&self.topic);
         let max_clients = max_clients(self.seats(cx));
-        let (target, permanent) = (self.target, self.permanent);
+        let (target, permanent, is_deep) = (self.target, self.permanent, self.is_deep);
         let password = match target {
             Target::Create { .. } => Some(value(&self.password)),
             Target::Edit { .. } => self.change_password.then(|| value(&self.password)),
@@ -181,6 +187,7 @@ impl ChannelForm {
                     name,
                     parent,
                     permanent,
+                    is_deep: permanent && is_deep,
                     password,
                     max_clients,
                     topic: Some(topic),
@@ -192,6 +199,7 @@ impl ChannelForm {
                     password,
                     needed_talk_power,
                     max_clients,
+                    is_deep,
                 }),
             }
             v.after_change(window, cx);
@@ -269,6 +277,19 @@ impl Render for ChannelForm {
                         )
                         .child(Slider::new(&self.talk_power)),
                 );
+                if self.may_deep {
+                    form = form.child(
+                        Field::new().child(
+                            Switch::new("channel-deep")
+                                .label(t!("ui_channel_dialog.deep").into_owned())
+                                .checked(self.is_deep)
+                                .on_click(cx.listener(|this, on: &bool, _, cx| {
+                                    this.is_deep = *on;
+                                    cx.notify();
+                                })),
+                        ),
+                    );
+                }
             }
             Target::Create { .. } if self.may_permanent => {
                 form = form.child(
@@ -278,10 +299,29 @@ impl Render for ChannelForm {
                             .checked(self.permanent)
                             .on_click(cx.listener(|this, on: &bool, _, cx| {
                                 this.permanent = *on;
+                                if !*on {
+                                    this.is_deep = false;
+                                }
                                 cx.notify();
                             })),
                     ),
                 );
+                if self.may_deep {
+                    form = form.child(
+                        Field::new().child(
+                            Switch::new("channel-deep")
+                                .label(t!("ui_channel_dialog.deep").into_owned())
+                                .checked(self.is_deep)
+                                .on_click(cx.listener(|this, on: &bool, _, cx| {
+                                    this.is_deep = *on;
+                                    if *on {
+                                        this.permanent = true;
+                                    }
+                                    cx.notify();
+                                })),
+                        ),
+                    );
+                }
             }
             Target::Create { .. } => {}
         }
@@ -310,6 +350,7 @@ pub(super) fn open_create(
             Target::Create { parent },
             None,
             rights.create_permanent,
+            rights.create_permanent && rights.set_deep,
             window,
             cx,
         )
@@ -320,6 +361,7 @@ pub(super) fn open_create(
 pub(super) fn open_edit(
     view: Entity<ClientView>,
     channel: &ChannelInfo,
+    may_deep: bool,
     window: &mut Window,
     cx: &mut App,
 ) {
@@ -327,7 +369,8 @@ pub(super) fn open_edit(
         channel: channel.id,
         had_password: channel.has_password,
     };
-    let form = cx.new(|cx| ChannelForm::new(view, target, Some(channel), false, window, cx));
+    let form =
+        cx.new(|cx| ChannelForm::new(view, target, Some(channel), false, may_deep, window, cx));
     open(
         form,
         t!("ui_channel_dialog.edit_title"),

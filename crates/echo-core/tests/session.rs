@@ -355,6 +355,7 @@ async fn channels_are_created_edited_joined_and_deleted() {
             name: "Werkstatt".into(),
             parent: 0,
             permanent: true,
+            is_deep: false,
             password: None,
             max_clients: -1,
             topic: None,
@@ -375,19 +376,24 @@ async fn channels_are_created_edited_joined_and_deleted() {
         .id;
     alice
         .session
-        .edit_channel(
-            id,
-            "Werkbank",
-            Some("Thema".into()),
-            Some("pw".into()),
-            2,
-            5,
-        )
+        .edit_channel(echo_core::ChannelUpdate {
+            channel_id: id,
+            name: "Werkbank".into(),
+            topic: Some("Thema".into()),
+            password: Some("pw".into()),
+            needed_talk_power: 2,
+            max_clients: 5,
+            is_deep: true,
+        })
         .await
         .unwrap();
     until(&bob.session, |s| {
         s.channel(id).is_some_and(|c| {
-            c.name == "Werkbank" && c.has_password && c.max_clients == 5 && c.needed_talk_power == 2
+            c.name == "Werkbank"
+                && c.has_password
+                && c.max_clients == 5
+                && c.needed_talk_power == 2
+                && c.is_deep
         })
     })
     .await;

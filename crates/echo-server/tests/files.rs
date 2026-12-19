@@ -294,6 +294,7 @@ async fn files_moved_to_another_channel_follow_with_their_content() {
             name: "Ablage".into(),
             parent: 0,
             permanent: true,
+            is_deep: false,
             password: None,
             max_clients: -1,
             topic: None,

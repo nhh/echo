@@ -11,8 +11,8 @@ use std::sync::{Arc, mpsc};
 use std::time::Duration;
 
 use echo_core::{
-    ChannelDraft, ChatArchive, ChatLine, ConnectOptions, ConnectionState, EventKind, Failure,
-    ServerSnapshot, Session,
+    ChannelDraft, ChannelUpdate, ChatArchive, ChatLine, ConnectOptions, ConnectionState, EventKind,
+    Failure, ServerSnapshot, Session,
 };
 use echo_protocol::{ChatScope, Role};
 use rust_i18n::t;
@@ -149,6 +149,7 @@ pub enum Action {
         password: Option<String>,
         needed_talk_power: i32,
         max_clients: i32,
+        is_deep: bool,
     },
     DeleteChannel {
         channel: u64,
@@ -577,15 +578,17 @@ impl Link for LiveLink {
                 password,
                 needed_talk_power,
                 max_clients,
+                is_deep,
             } => self.spawn(|s| async move {
-                s.edit_channel(
-                    channel,
-                    &name,
+                s.edit_channel(ChannelUpdate {
+                    channel_id: channel,
+                    name,
                     topic,
                     password,
                     needed_talk_power,
                     max_clients,
-                )
+                    is_deep,
+                })
                 .await
             }),
             Action::MoveChannel {

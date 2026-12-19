@@ -74,6 +74,7 @@ pub(crate) struct ChannelRequest {
     pub(crate) name: String,
     pub(crate) parent: u64,
     pub(crate) permanent: bool,
+    pub(crate) is_deep: bool,
     pub(crate) password: Option<String>,
     pub(crate) max_clients: i32,
     pub(crate) topic: Option<String>,
@@ -89,6 +90,7 @@ pub(crate) struct ChannelEdit {
     pub(crate) password: Option<String>,
     pub(crate) needed_talk_power: i32,
     pub(crate) max_clients: i32,
+    pub(crate) is_deep: bool,
 }
 
 /// Ein Grund fuer den Nutzer, warum etwas nicht ging.
@@ -377,9 +379,17 @@ impl ServerState {
         if request.permanent && !permanent_parent(&inner, request.parent) {
             return Err(TEMPORARY_PARENT.into());
         }
+        if request.is_deep && !Rights::may_set_deep_channel(by.role(), request.permanent) {
+            return Err(
+                "Nur dauerhafte Kanäle dürfen von Admins als Deep Channel angelegt werden.".into(),
+            );
+        }
         let name = request.name.trim().to_owned();
         if !ChannelRegistry::is_valid_name(&name) {
             return Err("Ungültiger Kanalname.".into());
+        }
+        if request.is_deep && ChannelRegistry::is_spacer_name(&name) {
+            return Err("Ein Spacer kann kein Deep Channel sein.".into());
         }
 
         let channel = inner
@@ -388,6 +398,7 @@ impl ServerState {
                 name,
                 parent: request.parent,
                 permanent: request.permanent,
+                is_deep: request.is_deep,
                 password: request.password,
                 max_clients: request.max_clients,
                 topic: request.topic,
@@ -430,6 +441,14 @@ impl ServerState {
         if !ChannelRegistry::is_valid_name(&name) {
             return Err("Ungültiger Kanalname.".into());
         }
+        if edit.is_deep != channel.is_deep
+            && !Rights::may_set_deep_channel(by.role(), channel.permanent)
+        {
+            return Err("Nur dauerhafte Kanäle dürfen Deep Channels sein.".into());
+        }
+        if edit.is_deep && ChannelRegistry::is_spacer_name(&name) {
+            return Err("Ein Spacer kann kein Deep Channel sein.".into());
+        }
 
         let Some(channel) = inner.channels.get_mut(edit.channel_id) else {
             return Err("Kanal existiert nicht.".into());
@@ -441,6 +460,7 @@ impl ServerState {
             .filter(|t| !t.is_empty());
         channel.needed_talk_power = edit.needed_talk_power.max(0);
         channel.max_clients = edit.max_clients.max(UNLIMITED);
+        channel.is_deep = edit.is_deep;
         if edit.change_password {
             channel.password = edit.password.filter(|p| !p.is_empty());
         }

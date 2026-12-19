@@ -6,7 +6,10 @@
 use std::borrow::Cow;
 use std::collections::HashSet;
 
-use echo_core::{ChannelInfo, ClientInfo, ServerSnapshot, children_of, clients_in};
+use echo_core::{
+    ChannelInfo, ClientInfo, ServerSnapshot, children_of, clients_in, enclosing_deep_channel,
+    parent_deep_root, subtree_clients,
+};
 use echo_protocol::{Role, StreamKind};
 use rust_i18n::t;
 
@@ -28,6 +31,12 @@ pub struct TreeState {
     pub selected: Option<Selection>,
     /// Wohin ein gerade gezogener Kanal fiele: Zielkanal und Zone.
     pub drop: Option<(u64, crate::channels::Zone)>,
+    /// Aktive Wurzelperspektive: `0` = ganzer Server, sonst ID des geoeffneten
+    /// Deep Channels.
+    pub root: u64,
+    /// Zuletzt gesehener eigener Kanal, um echte Kanalwechsel von manuellem
+    /// Zurueck-Navigieren zu unterscheiden.
+    last_own_channel: Option<u64>,
 }
 
 impl TreeState {
@@ -36,10 +45,37 @@ impl TreeState {
             self.collapsed.insert(channel);
         }
     }
+
+    /// Oeffnet einen Deep Channel als neue Wurzelperspektive.
+    pub fn enter_deep(&mut self, channel: u64) {
+        self.root = channel;
+    }
+
+    /// Geht eine Ebene nach oben (uebergeordneter Deep Channel oder Server-Root).
+    /// Der eigene Voice-Kanal bleibt davon unberuehrt.
+    pub fn leave_deep(&mut self, snapshot: &ServerSnapshot) {
+        self.root = parent_deep_root(snapshot, self.root);
+    }
+
+    /// Synchronisiert die Wurzelperspektive mit dem aktuellen Schnappschuss:
+    /// bereinigt geloeschte/zurueckgesetzte Deep Channels und folgt echten
+    /// Kanalwechseln automatisch in (oder aus) einen Deep Channel.
+    pub fn sync(&mut self, snapshot: &ServerSnapshot) {
+        if self.root != 0 && !snapshot.channel(self.root).is_some_and(|c| c.is_deep) {
+            self.root = parent_deep_root(snapshot, self.root);
+        }
+        let own = snapshot.own_channel().map(|c| c.id);
+        if own != self.last_own_channel {
+            self.last_own_channel = own;
+            self.root = own
+                .and_then(|id| enclosing_deep_channel(snapshot, id))
+                .unwrap_or(0);
+        }
+    }
 }
 
 /// Eine Zeile des Baums.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Row<'a> {
     Channel {
         channel: &'a ChannelInfo,
@@ -47,6 +83,14 @@ pub enum Row<'a> {
         clients: usize,
         expandable: bool,
         expanded: bool,
+    },
+    /// Ein Deep Channel von aussen betrachtet: seine Unterkanaele bleiben
+    /// verborgen, stattdessen stehen alle Mitglieder des Teilbaums gestapelt
+    /// neben dem Namen.
+    DeepChannel {
+        channel: &'a ChannelInfo,
+        depth: usize,
+        members: Vec<&'a ClientInfo>,
     },
     Client {
         client: &'a ClientInfo,
@@ -58,7 +102,9 @@ impl Row<'_> {
     #[must_use]
     pub fn selection(&self) -> Selection {
         match self {
-            Row::Channel { channel, .. } => Selection::Channel(channel.id),
+            Row::Channel { channel, .. } | Row::DeepChannel { channel, .. } => {
+                Selection::Channel(channel.id)
+            }
             Row::Client { client, .. } => Selection::Client(client.id),
         }
     }
@@ -76,18 +122,33 @@ pub enum Activation {
 #[must_use]
 pub fn activation(row: &Row<'_>) -> Option<Activation> {
     match row {
-        Row::Channel { channel, .. } if !channel.is_spacer() => Some(Activation::Join(channel.id)),
+        Row::Channel { channel, .. } | Row::DeepChannel { channel, .. } if !channel.is_spacer() => {
+            Some(Activation::Join(channel.id))
+        }
         Row::Client { client, .. } if !client.is_self => Some(Activation::OpenChat(client.id)),
         _ => None,
     }
 }
 
-/// Die sichtbaren Zeilen in Reihenfolge: je Kanal erst seine Leute, dann
-/// seine Unterkanaele.
+/// Die sichtbaren Zeilen in Reihenfolge: bei `st.root == 0` ab Serverwurzel,
+/// sonst ab dem geoeffneten Deep Channel (zuerst dessen direkte Mitglieder,
+/// darunter seine Unterkanaele ab Tiefe 0).
 #[must_use]
 pub fn rows<'a>(snapshot: &'a ServerSnapshot, st: &TreeState) -> Vec<Row<'a>> {
     let mut out = Vec::new();
-    walk(snapshot, st, 0, 0, &mut out);
+    let root = if st.root != 0 && snapshot.channel(st.root).is_some_and(|c| c.is_deep) {
+        st.root
+    } else {
+        0
+    };
+    if root != 0 {
+        out.extend(
+            clients_in(&snapshot.clients, root)
+                .into_iter()
+                .map(|client| Row::Client { client, depth: 0 }),
+        );
+    }
+    walk(snapshot, st, root, 0, &mut out);
     out
 }
 
@@ -99,6 +160,14 @@ fn walk<'a>(
     out: &mut Vec<Row<'a>>,
 ) {
     for channel in children_of(&snapshot.channels, parent) {
+        if channel.is_deep {
+            out.push(Row::DeepChannel {
+                channel,
+                depth,
+                members: subtree_clients(snapshot, channel.id),
+            });
+            continue;
+        }
         let clients = clients_in(&snapshot.clients, channel.id);
         let has_children = !children_of(&snapshot.channels, channel.id).is_empty();
         let expandable = !clients.is_empty() || has_children;
@@ -231,6 +300,11 @@ mod tests {
         rows.iter()
             .map(|r| match r {
                 Row::Channel { channel, depth, .. } => format!("{depth}#{}", channel.id),
+                Row::DeepChannel {
+                    channel,
+                    depth,
+                    members,
+                } => format!("{depth}D#{}({})", channel.id, members.len()),
                 Row::Client { client, depth } => format!("{depth}@{}", client.name),
             })
             .collect()
@@ -323,5 +397,72 @@ mod tests {
         assert_eq!(avatar_key(&c), c.fingerprint);
         c.fingerprint.clear();
         assert_eq!(avatar_key(&c), "Thrall");
+    }
+
+    #[test]
+    fn deep_channels_collapse_outside_and_reroot_inside() {
+        let mut snap = demo::snapshot();
+        // Raids (4) wird Deep Channel mit 4 Leuten im Unterkanal 5 (ICC) + 1 direkt in 4.
+        snap.channels
+            .iter_mut()
+            .find(|c| c.id == 4)
+            .unwrap()
+            .is_deep = true;
+        // Anduin direkt in den Deep Channel 4 setzen.
+        snap.clients.iter_mut().find(|c| c.id == 5).unwrap().channel = 4;
+        // Unterkanal 6 (Naxx) wird ein verschachtelter Deep Channel.
+        snap.channels
+            .iter_mut()
+            .find(|c| c.id == 6)
+            .unwrap()
+            .is_deep = true;
+
+        // Aussenansicht: Raids zeigt 5 Mitglieder gesammelt, Unterkanaele bleiben verborgen.
+        let mut st = TreeState::default();
+        let outer = keys(&rows(&snap, &st));
+        assert!(outer.contains(&"0D#4(5)".to_owned()), "{outer:?}");
+        assert!(!outer.iter().any(|k| k.contains("#5")), "{outer:?}");
+        assert!(!outer.iter().any(|k| k.contains("#6")), "{outer:?}");
+
+        // sync erkennt, dass Thrall (id=1) in Kanal 5 (unter Deep Channel 4) ist.
+        st.sync(&snap);
+        assert_eq!(st.root, 4);
+
+        // Innenansicht: direkte Mitglieder (Anduin) auf Tiefe 0, dann ICC (#5) auf Tiefe 0
+        // mit seinen Leuten auf Tiefe 1, und Naxx (#6) als verschachtelter Deep Channel.
+        let inner = keys(&rows(&snap, &st));
+        assert_eq!(
+            inner,
+            [
+                "0@Anduin",
+                "0#5",
+                "1@Arthas",
+                "1@Jaina",
+                "1@Sylvanas",
+                "1@Thrall",
+                "0D#6(0)"
+            ]
+        );
+
+        // Zurueck-Knopf geht auf Server-Root, ohne dass sync es sofort ueberschreibt.
+        st.leave_deep(&snap);
+        assert_eq!(st.root, 0);
+        st.sync(&snap);
+        assert_eq!(st.root, 0);
+
+        // Erneutes Oeffnen per enter_deep und verschachteltes Zurueck.
+        st.enter_deep(6);
+        assert_eq!(st.root, 6);
+        st.leave_deep(&snap);
+        assert_eq!(st.root, 4);
+
+        // Verliert Kanal 4 das is_deep-Flag, faellt root automatisch zurueck.
+        snap.channels
+            .iter_mut()
+            .find(|c| c.id == 4)
+            .unwrap()
+            .is_deep = false;
+        st.sync(&snap);
+        assert_eq!(st.root, 0);
     }
 }

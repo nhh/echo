@@ -48,6 +48,7 @@ pub enum StreamKind {
 /// unter demselben Elternkanal (0 = erster), damit die Sortierung des
 /// Clients sich nicht von der des Servers unterscheidet.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[allow(clippy::struct_excessive_bools)] // Vier unabhaengige Kanaleigenschaften im Drahtformat.
 pub struct ChannelDto {
     pub id: u64,
     pub parent: u64,
@@ -57,6 +58,9 @@ pub struct ChannelDto {
     pub has_password: bool,
     pub is_default: bool,
     pub permanent: bool,
+    /// Sub-Community-Grenze: Unterkanaele werden erst nach dem Betreten als
+    /// eigener Wurzelbaum gezeigt.
+    pub is_deep: bool,
     pub max_clients: i32,
     pub needed_talk_power: i32,
     /// Wer einen temporaeren Kanal angelegt hat (Client-ID); er darf ihn
@@ -357,6 +361,7 @@ pub enum Message {
         name: String,
         parent: u64,
         permanent: bool,
+        is_deep: bool,
         password: Option<String>,
         max_clients: i32,
         topic: Option<String>,
@@ -373,6 +378,7 @@ pub enum Message {
         needed_talk_power: i32,
         /// -1 = unbegrenzt.
         max_clients: i32,
+        is_deep: bool,
     },
     DeleteChannel {
         channel_id: u64,

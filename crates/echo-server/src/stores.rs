@@ -56,6 +56,7 @@ pub(crate) struct StoredChannel {
     pub(crate) topic: Option<String>,
     pub(crate) password: Option<String>,
     pub(crate) is_default: bool,
+    pub(crate) is_deep: bool,
     pub(crate) max_clients: i32,
     pub(crate) needed_talk_power: i32,
 }
@@ -85,7 +86,8 @@ const SCHEMA: [&str; 6] = [
     "CREATE TABLE IF NOT EXISTS settings(id INTEGER PRIMARY KEY CHECK(id = 1), json TEXT NOT NULL)",
     "CREATE TABLE IF NOT EXISTS channels(
         id INTEGER PRIMARY KEY, parent INTEGER NOT NULL, ord INTEGER NOT NULL, name TEXT NOT NULL, topic TEXT,
-        password TEXT, is_default INTEGER NOT NULL, max_clients INTEGER NOT NULL, needed_talk_power INTEGER NOT NULL)",
+        password TEXT, is_default INTEGER NOT NULL, max_clients INTEGER NOT NULL, needed_talk_power INTEGER NOT NULL,
+        is_deep INTEGER NOT NULL DEFAULT 0)",
     "CREATE TABLE IF NOT EXISTS members(fingerprint TEXT PRIMARY KEY, role INTEGER NOT NULL, last_name TEXT NOT NULL, last_seen INTEGER NOT NULL)",
     "CREATE TABLE IF NOT EXISTS bans(fingerprint TEXT PRIMARY KEY, name TEXT NOT NULL, reason TEXT NOT NULL, until INTEGER NOT NULL, by TEXT NOT NULL)",
     // Ungenutzt seit echo-289, bleibt fuer die Kompatibilitaet mit dem
@@ -111,6 +113,7 @@ impl ServerDatabase {
             for statement in SCHEMA {
                 c.execute(statement, &[])?;
             }
+            migrate_channels(c)?;
             Ok(())
         })?;
         let mut database = Self {
@@ -189,7 +192,7 @@ impl ServerDatabase {
     pub(crate) fn channels(&self) -> Result<Vec<StoredChannel>, StorageError> {
         let rows = self.db().read(|c| {
             c.query(
-                "SELECT id, parent, ord, name, topic, password, is_default, max_clients, needed_talk_power
+                "SELECT id, parent, ord, name, topic, password, is_default, max_clients, needed_talk_power, is_deep
                  FROM channels ORDER BY id",
                 &[],
             )
@@ -206,6 +209,7 @@ impl ServerDatabase {
                     is_default: row.int(6)? != 0,
                     max_clients: narrow(row.int(7)?),
                     needed_talk_power: narrow(row.int(8)?),
+                    is_deep: row.int(9)? != 0,
                 })
             })
             .collect()
@@ -295,10 +299,26 @@ impl ServerDatabase {
     }
 }
 
+/// Ergaenzt `is_deep` in aelteren Archiven, deren `channels`-Tabelle die Spalte
+/// noch nicht hat.
+fn migrate_channels(c: &Connection) -> Result<(), StorageError> {
+    let columns = c.query("PRAGMA table_info(channels)", &[])?;
+    let has_deep = columns
+        .iter()
+        .any(|row| row.text(1).ok() == Some("is_deep"));
+    if !has_deep {
+        c.execute(
+            "ALTER TABLE channels ADD COLUMN is_deep INTEGER NOT NULL DEFAULT 0",
+            &[],
+        )?;
+    }
+    Ok(())
+}
+
 fn insert_channel(c: &Connection, channel: &StoredChannel) -> Result<(), StorageError> {
     c.execute(
-        "INSERT INTO channels(id, parent, ord, name, topic, password, is_default, max_clients, needed_talk_power)
-         VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+        "INSERT INTO channels(id, parent, ord, name, topic, password, is_default, max_clients, needed_talk_power, is_deep)
+         VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
         &[
             param::int(signed(channel.id)),
             param::int(signed(channel.parent)),
@@ -309,6 +329,7 @@ fn insert_channel(c: &Connection, channel: &StoredChannel) -> Result<(), Storage
             param::int(i64::from(channel.is_default)),
             param::int(i64::from(channel.max_clients)),
             param::int(i64::from(channel.needed_talk_power)),
+            param::int(i64::from(channel.is_deep)),
         ],
     )
 }
@@ -414,7 +435,7 @@ mod tests {
     #[test]
     fn channels_are_rewritten_as_a_whole() {
         let (_dir, db) = database();
-        let channel = |id, name: &str| StoredChannel {
+        let channel = |id, name: &str, is_deep| StoredChannel {
             id,
             parent: 0,
             order: 0,
@@ -422,13 +443,48 @@ mod tests {
             topic: None,
             password: None,
             is_default: id == 1,
+            is_deep,
             max_clients: -1,
             needed_talk_power: 0,
         };
-        db.save_channels(&[channel(1, "Lobby"), channel(2, "Zwei")])
+        db.save_channels(&[channel(1, "Lobby", false), channel(2, "Raid", true)])
             .unwrap();
-        db.save_channels(&[channel(1, "Lobby")]).unwrap();
-        assert_eq!(db.channels().unwrap(), [channel(1, "Lobby")]);
+        assert_eq!(
+            db.channels().unwrap(),
+            [channel(1, "Lobby", false), channel(2, "Raid", true)]
+        );
+        db.save_channels(&[channel(1, "Lobby", false)]).unwrap();
+        assert_eq!(db.channels().unwrap(), [channel(1, "Lobby", false)]);
+    }
+
+    #[test]
+    fn legacy_channels_table_migrates_is_deep_column() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let path = dir.path().join("legacy.sqlar");
+        {
+            let archive = ChannelArchive::open(&path).unwrap();
+            archive
+                .sqlar()
+                .write(|c| {
+                    c.execute(
+                        "CREATE TABLE channels(
+                            id INTEGER PRIMARY KEY, parent INTEGER NOT NULL, ord INTEGER NOT NULL,
+                            name TEXT NOT NULL, topic TEXT, password TEXT, is_default INTEGER NOT NULL,
+                            max_clients INTEGER NOT NULL, needed_talk_power INTEGER NOT NULL)",
+                        &[],
+                    )?;
+                    c.execute(
+                        "INSERT INTO channels(id, parent, ord, name, topic, password, is_default, max_clients, needed_talk_power)
+                         VALUES(1, 0, 0, 'Lobby', NULL, NULL, 1, -1, 0)",
+                        &[],
+                    )
+                })
+                .unwrap();
+        }
+        let db = ServerDatabase::open(Arc::new(ChannelArchive::open(&path).unwrap())).unwrap();
+        let loaded = db.channels().unwrap();
+        assert_eq!(loaded.len(), 1);
+        assert!(!loaded[0].is_deep);
     }
 
     #[test]

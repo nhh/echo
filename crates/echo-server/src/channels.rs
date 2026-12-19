@@ -29,6 +29,7 @@ pub(crate) struct Channel {
     pub(crate) password: Option<String>,
     pub(crate) is_default: bool,
     pub(crate) permanent: bool,
+    pub(crate) is_deep: bool,
     pub(crate) max_clients: i32,
     pub(crate) needed_talk_power: i32,
     pub(crate) created_by: u16,
@@ -46,6 +47,7 @@ impl Channel {
             has_password: self.password.is_some(),
             is_default: self.is_default,
             permanent: self.permanent,
+            is_deep: self.is_deep,
             max_clients: self.max_clients,
             needed_talk_power: self.needed_talk_power,
             created_by: if self.permanent { 0 } else { self.created_by },
@@ -61,6 +63,7 @@ impl Channel {
             topic: self.topic.clone(),
             password: self.password.clone(),
             is_default: self.is_default,
+            is_deep: self.is_deep,
             max_clients: self.max_clients,
             needed_talk_power: self.needed_talk_power,
         }
@@ -73,6 +76,7 @@ pub(crate) struct NewChannel {
     pub(crate) name: String,
     pub(crate) parent: u64,
     pub(crate) permanent: bool,
+    pub(crate) is_deep: bool,
     pub(crate) password: Option<String>,
     pub(crate) max_clients: i32,
     pub(crate) topic: Option<String>,
@@ -108,6 +112,7 @@ impl ChannelRegistry {
                     password: channel.password,
                     is_default: channel.is_default,
                     permanent: true,
+                    is_deep: channel.is_deep,
                     max_clients: channel.max_clients,
                     needed_talk_power: channel.needed_talk_power,
                     created_by: 0,
@@ -129,6 +134,7 @@ impl ChannelRegistry {
                     password: None,
                     is_default: true,
                     permanent: true,
+                    is_deep: false,
                     max_clients: UNLIMITED,
                     needed_talk_power: 0,
                     created_by: 0,
@@ -214,6 +220,12 @@ impl ChannelRegistry {
         (1..=MAX_NAME_LENGTH).contains(&name.chars().count())
     }
 
+    /// Spacer sind optische Trennzeilen, keine betretbaren Sub-Communities.
+    #[must_use]
+    pub(crate) fn is_spacer_name(name: &str) -> bool {
+        name.starts_with('[') && name.contains(']') && name.to_lowercase().contains("spacer")
+    }
+
     /// Haengt den Kanal hinten an seine Geschwister an.
     pub(crate) fn add(&mut self, new: NewChannel) -> &Channel {
         let id = self.take_id();
@@ -227,6 +239,7 @@ impl ChannelRegistry {
             password: new.password.filter(|p| !p.is_empty()),
             is_default: false,
             permanent: new.permanent,
+            is_deep: new.is_deep,
             max_clients: new.max_clients,
             needed_talk_power: 0,
             created_by: new.created_by,
@@ -336,6 +349,7 @@ mod tests {
             name: name.into(),
             parent,
             permanent: false,
+            is_deep: false,
             password: Some(String::new()),
             max_clients: UNLIMITED,
             topic: None,
@@ -420,6 +434,7 @@ mod tests {
             topic: None,
             password: None,
             is_default: false,
+            is_deep: false,
             max_clients: UNLIMITED,
             needed_talk_power: 0,
         };

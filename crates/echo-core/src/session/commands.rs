@@ -20,9 +20,23 @@ pub struct ChannelDraft {
     pub name: String,
     pub parent: u64,
     pub permanent: bool,
+    pub is_deep: bool,
     pub password: Option<String>,
     pub max_clients: i32,
     pub topic: Option<String>,
+}
+
+/// Eine Aenderung an einem Kanal, wie `EditChannel` sie braucht. `password`
+/// `None` laesst das Passwort unberuehrt, `Some` setzt es — leer entfernt es.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChannelUpdate {
+    pub channel_id: u64,
+    pub name: String,
+    pub topic: Option<String>,
+    pub password: Option<String>,
+    pub needed_talk_power: i32,
+    pub max_clients: i32,
+    pub is_deep: bool,
 }
 
 /// Der Inhalt eines Ordners im Dateibereich (echo-20); `used` und `limit`
@@ -231,6 +245,7 @@ impl Session {
             name: draft.name,
             parent: draft.parent,
             permanent: draft.permanent,
+            is_deep: draft.is_deep,
             password: draft.password,
             max_clients: draft.max_clients,
             topic: draft.topic,
@@ -238,25 +253,17 @@ impl Session {
         self.run(request, Command::CreateChannel).await
     }
 
-    /// Aendert einen Kanal (echo-30). `password` `None` laesst das Passwort
-    /// unberuehrt, `Some` setzt es — leer entfernt es.
-    pub async fn edit_channel(
-        &self,
-        channel_id: u64,
-        name: &str,
-        topic: Option<String>,
-        password: Option<String>,
-        needed_talk_power: i32,
-        max_clients: i32,
-    ) -> Result<(), RequestError> {
+    /// Aendert einen Kanal (echo-30).
+    pub async fn edit_channel(&self, update: ChannelUpdate) -> Result<(), RequestError> {
         let request = Message::EditChannel {
-            channel_id,
-            name: name.to_owned(),
-            topic,
-            change_password: password.is_some(),
-            password,
-            needed_talk_power,
-            max_clients,
+            channel_id: update.channel_id,
+            name: update.name,
+            topic: update.topic,
+            change_password: update.password.is_some(),
+            password: update.password,
+            needed_talk_power: update.needed_talk_power,
+            max_clients: update.max_clients,
+            is_deep: update.is_deep,
         };
         self.run(request, Command::EditChannel).await
     }

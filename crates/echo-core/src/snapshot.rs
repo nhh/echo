@@ -5,6 +5,7 @@
 use echo_protocol::{ChannelDto, ClientDto, Role, StreamDto, StreamKind};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[allow(clippy::struct_excessive_bools)] // Vier unabhaengige Kanaleigenschaften aus ChannelDto.
 pub struct ChannelInfo {
     pub id: u64,
     pub parent: u64,
@@ -19,6 +20,9 @@ pub struct ChannelInfo {
     pub needed_talk_power: i32,
     /// Dauerhaft: bleibt, wenn alle gehen.
     pub permanent: bool,
+    /// Sub-Community-Grenze: Unterkanaele erscheinen erst nach dem Betreten
+    /// als eigener Wurzelbaum.
+    pub is_deep: bool,
     /// Wer einen temporaeren Kanal angelegt hat; 0 bei dauerhaften.
     pub created_by: u16,
 }
@@ -63,6 +67,7 @@ impl From<&ChannelDto> for ChannelInfo {
             max_clients: c.max_clients,
             needed_talk_power: c.needed_talk_power,
             permanent: c.permanent,
+            is_deep: c.is_deep,
             created_by: c.created_by,
         }
     }
@@ -222,6 +227,7 @@ mod tests {
             max_clients: -1,
             needed_talk_power: 0,
             permanent: true,
+            is_deep: false,
             created_by: 0,
         }
     }
@@ -258,6 +264,7 @@ mod tests {
             has_password: false,
             is_default: true,
             permanent: true,
+            is_deep: false,
             max_clients: -1,
             needed_talk_power: 0,
             created_by: 0,

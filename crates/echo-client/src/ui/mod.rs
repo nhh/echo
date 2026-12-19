@@ -331,8 +331,10 @@ impl ClientView {
                 }
             }
             Scene::Channel => {
-                if let Some(channel) = self.client.snapshot().own_channel().cloned() {
-                    channel_dialog::open_edit(cx.entity(), &channel, window, cx);
+                let snapshot = self.client.snapshot();
+                if let Some(channel) = snapshot.own_channel().cloned() {
+                    let may_deep = crate::channels::rights(&snapshot, &channel).set_deep;
+                    channel_dialog::open_edit(cx.entity(), &channel, may_deep, window, cx);
                 }
             }
         }

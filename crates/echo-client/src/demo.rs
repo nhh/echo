@@ -37,6 +37,7 @@ fn channel(id: u64, parent: u64, order: u64, name: &str) -> ChannelInfo {
         max_clients: -1,
         needed_talk_power: 0,
         permanent: true,
+        is_deep: false,
         created_by: 0,
     }
 }
@@ -633,6 +634,31 @@ impl DemoLink {
     pub fn without_streams(mut self) -> Self {
         let mut snap = (*self.snapshot).clone();
         snap.streams.clear();
+        self.snapshot = Arc::new(snap);
+        self
+    }
+
+    /// Demo-Baum mit einem Deep Channel ("Raids", 7 Mitglieder im Teilbaum)
+    /// und einem verschachtelten Deep Channel ("Naxxramas 10") fuer `--shot`.
+    /// Mit `inside = false` steht man draussen in der Eingangshalle, mit
+    /// `inside = true` mitten im Raid.
+    #[must_use]
+    pub fn with_deep_channels(mut self, inside: bool) -> Self {
+        let mut snap = (*self.snapshot).clone();
+        for ch in &mut snap.channels {
+            if matches!(ch.id, 4 | 6) {
+                ch.is_deep = true;
+            }
+        }
+        // Direkte Mitglieder in Raids (4) und im verschachtelten Naxx (6),
+        // damit aussen > 5 Avatare (+N-Zaehler) und innen direkte Mitglieder
+        // sichtbar sind.
+        snap.clients.push(client(10, 4, "Baine"));
+        snap.clients.push(client(11, 6, "Malfurion"));
+        snap.clients.push(client(12, 6, "Velen"));
+        if !inside && let Some(me) = snap.clients.iter_mut().find(|c| c.is_self) {
+            me.channel = 2;
+        }
         self.snapshot = Arc::new(snap);
         self
     }

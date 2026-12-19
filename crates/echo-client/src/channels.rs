@@ -25,6 +25,8 @@ pub struct ChannelRights {
     pub create: bool,
     /// Einen dauerhaften Unterkanal anlegen.
     pub create_permanent: bool,
+    /// Diesen Kanal als Deep Channel markieren oder zuruecksetzen.
+    pub set_deep: bool,
 }
 
 #[must_use]
@@ -40,6 +42,7 @@ pub fn rights(snapshot: &ServerSnapshot, channel: &ChannelInfo) -> ChannelRights
         delete: !channel.is_default && Rights::may_delete_channel(role, own_temporary),
         create: Rights::may_create_channel(role, false),
         create_permanent: channel.permanent && Rights::may_create_channel(role, true),
+        set_deep: !channel.is_spacer() && Rights::may_set_deep_channel(role, channel.permanent),
     }
 }
 
@@ -52,6 +55,7 @@ pub fn top_level_rights(snapshot: &ServerSnapshot) -> ChannelRights {
     ChannelRights {
         create: Rights::may_create_channel(role, false),
         create_permanent: Rights::may_create_channel(role, true),
+        set_deep: Rights::may_set_deep_channel(role, true),
         ..ChannelRights::default()
     }
 }
@@ -144,6 +148,7 @@ mod tests {
             max_clients: -1,
             needed_talk_power: 0,
             permanent: true,
+            is_deep: false,
             created_by: 0,
         }
     }
@@ -169,22 +174,29 @@ mod tests {
         let s = snapshot(Some(Role::Member));
         let lobby = s.channel(1).unwrap();
         let member = rights(&s, lobby);
-        assert!(member.create && !member.create_permanent && !member.edit && !member.delete);
+        assert!(
+            member.create
+                && !member.create_permanent
+                && !member.edit
+                && !member.delete
+                && !member.set_deep
+        );
 
         let mut own = channel(6, 0, 3);
         own.permanent = false;
         own.created_by = 9;
         let mine = rights(&s, &own);
-        assert!(mine.edit && mine.delete && !mine.create_permanent);
+        assert!(mine.edit && mine.delete && !mine.create_permanent && !mine.set_deep);
 
         let s = snapshot(Some(Role::Admin));
         let admin = rights(&s, s.channel(2).unwrap());
-        assert!(admin.edit && admin.delete && admin.create_permanent);
+        assert!(admin.edit && admin.delete && admin.create_permanent && admin.set_deep);
         assert!(
             !rights(&s, s.channel(1).unwrap()).delete,
             "Standardkanal bleibt"
         );
         assert!(top_level_rights(&s).create_permanent);
+        assert!(top_level_rights(&s).set_deep);
 
         let guest = snapshot(Some(Role::Guest));
         assert!(!rights(&guest, guest.channel(2).unwrap()).create);

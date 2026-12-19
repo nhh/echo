@@ -372,6 +372,7 @@ async fn posts_carry_images_comments_and_reactions_to_everyone() {
             name: "Raid".into(),
             parent: 0,
             permanent: true,
+            is_deep: false,
             password: None,
             max_clients: -1,
             topic: None,

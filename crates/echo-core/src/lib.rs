@@ -22,7 +22,10 @@ mod transfer_rate;
 
 pub use address::{is_echo_address, parse_address};
 pub use avatar::{AVATAR_COLORS, avatar_color, avatar_initial};
-pub use channel_tree::{children_of, clients_in, path_to};
+pub use channel_tree::{
+    children_of, clients_in, deep_breadcrumb, enclosing_deep_channel, parent_deep_root, path_to,
+    subtree_clients, subtree_has_streams,
+};
 pub use chat::{
     ChatArchive, ChatImage, ChatLine, ChatScope, CustomEmoji, MAX_GROUP_GAP, Reaction, SystemKind,
     custom_name, group, group_reactions, starts_group,
@@ -35,9 +38,9 @@ pub use images::{
 };
 pub use round_trip::{RoundTripMeter, SMOOTHING};
 pub use session::{
-    ChannelDraft, ConnectOptions, FileListing, Queued, ReceivedVideo, ReceivedVoice, RemoteFile,
-    RemoteRead, Session, SessionConfig, StreamTicket, TransferError, TransferProgress, VideoUplink,
-    VoiceSender,
+    ChannelDraft, ChannelUpdate, ConnectOptions, FileListing, Queued, ReceivedVideo, ReceivedVoice,
+    RemoteFile, RemoteRead, Session, SessionConfig, StreamTicket, TransferError, TransferProgress,
+    VideoUplink, VoiceSender,
 };
 pub use snapshot::{ChannelInfo, ClientInfo, ServerSnapshot, StreamInfo};
 pub use transfer_rate::{RATE_WINDOW, TransferRate};

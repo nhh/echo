@@ -797,6 +797,7 @@ fn draft(name: &str, permanent: bool) -> ChannelDraft {
         name: name.into(),
         parent: 7,
         permanent,
+        is_deep: false,
         password: Some(String::new()),
         max_clients: -5,
         topic: Some("  Thema ".into()),
@@ -815,6 +816,7 @@ fn channels_are_created_edited_moved_and_deleted() {
             name: "Raidplanung".into(),
             parent: 7,
             permanent: false,
+            is_deep: false,
             password: None,
             max_clients: -1,
             topic: Some("Thema".into()),
@@ -837,6 +839,7 @@ fn channels_are_created_edited_moved_and_deleted() {
         password: Some(String::new()),
         needed_talk_power: -3,
         max_clients: 25,
+        is_deep: true,
     };
     h.client.edit_channel(edit(channel.id, "Neu"));
     h.client.edit_channel(edit(channel.id, " "));
@@ -853,6 +856,7 @@ fn channels_are_created_edited_moved_and_deleted() {
                 password: Some(String::new()),
                 needed_talk_power: 0,
                 max_clients: 25,
+                is_deep: true,
             },
             Action::DeleteChannel {
                 channel: channel.id

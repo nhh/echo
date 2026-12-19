@@ -21,6 +21,7 @@ fn channel() -> ChannelDto {
         has_password: true,
         is_default: false,
         permanent: true,
+        is_deep: true,
         max_clients: 10,
         created_by: 0,
         needed_talk_power: 0,
@@ -188,6 +189,7 @@ fn every_message() -> Vec<Message> {
             name: "Neu".into(),
             parent: 0,
             permanent: false,
+            is_deep: false,
             password: None,
             max_clients: 0,
             topic: None,
@@ -200,6 +202,7 @@ fn every_message() -> Vec<Message> {
             password: Some(String::new()),
             needed_talk_power: 3,
             max_clients: 25,
+            is_deep: true,
         },
         Message::DeleteChannel { channel_id: 2 },
         Message::MoveChannel {

@@ -109,13 +109,17 @@ pub enum View {
     DragChannel,
     /// Eine Datei des Dateibereichs haengt beim Ziehen am Zeiger (echo-297).
     DragFiles,
+    /// Hauptbaum mit Deep Channel und gestapelten Mitglieder-Avataren (+N).
+    Deep,
+    /// Geoeffnete Deep-Channel-Perspektive mit Root-Header und Unterkanaelen.
+    DeepInside,
 }
 
 /// Lang genug, dass die Aufnahme sicher vor dem Ende der Mindestladezeit faellt.
 const SHOT_LOADING_MS: u64 = 60_000;
 
 impl View {
-    pub const ALL: [View; 25] = [
+    pub const ALL: [View; 27] = [
         View::Chat,
         View::Disconnected,
         View::Connect,
@@ -141,6 +145,8 @@ impl View {
         View::PhotoTimeline,
         View::DragChannel,
         View::DragFiles,
+        View::Deep,
+        View::DeepInside,
     ];
 
     #[must_use]
@@ -171,6 +177,8 @@ impl View {
             View::PhotoTimeline => "timeline-fotos",
             View::DragChannel => "ziehen-kanal",
             View::DragFiles => "ziehen-dateien",
+            View::Deep => "deep",
+            View::DeepInside => "deep-innen",
         }
     }
 
@@ -203,14 +211,20 @@ impl View {
                 | View::PhotoTimeline
                 | View::DragChannel
                 | View::DragFiles
+                | View::Deep
+                | View::DeepInside
         )
     }
 
     fn scene(self) -> Scene {
         match self {
-            View::Chat | View::Disconnected | View::HostKey | View::EdgeBar | View::DragChannel => {
-                Scene::Live
-            }
+            View::Chat
+            | View::Disconnected
+            | View::HostKey
+            | View::EdgeBar
+            | View::DragChannel
+            | View::Deep
+            | View::DeepInside => Scene::Live,
             View::Screen => Scene::Screen,
             View::Cinema | View::CinemaGallery => Scene::Cinema,
             View::CinemaEmpty => Scene::CinemaEmpty,
@@ -236,6 +250,10 @@ impl View {
             DemoLink::connected().with_cinema()
         } else if self == View::CinemaEmpty {
             DemoLink::connected().without_streams()
+        } else if self == View::Deep {
+            DemoLink::connected().with_deep_channels(false)
+        } else if self == View::DeepInside {
+            DemoLink::connected().with_deep_channels(true)
         } else if self.connected() {
             DemoLink::connected()
         } else {

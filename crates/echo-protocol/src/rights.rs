@@ -61,6 +61,13 @@ impl Rights {
         own_temporary || role >= Role::Admin
     }
 
+    /// Deep Channels sind dauerhafte Sub-Communities und daher Admins
+    /// vorbehalten.
+    #[must_use]
+    pub fn may_set_deep_channel(role: Role, permanent: bool) -> bool {
+        permanent && role >= Role::Admin
+    }
+
     /// Andere verschieben; sich selbst darf jeder bewegen.
     #[must_use]
     pub fn may_move_others(role: Role) -> bool {
@@ -142,6 +149,11 @@ mod tests {
         assert!(!Rights::may_delete_channel(Member, false));
         assert!(Rights::may_edit_channel(Member, true));
         assert!(Rights::may_edit_channel(Admin, false));
+        assert!(Rights::may_set_deep_channel(Admin, true));
+        assert!(Rights::may_set_deep_channel(Owner, true));
+        assert!(!Rights::may_set_deep_channel(Admin, false));
+        assert!(!Rights::may_set_deep_channel(Member, true));
+        assert!(!Rights::may_set_deep_channel(Guest, true));
     }
 
     #[test]
