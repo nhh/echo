@@ -44,8 +44,16 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v7
+      - name: Defender fuer Build-Ordner ausnehmen
+        shell: pwsh
+        run: |
+          Add-MpPreference -ExclusionPath "$env:GITHUB_WORKSPACE" -ErrorAction SilentlyContinue
+          Add-MpPreference -ExclusionPath "$env:USERPROFILE\.cargo" -ErrorAction SilentlyContinue
       - run: rustup toolchain install
       - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: "windows-release"
+          add-job-id-key: false
       - run: cargo build --release --locked -p echo-client
       - uses: actions/setup-dotnet@v4
         with:

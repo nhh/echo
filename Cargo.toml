@@ -173,10 +173,17 @@ missing_errors_doc = "allow"
 assert_is_empty = "allow"
 
 [profile.release]
-lto = "fat"
-codegen-units = 1
+lto = "thin"
 panic = "abort"
 strip = true
+
+# Video-Codecs behalten eine Codegen-Unit fuer maximalen Durchsatz, waehrend
+# GPUI/turso_core/windows parallel mit ThinLTO wesentlich schneller bauen.
+[profile.release.package.rusty_h264]
+codegen-units = 1
+
+[profile.release.package.echo-media]
+codegen-units = 1
 
 # Tests laufen mit optimierten Abhaengigkeiten (SQLite, spaeter Codecs),
 # sonst sind sie unnoetig langsam.

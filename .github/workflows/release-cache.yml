@@ -1,0 +1,41 @@
+# Fuellt den Windows-Release-Cache auf `main`, damit Tag-Releases (`v*`)
+# diesen Cache ueber den Default-Branch-Scope erben koennen statt alle
+# ~600 Abhaengigkeiten bei jedem Release neu zu kompilieren.
+name: Release-Cache
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "rust-toolchain.toml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-cache-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  windows-release-cache:
+    name: Windows-Release-Cache
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Defender fuer Build-Ordner ausnehmen
+        shell: pwsh
+        run: |
+          Add-MpPreference -ExclusionPath "$env:GITHUB_WORKSPACE" -ErrorAction SilentlyContinue
+          Add-MpPreference -ExclusionPath "$env:USERPROFILE\.cargo" -ErrorAction SilentlyContinue
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: "windows-release"
+          add-job-id-key: false
+      - run: cargo build --release --locked -p echo-client
