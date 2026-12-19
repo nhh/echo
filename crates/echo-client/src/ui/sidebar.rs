@@ -75,7 +75,7 @@ pub(super) fn render(
             is_narrow,
             cx,
         ))
-        .child(action_bar(&me, cx))
+        .child(action_bar(&me, !is_narrow || !connected, cx))
         .children(narrow_tabs)
         .child(div().flex_1().min_h_0().child(middle))
         .child(self_bar(&me, cx))
@@ -225,7 +225,12 @@ fn header(
                     }),
             )
         });
-    layout::header_bar(narrow, cx.theme().sidebar_border)
+    h_flex()
+        .h(layout::bar_header_h(narrow))
+        .flex_none()
+        .py_1p5()
+        .gap_3()
+        .items_center()
         .px_3()
         .child(Avatar::new().name(name.clone()))
         .child(
@@ -272,14 +277,17 @@ fn identity(me: &Me, cx: &mut Context<ClientView>) -> impl IntoElement {
 }
 
 /// Die Knoepfe direkt unter dem Server-Kopf (echo-321), linksbuendig ohne
-/// Luecken.
-fn action_bar(me: &Me, cx: &mut Context<ClientView>) -> impl IntoElement {
+/// Luecken. Nur wenn darunter keine Mobile-Tableiste folgt, schliesst sie
+/// die Kopfzone mit einer Trennlinie ab.
+fn action_bar(me: &Me, bottom_border: bool, cx: &mut Context<ClientView>) -> impl IntoElement {
     h_flex()
         .px_3()
-        .py_1p5()
+        .pt_0p5()
+        .pb_2()
         .gap_1()
-        .border_b_1()
-        .border_color(cx.theme().sidebar_border)
+        .when(bottom_border, |row| {
+            row.border_b_1().border_color(cx.theme().sidebar_border)
+        })
         .child(
             Button::new("mic")
                 .ghost()
@@ -340,9 +348,12 @@ fn action_bar(me: &Me, cx: &mut Context<ClientView>) -> impl IntoElement {
 }
 
 /// Unten unter dem Baum, wie man es aus Sprachchats kennt: wer man ist.
-/// Gleiche Hoehe wie Chat-Eingabe und Dateifuss.
+/// Ohne harte Oberkante, damit kein Linienversatz zur Chat-Eingabe entsteht.
 fn self_bar(me: &Me, cx: &mut Context<ClientView>) -> impl IntoElement {
-    layout::footer_bar(cx.theme().sidebar_border)
+    h_flex()
+        .h(gpui_kit::px(layout::BAR_FOOTER_H))
+        .flex_none()
+        .items_center()
         .px_3()
         .gap_2p5()
         .child(user_avatar(&me.name, user_avatar::SMALL, cx))

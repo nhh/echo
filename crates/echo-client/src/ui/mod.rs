@@ -492,13 +492,17 @@ impl ClientView {
                         .rounded_full()
                         .bg(cx.theme().success)
                         .border_1()
-                        .border_color(cx.theme().sidebar),
+                        .border_color(if narrow {
+                            cx.theme().sidebar
+                        } else {
+                            cx.theme().tab_bar
+                        }),
                 )
             })
             .into_any_element()
     }
 
-    /// Die Apps als senkrechte Leiste zwischen Kanalbaum und Inhalt (Desktop).
+    /// Die Apps als senkrechte Leiste ganz links aussen (Desktop).
     fn app_rail(&self, has_live_stream: bool, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let mut bar = v_flex()
             .h_full()
@@ -509,8 +513,8 @@ impl ClientView {
             .flex_none()
             .items_center()
             .gap_1p5()
-            .border_color(cx.theme().border)
-            .bg(cx.theme().sidebar);
+            .border_color(cx.theme().sidebar_border)
+            .bg(cx.theme().tab_bar);
         for (feature, icon, id) in APPS {
             bar = bar.child(Self::nav_button(
                 NavItem {
@@ -645,8 +649,6 @@ impl ClientView {
         self.timeline_ui.sync_emojis(&self.client, cx);
         let narrow = crate::dock::is_narrow(f32::from(window.viewport_size().width));
         let streams = self.client.video_streams();
-        let has_live_stream =
-            !streams.is_empty() || self.client.hosting_cinema() || self.client.sharing();
         let buttons = (self.feature != Feature::Cinema)
             .then(|| cinema::header_button(&streams, self.client.watched_stream(), narrow, cx))
             .flatten();
@@ -673,32 +675,23 @@ impl ClientView {
             .min_h_0()
             .child(header)
             .child(body);
-        if narrow {
-            content.size_full().into_any_element()
-        } else {
-            let apps = self.app_rail(has_live_stream, cx);
-            h_flex()
-                .size_full()
-                .child(apps)
-                .items_start()
-                .child(content.h_full())
-                .into_any_element()
-        }
+        content.size_full().into_any_element()
     }
 
     /// Alles ausser der Bildansicht, die darueber liegt.
     fn layout(&mut self, window: &mut Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let snapshot = self.client.snapshot();
-        let main = if self.client.connected() {
+        let connected = self.client.connected();
+        let has_live_stream = !self.client.video_streams().is_empty()
+            || self.client.hosting_cinema()
+            || self.client.sharing();
+        let main = if connected {
             self.connected_main(&snapshot, window, cx)
         } else {
             welcome::render(self.client.favorites(), cx).into_any_element()
         };
         let width = window.viewport_size().width;
         if crate::dock::is_narrow(f32::from(width)) {
-            let has_live_stream = !self.client.video_streams().is_empty()
-                || self.client.hosting_cinema()
-                || self.client.sharing();
             let tabs = self.narrow_nav_bar(has_live_stream, cx);
             return div()
                 .id("client")
@@ -718,6 +711,7 @@ impl ClientView {
                 .into_any_element();
         }
         let sidebar = sidebar::render(self, &snapshot, None, window, cx);
+        let apps = connected.then(|| self.app_rail(has_live_stream, cx));
         let share = self.client.settings().tree_share;
         #[allow(clippy::cast_possible_truncation)] // Anteil 0.1 bis 0.7.
         let side = (f32::from(width) * share as f32).clamp(MIN_SIDEBAR, MAX_SIDEBAR);
@@ -727,26 +721,30 @@ impl ClientView {
             .size_full()
             .bg(cx.theme().background)
             .text_color(cx.theme().foreground)
+            .children(apps)
             .child(
-                h_resizable("split")
-                    .on_resize(move |state, window, cx| {
-                        let total = f32::from(window.viewport_size().width);
-                        let Some(first) = state.read(cx).sizes().first().copied() else {
-                            return;
-                        };
-                        if total > 0.0 {
-                            let share = f64::from(f32::from(first) / total);
-                            // Das Fenster kann schon zu sein; dann gibt es nichts zu merken.
-                            let _ = view.update(cx, |this, _| this.client.set_tree_share(share));
-                        }
-                    })
-                    .child(
-                        resizable_panel()
-                            .size(px(side))
-                            .size_range(px(MIN_SIDEBAR)..px(MAX_SIDEBAR))
-                            .child(sidebar),
-                    )
-                    .child(resizable_panel().child(div().size_full().child(main))),
+                div().flex_1().min_w_0().h_full().child(
+                    h_resizable("split")
+                        .on_resize(move |state, window, cx| {
+                            let total = f32::from(window.viewport_size().width);
+                            let Some(first) = state.read(cx).sizes().first().copied() else {
+                                return;
+                            };
+                            if total > 0.0 {
+                                let share = f64::from(f32::from(first) / total);
+                                // Das Fenster kann schon zu sein; dann gibt es nichts zu merken.
+                                let _ =
+                                    view.update(cx, |this, _| this.client.set_tree_share(share));
+                            }
+                        })
+                        .child(
+                            resizable_panel()
+                                .size(px(side))
+                                .size_range(px(MIN_SIDEBAR)..px(MAX_SIDEBAR))
+                                .child(sidebar),
+                        )
+                        .child(resizable_panel().child(div().size_full().child(main))),
+                ),
             )
             .into_any_element()
     }

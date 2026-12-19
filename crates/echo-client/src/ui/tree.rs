@@ -69,7 +69,7 @@ pub(super) fn render(
         .id("tree")
         .size_full()
         .px_2()
-        .py(px(layout::LIST_PAD_Y))
+        .py_2()
         .gap_0p5()
         // Losgelassen neben einem Kanal: kein Ziel mehr anzeigen.
         .on_mouse_up(
