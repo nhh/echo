@@ -2,6 +2,57 @@
 
 All notable changes to **echo** are documented in this file.
 
+## Unreleased — Unified Reactions, Multiline Chat & Mobile/Desktop UI Polish
+
+Unifies the reaction bar and emoji picker across Chat, Timeline, and Thread views, enables multiline chat messages with automatic line wrapping and `Shift+Enter` line breaks, and streamlines the sidebar and narrow/mobile navigation into a single icon tab bar.
+
+### Summary of Changes
+
+- **Unified Reaction Widget (`Chat`, `Timeline`, and `Thread`)**
+  - Extracted reaction pills, the `🙂` popover trigger, and server custom-emoji syncing into a single shared `ui::reactions` component used across chat messages, timeline posts, and thread comments.
+  - Fixed custom server emojis missing from the Timeline and Thread emoji pickers (`TimelineUi` and `ThreadPane` now stay synced with `EmojiPicker::set_custom`).
+  - Fixed comment reaction counters inheriting muted metadata text color so pills render with crisp foreground contrast everywhere.
+- **Multiline Chat Input & Line Breaks**
+  - Replaced the single-line chat input with an auto-growing, soft-wrapping `Textarea` (`1–6` rows) with `submit_on_enter(true)`: `Enter` sends immediately, `Shift+Enter` inserts a newline, and long messages wrap smoothly while keeping the footer bar aligned with `self_bar` at a single line.
+  - Normalized `\r\n` / `\r` line endings on send and render so pasted multiline text and multi-line links preserve line breaks and paragraphs.
+- **Sidebar & Mobile Layout Polish**
+  - Consolidated the stacked narrow/mobile tab bars (`Channels | Chat` above a separate app bar) into **one** horizontal icon tab bar (`#` Channels, Timeline, Chat, Files, Cinema with live dot).
+  - Moved the voice activation level meter (without label, with clean vertical padding) directly beneath the sidebar action buttons, leaving the username and status cleanly centered in `self_bar` under the channel tree.
+  - Removed `justify_between` stretching and the redundant screen-share button from the sidebar action bar (screen sharing lives in the Stream/Cinema menu).
+  - Increased narrow server/channel header height from `52 px` to `56 px` with explicit vertical padding so the server avatar and name have comfortable breathing room in mobile view.
+
+### Before / After Detail Comparisons
+
+#### Mobile Header, Action Bar, Voice Meter & Unified Icon Tab Bar
+More vertical padding in the server header, compact left-aligned action controls with the label-less voice meter directly underneath, and **one** unified icon tab bar replacing two stacked bars.
+
+| Before | After |
+| :---: | :---: |
+| ![Old mobile top chrome with stacked tabs](docs/changelog/ui-polish-v2/mobile-top-before.png) | ![Unified mobile icon tab bar and voice meter under actions](docs/changelog/ui-polish-v2/mobile-top-after.png) |
+
+Switching to the `#` tab in the unified mobile bar opens the channel tree directly:
+
+<img src="docs/changelog/ui-polish-v2/mobile-channels-after.png" alt="Mobile channels view with unified icon tab bar" width="320">
+
+#### Desktop Sidebar Action Bar & Voice Level Meter
+Left-aligned action buttons without `justify_between` or the duplicate screen-share button, with the voice activation level meter seated cleanly underneath.
+
+| Before | After |
+| :---: | :---: |
+| ![Old desktop action bar stretched across sidebar](docs/changelog/ui-polish-v2/desktop-sidebar-before.png) | ![Compact desktop action bar with voice meter underneath](docs/changelog/ui-polish-v2/desktop-sidebar-after.png) |
+
+#### Self Bar & Multiline Chat Input Footer
+Username and mode stay cleanly centered in `self_bar` below the tree, aligned with the new multiline `Textarea` chat input bar.
+
+| Before | After |
+| :---: | :---: |
+| ![Old self bar with level meter at bottom](docs/changelog/ui-polish-v2/desktop-bottom-before.png) | ![Clean self bar aligned with multiline chat input](docs/changelog/ui-polish-v2/desktop-bottom-after.png) |
+
+#### Unified Comment Reactions
+Comment reaction pills now share the exact same widget and foreground contrast as chat and post reactions, with server custom emojis available in the picker:
+
+![Unified comment reactions in the thread drawer](docs/changelog/ui-polish-v2/thread-reactions-after.png)
+
 ## v0.4.0 — 2026-12-19
 
 Introduces **Deep Channels** for organizing sub-communities inside a single echo server without cluttering the main channel tree. Server and clients must be updated together, because the wire version changes from `31` to `32`.
