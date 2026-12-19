@@ -2,6 +2,20 @@
 
 All notable changes to **echo** are documented in this file.
 
+## v0.4.3 — 2026-12-19
+
+Refines list padding and UI layout consistency across desktop and mobile, and moves the live voice activation level meter with a threshold marker into Settings.
+
+### Summary of Changes
+
+- **Voice Activation Meter Moved to Settings**
+  - Removed the voice activation level bar from beneath the sidebar action buttons for a calmer main view on desktop and mobile.
+  - Added a live microphone level bar with an aligned activation threshold marker directly beneath the **Voice activation threshold** slider in Settings.
+- **Consistent List & Layout Primitives (Desktop & Mobile)**
+  - Introduced shared `layout::list_view` and `layout::list_row` helpers so every scrollable list (file browser, channel tree, connect favorites, emoji manager, emoji picker, thread drawer, welcome favorites, narrow settings) keeps consistent top and bottom padding; fixed the top folder row touching the header divider in the mobile file browser and pinned the desktop file table header.
+  - Unified header/footer bars (`header_bar`, `footer_bar`), cards (`card`), section headers (`section_header`), empty/loading states (`empty_state`, `loading_state`), and narrow dialog scrolling (`dialog_scroll`) across the client UI.
+  - Extracted a shared `image_grid` module for 2×2 image galleries in Chat and Timeline with consistent `+N` overflow counts, and deduplicated attachment chip bars in Timeline and Thread composers.
+
 ## v0.4.2 — 2026-12-19
 
 Adds local preview and stop controls for your own shared desktop stream inside the Cinema tab, and prepares SignPath Foundation code signing for Windows releases.
