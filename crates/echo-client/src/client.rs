@@ -5,7 +5,6 @@
 //! ([`Notice`]) und Rueckfragen ([`Prompt`]). So laesst sich alles ohne
 //! Fenster pruefen; die GPUI-Ansichten in `ui` lesen nur und rufen Methoden.
 
-use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -165,7 +164,6 @@ pub struct Me {
     /// Woran die Farbe des Kreises haengt.
     pub key: String,
     pub name: String,
-    pub mode: Cow<'static, str>,
     /// Pegel des Mikrofons 0 bis 1.
     pub level: f32,
     pub transmitting: bool,
@@ -663,7 +661,6 @@ impl Client {
         Me {
             key,
             name,
-            mode: self.settings.transmit_mode.label(),
             level: self.voice.input_level(),
             transmitting: self.voice.transmitting(),
             mic_muted: self.settings.mic_muted,

@@ -263,22 +263,24 @@ fn header(
 /// Name und Zustand in der Eigenleiste unter dem Kanalbaum.
 fn identity(me: &Me, cx: &mut Context<ClientView>) -> impl IntoElement {
     let presence = match me.presence {
-        Presence::Offline => t!("ui_sidebar.offline"),
-        Presence::Online => me.mode.clone(),
-        Presence::Away => t!("ui_sidebar.away"),
+        Presence::Offline => Some(t!("ui_sidebar.offline")),
+        Presence::Online => None,
+        Presence::Away => Some(t!("ui_sidebar.away")),
     };
     v_flex()
         .flex_1()
         .min_w_0()
         .gap_0p5()
         .child(div().font_semibold().truncate().child(me.name.clone()))
-        .child(
-            div()
-                .text_xs()
-                .text_color(cx.theme().muted_foreground)
-                .truncate()
-                .child(presence),
-        )
+        .when_some(presence, |col, text| {
+            col.child(
+                div()
+                    .text_xs()
+                    .text_color(cx.theme().muted_foreground)
+                    .truncate()
+                    .child(text),
+            )
+        })
 }
 
 /// Die Knoepfe direkt unter dem Server-Kopf (echo-321), linksbuendig ohne
@@ -368,14 +370,13 @@ fn action_bar(me: &Me, cx: &mut Context<ClientView>) -> impl IntoElement {
         })
 }
 
-/// Unten unter dem Baum, wie man es aus Sprachchats kennt: wer man ist,
-/// mit Zustand und Pegel. Gleiche Hoehe wie Chat-Eingabe und Dateifuss.
+/// Unten unter dem Baum, wie man es aus Sprachchats kennt: wer man ist.
+/// Gleiche Hoehe wie Chat-Eingabe und Dateifuss.
 fn self_bar(me: &Me, cx: &mut Context<ClientView>) -> impl IntoElement {
     h_flex()
         .h(px(layout::BAR_FOOTER_H))
         .flex_none()
         .px_3()
-        .pb_1()
         .gap_2p5()
         .items_center()
         .border_t_1()
