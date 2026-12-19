@@ -11,10 +11,12 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender};
 use std::time::{Duration, Instant};
 
 use echo_core::{ReceivedVideo, Session};
-use echo_media::video::{DecodedPicture, KeyframeGate, VideoDecoder};
+use echo_media::video::{KeyframeGate, VideoDecoder};
+use gpui_kit::RenderImage;
 use parking_lot::Mutex;
 
 use super::CinemaPictureClock;
+use crate::screen::into_render_image;
 use crate::voice::WakeCell;
 
 /// Groesse der Netz->Decoder-Warteschlange (~1 s bei 60 fps, ~2 s bei 30 fps).
@@ -48,14 +50,14 @@ const REBUFFER_STALL: Duration = Duration::from_millis(350);
 
 enum Work {
     Frame(ReceivedVideo),
-    Restart,
-    Gap,
+    /// Weckt den Thread nach Stream-Wechsel, falls die Warteschlange leer ist.
+    Wake,
 }
 
 struct ReadyFrame {
     stream_id: u16,
     stamp_ms: u32,
-    picture: Arc<DecodedPicture>,
+    picture: Arc<RenderImage>,
 }
 
 /// Adaptive Zeitsteuerung der Bildausgabe fuer den Zuschauer.
@@ -244,7 +246,10 @@ fn signed_diff(a: u32, b: u32) -> i32 {
 struct Shared {
     watched: AtomicU16,
     paused: AtomicBool,
-    latest: Mutex<Option<Arc<DecodedPicture>>>,
+    /// Geht nie verloren, selbst wenn `work` beim Ueberlauf voll ist.
+    gap_pending: AtomicBool,
+    restart_pending: AtomicBool,
+    latest: Mutex<Option<Arc<RenderImage>>>,
 }
 
 /// Kino-Zuschauer mit eigenem Decoder- und Ausgabe-Thread.
@@ -271,6 +276,8 @@ impl CinemaViewer {
         let shared = Arc::new(Shared {
             watched: AtomicU16::new(0),
             paused: AtomicBool::new(false),
+            gap_pending: AtomicBool::new(false),
+            restart_pending: AtomicBool::new(false),
             latest: Mutex::new(None),
         });
         let (work, inbox) = mpsc::sync_channel(DECODE_QUEUE);
@@ -282,7 +289,7 @@ impl CinemaViewer {
                     return;
                 }
                 if let Err(mpsc::TrySendError::Full(_)) = work.try_send(Work::Frame(video)) {
-                    let _ = work.try_send(Work::Gap);
+                    shared.gap_pending.store(true, Ordering::Release);
                 }
             }
         };
@@ -308,13 +315,15 @@ impl CinemaViewer {
         let id = stream.unwrap_or(0);
         self.shared.watched.store(id, Ordering::Release);
         self.shared.paused.store(false, Ordering::Release);
+        self.shared.restart_pending.store(true, Ordering::Release);
+        self.shared.gap_pending.store(false, Ordering::Release);
         *self.shared.latest.lock() = None;
         if id == 0 {
             self.clock.clear();
         } else {
             self.clock.activate(id);
         }
-        let _ = self.work.try_send(Work::Restart);
+        let _ = self.work.try_send(Work::Wake);
     }
 
     pub(super) fn set_paused(&self, paused: bool) {
@@ -325,7 +334,7 @@ impl CinemaViewer {
         }
     }
 
-    pub(super) fn picture(&self) -> Option<Arc<DecodedPicture>> {
+    pub(super) fn picture(&self) -> Option<Arc<RenderImage>> {
         self.shared.latest.lock().clone()
     }
 }
@@ -385,18 +394,16 @@ fn handle_work(
     gate: &mut KeyframeGate,
     presenter: &mut Presenter,
 ) {
-    let video = match work {
-        Work::Restart => {
-            *decoder = VideoDecoder::default();
-            gate.restart();
-            presenter.clear();
-            return;
-        }
-        Work::Gap => {
-            gate.broken();
-            return;
-        }
-        Work::Frame(video) => video,
+    if shared.restart_pending.swap(false, Ordering::AcqRel) {
+        *decoder = VideoDecoder::default();
+        gate.restart();
+        presenter.clear();
+    }
+    if shared.gap_pending.swap(false, Ordering::AcqRel) {
+        gate.broken();
+    }
+    let Work::Frame(video) = work else {
+        return;
     };
     if video.sender != shared.watched.load(Ordering::Acquire) {
         return;
@@ -410,11 +417,13 @@ fn handle_work(
     }
     match decoder.decode(&video.payload) {
         Ok(Some(picture)) => {
-            presenter.push(ReadyFrame {
-                stream_id: video.sender,
-                stamp_ms: video.timestamp_ms,
-                picture: Arc::new(picture),
-            });
+            if let Some(image) = into_render_image(picture) {
+                presenter.push(ReadyFrame {
+                    stream_id: video.sender,
+                    stamp_ms: video.timestamp_ms,
+                    picture: image,
+                });
+            }
         }
         Ok(None) => {}
         Err(_) => gate.broken(),
@@ -424,16 +433,18 @@ fn handle_work(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use echo_media::video::DecodedPicture;
 
     fn dummy_frame(stamp_ms: u32) -> ReadyFrame {
         ReadyFrame {
             stream_id: 4,
             stamp_ms,
-            picture: Arc::new(DecodedPicture {
+            picture: into_render_image(DecodedPicture {
                 width: 2,
                 height: 2,
                 bgra: vec![0; 16],
-            }),
+            })
+            .unwrap(),
         }
     }
 

@@ -2,6 +2,8 @@
 //! Oberflaeche. Farben nach BT.601 im eingeschraenkten Bereich (16..235):
 //! so liest jeder H.264-Decoder ein Bild ohne VUI.
 
+use std::sync::OnceLock;
+
 /// Ein Bild in BGRA, Zeilen ohne Luecke.
 #[derive(Debug, Clone, Copy)]
 pub struct Bgra<'a> {
@@ -112,14 +114,18 @@ fn chroma((r, g, b): Rgb) -> (u8, u8) {
     (u.clamp(0, 255) as u8, v.clamp(0, 255) as u8)
 }
 
-#[inline]
-fn bgra_pixel(row: &[u8], x: usize) -> Rgb {
-    let off = x * BYTES_PER_PIXEL;
-    (
-        u32::from(row[off + 2]),
-        u32::from(row[off + 1]),
-        u32::from(row[off]),
-    )
+/// Persistenter Streifen-Pool fuer parallele Farbwandlung: vermeidet bei
+/// 60 fps hunderte `CreateThread`-Aufrufe pro Sekunde.
+fn convert_pool() -> Option<&'static rayon::ThreadPool> {
+    static POOL: OnceLock<Option<rayon::ThreadPool>> = OnceLock::new();
+    POOL.get_or_init(|| {
+        rayon::ThreadPoolBuilder::new()
+            .num_threads(CONVERT_STRIPS)
+            .thread_name(|idx| format!("echo-video-conv-{idx}"))
+            .build()
+            .ok()
+    })
+    .as_ref()
 }
 
 /// 1:1-Fastpath ohne Skalierung fuer einen Streifen von Chroma-Zeilen.
@@ -143,17 +149,28 @@ fn bgra_to_i420_exact_strip(
         let u_row = &mut u_dst[local_cy * half..local_cy * half + half];
         let v_row = &mut v_dst[local_cy * half..local_cy * half + half];
 
-        for cx in 0..half {
-            let x0 = cx * 2;
-            let p00 = bgra_pixel(src_row0, x0);
-            let p10 = bgra_pixel(src_row0, x0 + 1);
-            let p01 = bgra_pixel(src_row1, x0);
-            let p11 = bgra_pixel(src_row1, x0 + 1);
+        let (src0_pairs, _) = src_row0.as_chunks::<{ BYTES_PER_PIXEL * 2 }>();
+        let (src1_pairs, _) = src_row1.as_chunks::<{ BYTES_PER_PIXEL * 2 }>();
+        let (y0_pairs, _) = y_row0.as_chunks_mut::<2>();
+        let (y1_pairs, _) = y_row1.as_chunks_mut::<2>();
 
-            y_row0[x0] = luma(p00);
-            y_row0[x0 + 1] = luma(p10);
-            y_row1[x0] = luma(p01);
-            y_row1[x0 + 1] = luma(p11);
+        for (((((s0, s1), y0), y1), u_out), v_out) in src0_pairs
+            .iter()
+            .zip(src1_pairs)
+            .zip(y0_pairs)
+            .zip(y1_pairs)
+            .zip(u_row)
+            .zip(v_row)
+        {
+            let p00 = (u32::from(s0[2]), u32::from(s0[1]), u32::from(s0[0]));
+            let p10 = (u32::from(s0[6]), u32::from(s0[5]), u32::from(s0[4]));
+            let p01 = (u32::from(s1[2]), u32::from(s1[1]), u32::from(s1[0]));
+            let p11 = (u32::from(s1[6]), u32::from(s1[5]), u32::from(s1[4]));
+
+            y0[0] = luma(p00);
+            y0[1] = luma(p10);
+            y1[0] = luma(p01);
+            y1[1] = luma(p11);
 
             let avg = (
                 (p00.0 + p10.0 + p01.0 + p11.0) >> 2,
@@ -161,8 +178,8 @@ fn bgra_to_i420_exact_strip(
                 (p00.2 + p10.2 + p01.2 + p11.2) >> 2,
             );
             let (u, v) = chroma(avg);
-            u_row[cx] = u;
-            v_row[cx] = v;
+            *u_out = u;
+            *v_out = v;
         }
     }
 }
@@ -242,9 +259,9 @@ pub fn bgra_to_i420(src: &Bgra<'_>, out: &mut I420) {
     let parallel = width * height >= PARALLEL_CONVERT_PIXELS && chroma_rows >= CONVERT_STRIPS;
 
     if exact {
-        if parallel {
+        if parallel && let Some(pool) = convert_pool() {
             let strip_cy = chroma_rows.div_ceil(CONVERT_STRIPS);
-            std::thread::scope(|scope| {
+            pool.scope(|scope| {
                 let mut cy_start = 0;
                 for ((y_s, u_s), v_s) in out
                     .y
@@ -254,7 +271,7 @@ pub fn bgra_to_i420(src: &Bgra<'_>, out: &mut I420) {
                 {
                     let rows = u_s.len() / half;
                     let start = cy_start;
-                    scope.spawn(move || {
+                    scope.spawn(move |_| {
                         bgra_to_i420_exact_strip(src.data, width, start, y_s, u_s, v_s);
                     });
                     cy_start += rows;
@@ -275,10 +292,10 @@ pub fn bgra_to_i420(src: &Bgra<'_>, out: &mut I420) {
         y_spans: &y_spans,
         width,
     };
-    if parallel {
+    if parallel && let Some(pool) = convert_pool() {
         let strip_cy = chroma_rows.div_ceil(CONVERT_STRIPS);
         let plan_ref = &plan;
-        std::thread::scope(|scope| {
+        pool.scope(|scope| {
             let mut cy_start = 0;
             for ((y_s, u_s), v_s) in out
                 .y
@@ -288,7 +305,7 @@ pub fn bgra_to_i420(src: &Bgra<'_>, out: &mut I420) {
             {
                 let rows = u_s.len() / half;
                 let start = cy_start;
-                scope.spawn(move || {
+                scope.spawn(move |_| {
                     bgra_to_i420_scaled_strip(
                         plan_ref,
                         start,
@@ -320,32 +337,71 @@ pub fn bgra_to_i420(src: &Bgra<'_>, out: &mut I420) {
 const PARALLEL_CONVERT_PIXELS: usize = 640 * 360;
 const CONVERT_STRIPS: usize = 4;
 
+/// Geliehene I420-Ebenen fuer Wandlung ohne Umzug der Vektoren.
+#[derive(Clone, Copy)]
+struct I420Planes<'a> {
+    width: usize,
+    y: &'a [u8],
+    u: &'a [u8],
+    v: &'a [u8],
+}
+
 /// I420 zurueck nach BGRA mit deckendem Alpha, fuer die Oberflaeche.
 #[must_use]
 pub fn i420_to_bgra(picture: &I420) -> Vec<u8> {
-    let (width, height) = (picture.width, picture.height);
+    let mut out = Vec::new();
+    i420_to_bgra_into(picture, &mut out);
+    out
+}
+
+/// I420 nach BGRA in einen wiederverwendbaren Puffer `out`.
+pub fn i420_to_bgra_into(picture: &I420, out: &mut Vec<u8>) {
+    i420_planes_to_bgra_into(
+        picture.width,
+        picture.height,
+        &picture.y,
+        &picture.u,
+        &picture.v,
+        out,
+    );
+}
+
+/// Wie [`i420_to_bgra_into`], aber direkt ueber geliehene Ebenen, damit der
+/// H.264-Decoder sein `YuvFrame` anschliessend recyceln kann.
+pub(crate) fn i420_planes_to_bgra_into(
+    width: usize,
+    height: usize,
+    y: &[u8],
+    u: &[u8],
+    v: &[u8],
+    out: &mut Vec<u8>,
+) {
     if width == 0 || height == 0 {
-        return Vec::new();
+        out.clear();
+        return;
     }
-    let mut out = vec![0u8; width * height * BYTES_PER_PIXEL];
-    if width * height >= PARALLEL_CONVERT_PIXELS {
+    let needed = width * height * BYTES_PER_PIXEL;
+    out.resize(needed, 0);
+    let planes = I420Planes { width, y, u, v };
+    if width * height >= PARALLEL_CONVERT_PIXELS
+        && let Some(pool) = convert_pool()
+    {
         let strip_rows = (height.div_ceil(CONVERT_STRIPS) + 1) & !1;
         let row_bytes = width * BYTES_PER_PIXEL;
-        std::thread::scope(|scope| {
+        pool.scope(|scope| {
             let mut y_start = 0;
             for dst_strip in out.chunks_mut(strip_rows * row_bytes) {
                 let rows = dst_strip.len() / row_bytes;
                 let y_end = (y_start + rows).min(height);
-                scope.spawn(move || {
-                    i420_rows_to_bgra(picture, y_start..y_end, dst_strip);
+                scope.spawn(move |_| {
+                    i420_rows_to_bgra(planes, y_start..y_end, dst_strip);
                 });
                 y_start = y_end;
             }
         });
     } else {
-        i420_rows_to_bgra(picture, 0..height, &mut out);
+        i420_rows_to_bgra(planes, 0..height, out);
     }
-    out
 }
 
 #[allow(
@@ -353,7 +409,7 @@ pub fn i420_to_bgra(picture: &I420) -> Vec<u8> {
     clippy::cast_possible_truncation,
     clippy::cast_sign_loss
 )]
-fn i420_rows_to_bgra(picture: &I420, rows: std::ops::Range<usize>, dst: &mut [u8]) {
+fn i420_rows_to_bgra(picture: I420Planes<'_>, rows: std::ops::Range<usize>, dst: &mut [u8]) {
     let width = picture.width;
     let half = width.div_ceil(2);
     let row_bytes = width * BYTES_PER_PIXEL;
@@ -518,5 +574,28 @@ mod tests {
             &mut scaled_out,
         );
         assert_eq!(scaled_out, exact_out);
+    }
+
+    #[test]
+    fn i420_to_bgra_into_reuses_buffer_capacity() {
+        let color = [40, 120, 200, 255];
+        let src = solid(640, 360, color);
+        let mut yuv = I420::black(640, 360);
+        bgra_to_i420(
+            &Bgra {
+                width: 640,
+                height: 360,
+                data: &src,
+            },
+            &mut yuv,
+        );
+        let mut out = Vec::new();
+        i420_to_bgra_into(&yuv, &mut out);
+        let ptr = out.as_ptr();
+        let cap = out.capacity();
+        i420_to_bgra_into(&yuv, &mut out);
+        assert_eq!(out.as_ptr(), ptr);
+        assert_eq!(out.capacity(), cap);
+        assert_eq!(out.len(), 640 * 360 * 4);
     }
 }

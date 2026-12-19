@@ -655,13 +655,14 @@ impl Screen for FakeScreen {
         self.0.previewing_own.get() && self.0.sharing.get()
     }
 
-    fn picture(&self) -> Option<Arc<DecodedPicture>> {
+    fn picture(&self) -> Option<Arc<crate::screen::RenderImage>> {
         self.previewing_own().then(|| {
-            Arc::new(DecodedPicture {
+            crate::screen::into_render_image(crate::screen::DecodedPicture {
                 width: 2,
                 height: 2,
                 bgra: vec![0; 16],
             })
+            .unwrap()
         })
     }
 

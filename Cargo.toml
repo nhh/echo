@@ -120,6 +120,9 @@ symphonia = { version = "0.6", default-features = false, features = [
   "vorbis",
 ] }
 rubato = "5.1"
+# Persistenter Thread-Pool fuer parallele BGRA<->I420-Wandlung ohne
+# Thread-Erzeugung pro Bild; war ueber GPUI bereits im Abhaengigkeitsbaum.
+rayon = "1.12"
 wasapi = "0.28"
 # Windows Graphics Capture: Bildschirm, einzelnes Fenster, Mauszeiger. Das
 # Crate bringt auch einen Kodierer ueber Media Foundation mit; echo ruft ihn

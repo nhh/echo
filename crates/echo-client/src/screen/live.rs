@@ -7,8 +7,9 @@ use std::sync::mpsc;
 use echo_core::Session;
 use echo_devices::audio::LoopbackTarget;
 use echo_devices::video::{ScreenSource, list_monitors, list_windows, screen_label};
-use echo_media::video::{DecodedPicture, STANDARD_FPS, VideoQuality};
+use echo_media::video::{STANDARD_FPS, VideoQuality};
 use echo_protocol::StreamKind;
+use gpui_kit::RenderImage;
 
 use super::sender::{Sharing, StartConfig};
 use super::viewer::Viewer;
@@ -237,7 +238,7 @@ impl Screen for LiveScreen {
         self.previewing_own && self.sharing()
     }
 
-    fn picture(&self) -> Option<Arc<DecodedPicture>> {
+    fn picture(&self) -> Option<Arc<RenderImage>> {
         if self.previewing_own() {
             self.sharing.as_ref().and_then(Sharing::preview)
         } else {

@@ -12,8 +12,17 @@ use std::sync::Arc;
 pub use echo_devices::audio::LoopbackTarget;
 pub use echo_devices::video::ScreenSource;
 pub use echo_media::video::{DecodedPicture, STANDARD_FPS, VideoQuality};
+pub use gpui_kit::RenderImage;
 
 pub use self::live::LiveScreen;
+
+/// Verpackt ein dekodiertes BGRA-Bild kopierfrei fuer GPUI. Der BGRA-Puffer
+/// wird direkt verschoben, damit der UI-Thread je Bild nichts klonen muss.
+#[must_use]
+pub fn into_render_image(picture: DecodedPicture) -> Option<Arc<RenderImage>> {
+    let buffer = image::RgbaImage::from_raw(picture.width, picture.height, picture.bgra)?;
+    Some(Arc::new(RenderImage::new([image::Frame::new(buffer)])))
+}
 
 /// Was in der Auswahl "Bildschirm teilen" steht.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -64,7 +73,7 @@ pub trait Screen {
     /// Ob die lokale Vorschau des eigenen geteilten Bildschirms laeuft.
     fn previewing_own(&self) -> bool;
     /// Das neueste Bild des Streams, dem man zuschaut, oder der eigenen Vorschau.
-    fn picture(&self) -> Option<Arc<DecodedPicture>>;
+    fn picture(&self) -> Option<Arc<RenderImage>>;
     /// Der naechste Fehler fuer eine Meldung.
     fn poll(&mut self) -> Option<String>;
 }
@@ -147,7 +156,7 @@ impl Screen for NoScreen {
         self.previewing_own
     }
 
-    fn picture(&self) -> Option<Arc<DecodedPicture>> {
+    fn picture(&self) -> Option<Arc<RenderImage>> {
         None
     }
 

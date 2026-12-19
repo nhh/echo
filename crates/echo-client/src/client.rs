@@ -25,7 +25,7 @@ use crate::cinema::{Cinema, NoCinema, VideoQuality};
 use crate::dock::{BarInfo, Edge, MuteLevel, Person};
 use crate::files::{FilesModel, Transfers};
 use crate::link::{Action, ChatTarget, Link};
-use crate::screen::{DecodedPicture, NoScreen, Screen, ScreenChoice};
+use crate::screen::{NoScreen, RenderImage, Screen, ScreenChoice};
 use crate::settings::Settings;
 use crate::timeline::TimelineModel;
 use crate::tree::{avatar_key, occupancy};
@@ -495,7 +495,7 @@ impl Client {
     /// Das Bild auf der Buehne: der fremde Stream, die Vorschau des eigenen
     /// Bildschirms oder die Vorschau des eigenen Films.
     #[must_use]
-    pub fn stage_picture(&self) -> Option<Arc<DecodedPicture>> {
+    pub fn stage_picture(&self) -> Option<Arc<RenderImage>> {
         if self.screen.watching().is_some() || self.previewing_own_screen() {
             self.screen.picture()
         } else {

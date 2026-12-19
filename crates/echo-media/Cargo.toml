@@ -15,6 +15,7 @@ matroska-demuxer.workspace = true
 mp4.workspace = true
 nnnoiseless.workspace = true
 parking_lot.workspace = true
+rayon.workspace = true
 rtrb.workspace = true
 rubato.workspace = true
 rusty-opus.workspace = true

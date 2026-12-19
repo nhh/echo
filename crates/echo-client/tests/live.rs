@@ -264,7 +264,8 @@ fn a_shared_screen_arrives_decoded_at_the_viewer() {
         assert!(Instant::now() < deadline, "kein Bild beim Zuschauer");
         std::thread::sleep(Duration::from_millis(50));
     };
-    assert_eq!((shown.width, shown.height), (64, 48));
+    let size = shown.size(0);
+    assert_eq!((size.width.0, size.height.0), (64, 48));
     assert_eq!(screen.poll(), None);
     drop(uplink);
 }
@@ -318,9 +319,10 @@ fn the_own_screen_is_captured_encoded_and_seen() {
         assert!(Instant::now() < deadline, "kein Bild beim Zuschauer");
         std::thread::sleep(Duration::from_millis(50));
     };
-    assert!(shown.width >= 2 && shown.height >= 2);
+    let size = shown.size(0);
+    assert!(size.width.0 >= 2 && size.height.0 >= 2);
     assert!(
-        shown.width <= 1920 && shown.height <= 1080,
+        size.width.0 <= 1920 && size.height.0 <= 1080,
         "auf 1080p verkleinert"
     );
     sender.stop_sharing();

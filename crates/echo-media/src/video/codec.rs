@@ -1,10 +1,14 @@
 //! H.264 mit rusty_h264: Constrained Baseline, ohne Lookahead, ein Bild
 //! hinein, ein Paket heraus, ohne Verzoegerung (echo-234).
 
-use rusty_h264::{Decoder, Encoder, EncoderConfig, YuvPlanes, set_turbo};
+use rusty_h264::{Decoder, EncodeError, Encoder, EncoderConfig, YuvPlanes, set_turbo};
 
-use super::convert::{I420, i420_to_bgra};
+use super::convert::{I420, i420_planes_to_bgra_into};
 use super::quality::{KEYFRAME_INTERVAL, VideoSize, bitrate};
+
+/// Reserve ueber dem Worst-Case-Rohbild (`w * h * 3 / 2`) fuer SPS/PPS/Slice-Kopf.
+const ENCODE_SCRATCH_MARGIN: usize = 4096;
+const MIN_ENCODE_SCRATCH: usize = 64 * 1024;
 
 /// Was beim Kodieren oder Dekodieren schiefgeht.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -24,11 +28,13 @@ pub struct EncodedPicture {
 }
 
 /// Der Encoder fuer eine feste Groesse und Rate. Eine neue Groesse braucht
-/// einen neuen Encoder.
+/// einen neuen Encoder. Haelt einen einmalig allokierten Ausgabepuffer, damit
+/// `encode_borrowed` je Bild keine Heap-Allokation ausloest.
 pub struct VideoEncoder {
     encoder: Encoder,
     size: VideoSize,
     fps: u32,
+    scratch: Vec<u8>,
 }
 
 impl std::fmt::Debug for VideoEncoder {
@@ -56,7 +62,13 @@ impl VideoEncoder {
         }
         config.bitrate = bitrate(size, fps);
         let encoder = Encoder::new(config).map_err(|e| VideoError::Encode(e.to_string()))?;
-        Ok(Self { encoder, size, fps })
+        let scratch_len = (width * height * 3 / 2).max(MIN_ENCODE_SCRATCH) + ENCODE_SCRATCH_MARGIN;
+        Ok(Self {
+            encoder,
+            size,
+            fps,
+            scratch: vec![0u8; scratch_len],
+        })
     }
 
     #[must_use]
@@ -75,7 +87,9 @@ impl VideoEncoder {
         self.encoder.request_keyframe();
     }
 
-    pub fn encode(&mut self, picture: &I420) -> Result<EncodedPicture, VideoError> {
+    /// Kodiert `picture` ohne neue Heap-Allokation in den internen Puffer und
+    /// liefert die Annex-B-Bytes samt Keyframe-Flag.
+    pub fn encode_borrowed(&mut self, picture: &I420) -> Result<(&[u8], bool), VideoError> {
         let half = picture.width / 2;
         let planes = YuvPlanes {
             width: picture.width,
@@ -86,25 +100,55 @@ impl VideoEncoder {
             stride_y: picture.width,
             stride_c: half,
         };
-        let data = self
-            .encoder
-            .encode_planes(&planes)
-            .map_err(|e| VideoError::Encode(e.to_string()))?;
-        let keyframe = is_keyframe(&data);
-        Ok(EncodedPicture { data, keyframe })
+        let len = match self.encoder.encode_into(&planes, &mut self.scratch) {
+            Ok(len) => len,
+            Err(EncodeError::BufferTooSmall { needed }) => {
+                self.scratch.resize(needed + ENCODE_SCRATCH_MARGIN, 0);
+                return Err(VideoError::Encode(format!(
+                    "encode scratch grown to {needed} bytes"
+                )));
+            }
+            Err(err) => return Err(VideoError::Encode(err.to_string())),
+        };
+        let data = &self.scratch[..len];
+        let keyframe = is_keyframe(data);
+        Ok((data, keyframe))
+    }
+
+    pub fn encode(&mut self, picture: &I420) -> Result<EncodedPicture, VideoError> {
+        let (data, keyframe) = self.encode_borrowed(picture)?;
+        Ok(EncodedPicture {
+            data: data.to_vec(),
+            keyframe,
+        })
     }
 }
 
-/// NAL-Typ 5 ist ein IDR-Slice.
+/// NAL-Typen 1..=5 sind VCL-Slices; 5 ist IDR.
+const NAL_VCL_MIN: u8 = 1;
 const NAL_IDR: u8 = 5;
 const NAL_TYPE_MASK: u8 = 0x1f;
 
-/// Ob die Access Unit ein IDR enthaelt. Sucht die Startcodes 00 00 01.
+/// Ob die Access Unit ein IDR enthaelt. Stoppt am ersten VCL-Slice-NAL, statt
+/// bei P-Frames die gesamte Nutzlast linear zu scannen.
 #[must_use]
 pub fn is_keyframe(annex_b: &[u8]) -> bool {
-    annex_b
-        .windows(4)
-        .any(|w| w[..3] == [0, 0, 1] && w[3] & NAL_TYPE_MASK == NAL_IDR)
+    let mut i = 0;
+    while i + 3 < annex_b.len() {
+        if annex_b[i] == 0 && annex_b[i + 1] == 0 && annex_b[i + 2] == 1 {
+            let nal_type = annex_b[i + 3] & NAL_TYPE_MASK;
+            if nal_type == NAL_IDR {
+                return true;
+            }
+            if (NAL_VCL_MIN..NAL_IDR).contains(&nal_type) {
+                return false;
+            }
+            i += 4;
+            continue;
+        }
+        i += 1;
+    }
+    false
 }
 
 /// Ein dekodiertes Bild in BGRA, fertig fuer die Oberflaeche.
@@ -135,8 +179,28 @@ impl Default for VideoDecoder {
 }
 
 impl VideoDecoder {
-    /// Eine Access Unit; ein Bild, wenn eins fertig ist.
+    /// Eine Access Unit; ein Bild, wenn eins fertig ist. Gibt die YUV-Ebenen
+    /// direkt an den Decoder zurueck (`recycle_frame`), damit dieser je Bild
+    /// nicht neu allokiert.
     pub fn decode(&mut self, annex_b: &[u8]) -> Result<Option<DecodedPicture>, VideoError> {
+        let mut bgra = Vec::new();
+        let Some((width, height)) = self.decode_into(annex_b, &mut bgra)? else {
+            return Ok(None);
+        };
+        Ok(Some(DecodedPicture {
+            width,
+            height,
+            bgra,
+        }))
+    }
+
+    /// Dekodiert direkt in einen vorhandenen BGRA-Puffer und recycelt das
+    /// YUV-Bild im Decoder.
+    pub fn decode_into(
+        &mut self,
+        annex_b: &[u8],
+        bgra: &mut Vec<u8>,
+    ) -> Result<Option<(u32, u32)>, VideoError> {
         let Some(frame) = self
             .decoder
             .decode(annex_b)
@@ -144,18 +208,18 @@ impl VideoDecoder {
         else {
             return Ok(None);
         };
-        let picture = I420 {
-            width: frame.width,
-            height: frame.height,
-            y: frame.y,
-            u: frame.u,
-            v: frame.v,
-        };
-        Ok(Some(DecodedPicture {
-            width: u32::try_from(picture.width).unwrap_or(u32::MAX),
-            height: u32::try_from(picture.height).unwrap_or(u32::MAX),
-            bgra: i420_to_bgra(&picture),
-        }))
+        let width = u32::try_from(frame.width).unwrap_or(u32::MAX);
+        let height = u32::try_from(frame.height).unwrap_or(u32::MAX);
+        i420_planes_to_bgra_into(
+            frame.width,
+            frame.height,
+            &frame.y,
+            &frame.u,
+            &frame.v,
+            bgra,
+        );
+        self.decoder.recycle_frame(frame);
+        Ok(Some((width, height)))
     }
 }
 
@@ -227,5 +291,30 @@ mod tests {
         ));
         assert!(!is_keyframe(&[0, 0, 1, 0x41]));
         assert!(is_keyframe(&[0, 0, 0, 1, 0x65]));
+        // SPS + PPS + IDR wird erkannt, P-Slice stoppt sofort vor der Nutzlast.
+        assert!(is_keyframe(&[
+            0, 0, 0, 1, 0x67, 1, 2, 0, 0, 0, 1, 0x68, 3, 0, 0, 1, 0x65, 9
+        ]));
+        assert!(!is_keyframe(&[0, 0, 1, 0x41, 0, 0, 1, 0x65]));
+        assert!(!is_keyframe(&[]));
+    }
+
+    #[test]
+    fn encode_borrowed_and_decode_into_reuse_buffers() {
+        let mut sender = VideoEncoder::new(SIZE, 30).unwrap();
+        let mut viewer = VideoDecoder::default();
+        let mut bgra = Vec::new();
+        let mut first_ptr = None;
+        for i in 0..4 {
+            let (au, kf) = sender.encode_borrowed(&picture(i)).unwrap();
+            assert_eq!(kf, i == 0);
+            let dims = viewer.decode_into(au, &mut bgra).unwrap().unwrap();
+            assert_eq!(dims, (SIZE.width, SIZE.height));
+            assert_eq!(bgra.len(), (SIZE.width * SIZE.height * 4) as usize);
+            match first_ptr {
+                None => first_ptr = Some(bgra.as_ptr()),
+                Some(ptr) => assert_eq!(bgra.as_ptr(), ptr),
+            }
+        }
     }
 }

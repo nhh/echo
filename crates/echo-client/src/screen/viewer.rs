@@ -4,15 +4,17 @@
 //! Puffer wie im C#-Client: im Gespraech zaehlt die Verzoegerung.
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU16, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU16, Ordering};
 use std::sync::mpsc::{self, Receiver, SyncSender};
 use std::time::Instant;
 
 use echo_core::{ReceivedVideo, Session};
-use echo_media::video::{DecodedPicture, KeyframeGate, VideoDecoder};
+use echo_media::video::{KeyframeGate, VideoDecoder};
+use gpui_kit::RenderImage;
 use parking_lot::Mutex;
 
 use super::super::voice::WakeCell;
+use super::into_render_image;
 
 /// So viele Bilder warten hoechstens auf den Decoder; mehr heisst, er kommt
 /// nicht nach, und es geht am naechsten Keyframe weiter.
@@ -21,16 +23,17 @@ const DECODE_QUEUE: usize = 8;
 /// Was der Decoder-Thread bekommt.
 enum Work {
     Picture(ReceivedVideo),
-    /// Ein anderer Stream oder keiner: von vorn, am naechsten Keyframe.
-    Restart,
-    /// Die Warteschlange lief ueber: Bilder fehlen.
-    Gap,
+    /// Weckt den Thread nach Stream-Wechsel, falls die Warteschlange leer ist.
+    Wake,
 }
 
 /// Was Netz-, Decoder- und UI-Thread teilen.
 struct Shared {
     watched: AtomicU16,
-    latest: Mutex<Option<Arc<DecodedPicture>>>,
+    /// Geht nie verloren, selbst wenn `work` beim Ueberlauf voll ist.
+    gap_pending: AtomicBool,
+    restart_pending: AtomicBool,
+    latest: Mutex<Option<Arc<RenderImage>>>,
 }
 
 /// Das Zuschauen; lebt so lange wie der Client.
@@ -51,6 +54,8 @@ impl Viewer {
     pub(super) fn new(session: &Session, wake: Arc<WakeCell>) -> Self {
         let shared = Arc::new(Shared {
             watched: AtomicU16::new(0),
+            gap_pending: AtomicBool::new(false),
+            restart_pending: AtomicBool::new(false),
             latest: Mutex::new(None),
         });
         let (work, inbox) = mpsc::sync_channel(DECODE_QUEUE);
@@ -62,9 +67,9 @@ impl Viewer {
                     return;
                 }
                 if let Err(mpsc::TrySendError::Full(_)) = work.try_send(Work::Picture(video)) {
-                    // Blockiert nie den Netz-Thread; die Luecke meldet der
-                    // naechste freie Platz.
-                    let _ = work.try_send(Work::Gap);
+                    // Blockiert nie den Netz-Thread; die Luecke geht ueber das
+                    // Atomic-Flag nie verloren, auch wenn die Queue voll ist.
+                    shared.gap_pending.store(true, Ordering::Release);
                 }
             }
         };
@@ -82,11 +87,13 @@ impl Viewer {
         self.shared
             .watched
             .store(stream.unwrap_or(0), Ordering::Release);
+        self.shared.restart_pending.store(true, Ordering::Release);
+        self.shared.gap_pending.store(false, Ordering::Release);
         *self.shared.latest.lock() = None;
-        let _ = self.work.try_send(Work::Restart);
+        let _ = self.work.try_send(Work::Wake);
     }
 
-    pub(super) fn picture(&self) -> Option<Arc<DecodedPicture>> {
+    pub(super) fn picture(&self) -> Option<Arc<RenderImage>> {
         self.shared.latest.lock().clone()
     }
 }
@@ -95,17 +102,15 @@ fn decode_loop(inbox: &Receiver<Work>, shared: &Shared, session: &Session, wake:
     let mut decoder = VideoDecoder::default();
     let mut gate = KeyframeGate::default();
     while let Ok(work) = inbox.recv() {
-        let video = match work {
-            Work::Restart => {
-                decoder = VideoDecoder::default();
-                gate.restart();
-                continue;
-            }
-            Work::Gap => {
-                gate.broken();
-                continue;
-            }
-            Work::Picture(video) => video,
+        if shared.restart_pending.swap(false, Ordering::AcqRel) {
+            decoder = VideoDecoder::default();
+            gate.restart();
+        }
+        if shared.gap_pending.swap(false, Ordering::AcqRel) {
+            gate.broken();
+        }
+        let Work::Picture(video) = work else {
+            continue;
         };
         if video.sender != shared.watched.load(Ordering::Acquire) {
             continue;
@@ -119,8 +124,10 @@ fn decode_loop(inbox: &Receiver<Work>, shared: &Shared, session: &Session, wake:
         }
         match decoder.decode(&video.payload) {
             Ok(Some(picture)) => {
-                *shared.latest.lock() = Some(Arc::new(picture));
-                wake.wake();
+                if let Some(image) = into_render_image(picture) {
+                    *shared.latest.lock() = Some(image);
+                    wake.wake();
+                }
             }
             Ok(None) => {}
             Err(_) => gate.broken(),

@@ -8,8 +8,9 @@ use std::sync::Arc;
 use std::sync::mpsc;
 
 use echo_core::Session;
-use echo_media::video::{DecodedPicture, VideoQuality};
+use echo_media::video::VideoQuality;
 use echo_protocol::{CinemaCommand, CinemaStateDto, StreamKind};
+use gpui_kit::RenderImage;
 
 use super::sender::{CinemaHost, HostArgs, HostCommand};
 use super::viewer::CinemaViewer;
@@ -161,7 +162,7 @@ impl Cinema for LiveCinema {
         self.watching
     }
 
-    fn picture(&self) -> Option<Arc<DecodedPicture>> {
+    fn picture(&self) -> Option<Arc<RenderImage>> {
         if self.watching.is_some() {
             return self.viewer.picture();
         }

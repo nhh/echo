@@ -22,16 +22,18 @@ use echo_core::{Queued, Session, VideoUplink};
 use echo_devices::audio::{LoopbackCapture, LoopbackTarget};
 use echo_devices::video::{BgraFrame, CaptureOptions, FrameSink, ScreenCapture, ScreenSource};
 use echo_media::video::{
-    Bgra, DecodedPicture, EncodedPicture, I420, KeyframeCooldown, VideoEncoder, VideoQuality,
-    VideoSize, bgra_to_i420, i420_to_bgra,
+    Bgra, DecodedPicture, I420, KeyframeCooldown, VideoEncoder, VideoQuality, VideoSize,
+    bgra_to_i420, i420_to_bgra,
 };
 use echo_media::voice::{
     MAX_PACKET_BYTES, MUSIC_BITRATE, Opus, StreamKind as VoiceStreamKind, VoiceCodec as _,
 };
 use echo_protocol::StreamKind;
+use gpui_kit::RenderImage;
 use parking_lot::Mutex;
 
 use super::super::voice::WakeCell;
+use super::into_render_image;
 
 /// So oft schauen die Threads nach Haltesignal, Fenster-Ende und
 /// Keyframe-Wunsch, wenn Windows bei Stillstand kein neues Bild liefert.
@@ -124,6 +126,13 @@ pub(super) struct Encoding {
     picture: Option<I420>,
 }
 
+/// Ein geliehenes kodiertes Bild aus dem Puffer des Encoders (null Allokation).
+pub(super) struct EncodedRef<'a> {
+    pub(super) data: &'a [u8],
+    pub(super) keyframe: bool,
+    pub(super) size: VideoSize,
+}
+
 impl Encoding {
     pub(super) fn new() -> Self {
         Self {
@@ -132,14 +141,14 @@ impl Encoding {
         }
     }
 
-    /// Ein fertiges `I420`-Bild; liefert das kodierte Paket und den vorherigen
-    /// `I420`-Puffer zum Recycling zurueck.
+    /// Ein fertiges `I420`-Bild; liefert das kodierte Paket geliehen aus dem
+    /// Encoder-Scratchpuffer und den vorherigen `I420`-Puffer zum Recycling.
     pub(super) fn encode_i420(
         &mut self,
         picture: I420,
         fps: u32,
         keyframe: bool,
-    ) -> Result<(EncodedPicture, Option<I420>), String> {
+    ) -> Result<(EncodedRef<'_>, Option<I420>), String> {
         let size = VideoSize {
             width: u32::try_from(picture.width).unwrap_or(u32::MAX),
             height: u32::try_from(picture.height).unwrap_or(u32::MAX),
@@ -157,12 +166,22 @@ impl Encoding {
 
     /// Das letzte Bild noch einmal, etwa als Keyframe fuer einen neuen
     /// Zuschauer; `None`, solange es keines gab.
-    pub(super) fn again(&mut self, keyframe: bool) -> Option<Result<EncodedPicture, String>> {
+    pub(super) fn again(&mut self, keyframe: bool) -> Option<Result<EncodedRef<'_>, String>> {
         let (encoder, picture) = (self.encoder.as_mut()?, self.picture.as_ref()?);
         if keyframe {
             encoder.request_keyframe();
         }
-        Some(encoder.encode(picture).map_err(|e| encoder_failed(&e)))
+        let size = encoder.size();
+        Some(
+            encoder
+                .encode_borrowed(picture)
+                .map(|(data, keyframe)| EncodedRef {
+                    data,
+                    keyframe,
+                    size,
+                })
+                .map_err(|e| encoder_failed(&e)),
+        )
     }
 
     pub(super) fn size(&self) -> Option<VideoSize> {
@@ -175,14 +194,14 @@ impl Encoding {
 
     /// Fallback-Vorschau aus dem letzten I420-Bild, wenn die lokale Vorschau
     /// bei stehendem Bildschirm nachtraeglich eingeschaltet wird.
-    pub(super) fn preview(&self) -> Option<Arc<DecodedPicture>> {
+    pub(super) fn preview(&self) -> Option<Arc<RenderImage>> {
         let picture = self.picture.as_ref()?;
         let size = self.size()?;
-        Some(Arc::new(DecodedPicture {
+        into_render_image(DecodedPicture {
             width: size.width,
             height: size.height,
             bgra: i420_to_bgra(picture),
-        }))
+        })
     }
 }
 
@@ -230,7 +249,7 @@ fn sync_audio_capture(
 /// Encoder-Thread.
 #[derive(Default)]
 struct PreviewState {
-    picture: Mutex<Option<Arc<DecodedPicture>>>,
+    picture: Mutex<Option<Arc<RenderImage>>>,
     active: AtomicBool,
     stale: AtomicBool,
 }
@@ -257,13 +276,13 @@ impl PreviewState {
         self.stale.store(true, Ordering::Release);
     }
 
-    fn publish(&self, picture: Arc<DecodedPicture>, wake: &WakeCell) {
+    fn publish(&self, picture: Arc<RenderImage>, wake: &WakeCell) {
         *self.picture.lock() = Some(picture);
         self.stale.store(false, Ordering::Release);
         wake.wake();
     }
 
-    fn get(&self) -> Option<Arc<DecodedPicture>> {
+    fn get(&self) -> Option<Arc<RenderImage>> {
         self.picture.lock().clone()
     }
 }
@@ -299,15 +318,14 @@ impl Prep {
             let picture = prepare_i420(&frame, quality, reuse);
 
             if self.preview.is_active() {
-                // Zero-Copy-Uebergabe des Original-BGRA fuer scharfe Eigen-Vorschau.
-                self.preview.publish(
-                    Arc::new(DecodedPicture {
-                        width: frame.width,
-                        height: frame.height,
-                        bgra: frame.data,
-                    }),
-                    &self.wake,
-                );
+                // Zero-Copy-Uebergabe des Original-BGRA direkt in ein RenderImage.
+                if let Some(image) = into_render_image(DecodedPicture {
+                    width: frame.width,
+                    height: frame.height,
+                    bgra: frame.data,
+                }) {
+                    self.preview.publish(image, &self.wake);
+                }
             } else {
                 self.preview.mark_stale();
                 self.bgra_pool.recycle(frame.data);
@@ -402,15 +420,11 @@ impl Pump {
             };
             match encoded {
                 Some(Ok(picture)) => {
-                    let size = encoding.size().unwrap_or(VideoSize {
-                        width: 0,
-                        height: 0,
-                    });
                     let (width, height) = (
-                        u16::try_from(size.width).unwrap_or(u16::MAX),
-                        u16::try_from(size.height).unwrap_or(u16::MAX),
+                        u16::try_from(picture.size.width).unwrap_or(u16::MAX),
+                        u16::try_from(picture.size.height).unwrap_or(u16::MAX),
                     );
-                    match uplink.send(&picture.data, picture.keyframe, width, height) {
+                    match uplink.send(picture.data, picture.keyframe, width, height) {
                         Queued::Sent => {}
                         Queued::Dropped => {
                             if drop_cooldown.on_drop(Instant::now()) {
@@ -631,7 +645,7 @@ impl Sharing {
     }
 
     /// Das zuletzt aufbereitete Vorschaubild des eigenen Bildschirms.
-    pub(super) fn preview(&self) -> Option<Arc<DecodedPicture>> {
+    pub(super) fn preview(&self) -> Option<Arc<RenderImage>> {
         self.preview.get()
     }
 
@@ -750,8 +764,8 @@ mod tests {
         let p = prepare_i420(&captured(1280, 720), VideoQuality::P480, None);
         encoding.encode_i420(p, 30, false).unwrap();
         let preview = encoding.preview().unwrap();
-        assert_eq!((preview.width, preview.height), (852, 480));
-        assert_eq!(preview.bgra.len(), (852 * 480 * 4) as usize);
+        let size = preview.size(0);
+        assert_eq!((size.width.0, size.height.0), (852, 480));
     }
 
     #[test]

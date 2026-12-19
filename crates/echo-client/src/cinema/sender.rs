@@ -31,10 +31,12 @@ use echo_media::video::{
 };
 use echo_media::voice::PictureClock as _;
 use echo_protocol::{AudioTrackDto, CinemaActionDto, CinemaCommand, CinemaStateDto, StreamKind};
+use gpui_kit::RenderImage;
 use parking_lot::Mutex;
 
 use super::pool::{spawn_decoder_pool, spawn_encoder_pool};
 use super::{CinemaAudioOut, CinemaPictureClock};
+use crate::screen::into_render_image;
 use crate::voice::WakeCell;
 
 /// So oft wird der Filmzustand im Kanal aufgefrischt (Zeitleiste + Drift).
@@ -85,7 +87,7 @@ pub(super) struct CinemaHost {
     stream_id: Arc<AtomicU16>,
     finished: Arc<AtomicBool>,
     commands: Sender<HostCommand>,
-    preview: Arc<Mutex<Option<Arc<DecodedPicture>>>>,
+    preview: Arc<Mutex<Option<Arc<RenderImage>>>>,
     state: Arc<Mutex<Option<CinemaStateDto>>>,
     clock: Arc<CinemaPictureClock>,
     audio_out: Arc<dyn CinemaAudioOut>,
@@ -164,7 +166,7 @@ impl CinemaHost {
         self.finished.load(Ordering::Acquire)
     }
 
-    pub(super) fn preview(&self) -> Option<Arc<DecodedPicture>> {
+    pub(super) fn preview(&self) -> Option<Arc<RenderImage>> {
         self.preview.lock().clone()
     }
 
@@ -588,7 +590,7 @@ struct WorkerContext {
     runtime: tokio::runtime::Handle,
     stream_id: Arc<AtomicU16>,
     finished: Arc<AtomicBool>,
-    preview: Arc<Mutex<Option<Arc<DecodedPicture>>>>,
+    preview: Arc<Mutex<Option<Arc<RenderImage>>>>,
     state: Arc<Mutex<Option<CinemaStateDto>>>,
     clock: Arc<CinemaPictureClock>,
     audio_out: Arc<dyn CinemaAudioOut>,
@@ -1018,12 +1020,13 @@ impl PlaybackLoop<'_> {
             self.ctrl.request_keyframe();
         }
         let bgra = i420_to_bgra(&frame.preview);
-        let picture = Arc::new(DecodedPicture {
+        if let Some(image) = into_render_image(DecodedPicture {
             width: frame.width,
             height: frame.height,
             bgra,
-        });
-        *self.ctx.preview.lock() = Some(picture);
+        }) {
+            *self.ctx.preview.lock() = Some(image);
+        }
         if update_clock {
             self.ctx.clock.update(self.stream_id, stamp);
         }

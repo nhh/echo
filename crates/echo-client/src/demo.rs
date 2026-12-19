@@ -15,7 +15,10 @@ use time::macros::time;
 use time::{OffsetDateTime, Time};
 
 use crate::link::{Action, Link};
-use crate::screen::{DecodedPicture, LoopbackTarget, Screen, ScreenChoice, ScreenSource};
+use crate::screen::{
+    DecodedPicture, LoopbackTarget, RenderImage, Screen, ScreenChoice, ScreenSource,
+    into_render_image,
+};
 use crate::settings::Settings;
 use crate::voice::{AudioDevice, Cue, Direction, Voice};
 
@@ -933,8 +936,9 @@ impl Screen for DemoScreen {
         false
     }
 
-    fn picture(&self) -> Option<Arc<DecodedPicture>> {
-        self.watching.map(|_| Arc::new(demo_picture()))
+    fn picture(&self) -> Option<Arc<RenderImage>> {
+        self.watching
+            .and_then(|_| into_render_image(demo_picture()))
     }
 
     fn poll(&mut self) -> Option<String> {

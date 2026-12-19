@@ -17,6 +17,9 @@ use std::sync::atomic::{AtomicBool, AtomicU16, AtomicU64, Ordering};
 use std::time::Instant;
 
 pub use echo_media::video::{DecodedPicture, VideoQuality};
+pub use gpui_kit::RenderImage;
+
+use crate::screen::into_render_image;
 use echo_media::voice::PictureClock;
 pub use echo_protocol::{AudioTrackDto, CinemaActionDto, CinemaCommand, CinemaStateDto};
 
@@ -181,7 +184,7 @@ pub trait Cinema {
     fn watching(&self) -> Option<u16>;
     /// Das Bild fuer die Buehne: der Film, dem man zuschaut, sonst die
     /// Vorschau des eigenen.
-    fn picture(&self) -> Option<Arc<DecodedPicture>>;
+    fn picture(&self) -> Option<Arc<RenderImage>>;
     /// Zustand des Films auf der Buehne (Titel, Zeit, Pause, Tonspuren).
     fn state(&self) -> Option<CinemaStateDto>;
     /// Zustand irgendeines Films im Kanal, fuer die Uebersicht.
@@ -241,7 +244,7 @@ impl Cinema for NoCinema {
     fn watching(&self) -> Option<u16> {
         None
     }
-    fn picture(&self) -> Option<Arc<DecodedPicture>> {
+    fn picture(&self) -> Option<Arc<RenderImage>> {
         None
     }
     fn state(&self) -> Option<CinemaStateDto> {
@@ -286,7 +289,7 @@ pub struct DemoCinema {
     hosting: bool,
     watching: Option<u16>,
     state: Option<CinemaStateDto>,
-    picture: Option<Arc<DecodedPicture>>,
+    picture: Option<Arc<RenderImage>>,
     quality: VideoQuality,
     volume: f32,
     muted: bool,
@@ -324,7 +327,7 @@ impl DemoCinema {
                     command: CinemaCommand::Play,
                 }),
             }),
-            picture: Some(Arc::new(demo_cinema_frame())),
+            picture: into_render_image(demo_cinema_frame()),
             quality: VideoQuality::P1080,
             volume: 0.80,
             muted: false,
@@ -375,7 +378,7 @@ impl Cinema for DemoCinema {
     fn watching(&self) -> Option<u16> {
         self.watching
     }
-    fn picture(&self) -> Option<Arc<DecodedPicture>> {
+    fn picture(&self) -> Option<Arc<RenderImage>> {
         self.picture.clone()
     }
     fn state(&self) -> Option<CinemaStateDto> {

@@ -10,41 +10,35 @@ use gpui_kit::{App, Entity, RenderImage, Window};
 use rust_i18n::t;
 
 use super::ClientView;
-use crate::screen::DecodedPicture;
 
-/// Ein Bild, wie GPUI es zeichnet, zu dem Bild des Decoders. Das alte
-/// wird aus dem Atlas genommen, sonst waechst er je Bild.
+/// Ein Bild, wie GPUI es zeichnet. Das alte wird aus dem Atlas genommen,
+/// sonst waechst er je Bild; das `RenderImage` entsteht kopierfrei auf dem
+/// Decoder-Thread.
 #[derive(Default)]
 pub(super) struct StageImage {
-    current: Option<(Arc<DecodedPicture>, Arc<RenderImage>)>,
+    current: Option<Arc<RenderImage>>,
 }
 
 impl StageImage {
     pub(super) fn update(
         &mut self,
-        picture: Option<Arc<DecodedPicture>>,
+        picture: Option<Arc<RenderImage>>,
         window: &mut Window,
     ) -> Option<Arc<RenderImage>> {
         let same = match (&self.current, &picture) {
-            (Some((shown, _)), Some(next)) => Arc::ptr_eq(shown, next),
+            (Some(shown), Some(next)) => Arc::ptr_eq(shown, next),
             (None, None) => true,
             _ => false,
         };
         if !same {
-            if let Some((_, old)) = self.current.take() {
+            if let Some(old) = self.current.take() {
                 // Ein Bild, das nie gezeichnet wurde, steht nicht im Atlas.
                 let _ = window.drop_image(old);
             }
-            self.current = picture.and_then(|p| render_image(&p).map(|image| (p, image)));
+            self.current = picture;
         }
-        self.current.as_ref().map(|(_, image)| Arc::clone(image))
+        self.current.clone()
     }
-}
-
-/// GPUI erwartet BGRA, so wie der Decoder es liefert.
-fn render_image(picture: &DecodedPicture) -> Option<Arc<RenderImage>> {
-    let buffer = image::RgbaImage::from_raw(picture.width, picture.height, picture.bgra.clone())?;
-    Some(Arc::new(RenderImage::new([image::Frame::new(buffer)])))
 }
 
 /// Bildschirme und Fenster zum Teilen als Menuepunkte.
