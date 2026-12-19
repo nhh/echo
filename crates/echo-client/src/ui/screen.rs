@@ -53,6 +53,24 @@ pub(super) fn source_items(
     view: &Entity<ClientView>,
     cx: &mut App,
 ) -> PopupMenu {
+    let sharing = view.read(cx).client.sharing();
+    if sharing {
+        let stop = view.clone();
+        menu = menu
+            .item(
+                PopupMenuItem::new(t!("ui_cinema.stop"))
+                    .icon(IconName::Square)
+                    .on_click(move |_, window, cx| {
+                        stop.update(cx, |v, cx| {
+                            v.cinema_ui.set_fullscreen(false, window, cx);
+                            v.close_popout(cx);
+                            v.client.stop_sharing();
+                            v.after_change(window, cx);
+                        });
+                    }),
+            )
+            .separator();
+    }
     let choices = view.read(cx).client.screen_sources();
     if choices.is_empty() {
         return menu.item(PopupMenuItem::new(t!("ui_screen.unavailable")).disabled(true));
@@ -64,6 +82,8 @@ pub(super) fn source_items(
             move |_, window, cx| {
                 view.update(cx, |v, cx| {
                     v.client.share_screen(&choice);
+                    v.cinema_ui.show_overview(false, window, cx);
+                    v.notify_popout(cx);
                     v.after_change(window, cx);
                 });
             },

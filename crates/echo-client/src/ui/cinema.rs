@@ -302,6 +302,10 @@ impl CinemaUi {
         self.overview = on;
     }
 
+    pub(super) const fn is_overview(&self) -> bool {
+        self.overview
+    }
+
     fn schedule_controls_hide(&mut self, window: &mut Window, cx: &mut Context<ClientView>) {
         let generation = self.controls.note_move(Instant::now());
         cx.spawn_in(window, async move |this, cx| {
@@ -429,7 +433,7 @@ pub(super) fn header_button(
 }
 
 /// Was auf der Buehne steht; `None` = Uebersicht bzw. kein aktiver Stream.
-/// Mit `include_overview = true` bleibt ein eigener Film fuer das
+/// Mit `include_overview = true` bleiben eigene Streams fuer das
 /// Pop-out-Fenster aktiv, auch wenn im Hauptfenster die Uebersicht offen ist.
 pub(super) fn active_stage_role(
     view: &ClientView,
@@ -441,6 +445,9 @@ pub(super) fn active_stage_role(
             Some(s) if s.source == StreamSource::Screen => StageRole::Screen,
             _ => StageRole::Viewer,
         });
+    }
+    if view.client.previewing_own_screen() && (include_overview || !view.cinema_ui.overview) {
+        return Some(StageRole::OwnScreen);
     }
     (view.client.hosting_cinema() && (include_overview || !view.cinema_ui.overview))
         .then_some(StageRole::Host)
@@ -454,6 +461,7 @@ pub(super) fn active_stream(
 ) -> Option<&VideoStream> {
     streams.iter().find(|s| match role {
         StageRole::Host => s.own && s.source == StreamSource::Movie,
+        StageRole::OwnScreen => s.own && s.source == StreamSource::Screen,
         StageRole::Viewer | StageRole::Screen => Some(s.id) == watched,
     })
 }
@@ -574,8 +582,17 @@ pub(super) enum StageRole {
     Host,
     /// Der Film eines anderen.
     Viewer,
-    /// Ein geteilter Bildschirm: ohne Ton und ohne Steuerung.
+    /// Ein fremder geteilter Bildschirm: ohne Ton und ohne Steuerung.
     Screen,
+    /// Der eigene geteilte Bildschirm als lokale Vorschau.
+    OwnScreen,
+}
+
+impl StageRole {
+    /// Ob der Stream eine Transportleiste fuer Filme hat.
+    pub(super) const fn has_transport(self) -> bool {
+        matches!(self, Self::Host | Self::Viewer)
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -696,7 +713,7 @@ fn stage(props: &StageProps<'_>, cx: &mut Context<ClientView>) -> AnyElement {
         return fullscreen_stage(props, canvas, cx);
     }
     let bar = stage_bar(props, cx);
-    let controls = (props.role != StageRole::Screen).then(|| transport_bar(props, cx));
+    let controls = props.role.has_transport().then(|| transport_bar(props, cx));
     v_flex()
         .id("cinema-stage")
         .flex_1()
@@ -736,7 +753,7 @@ fn fullscreen_stage(
             }))
             .child(stage_bar(props, cx))
     });
-    let bottom_bar = (show_controls && props.role != StageRole::Screen).then(|| {
+    let bottom_bar = (show_controls && props.role.has_transport()).then(|| {
         div()
             .id("cinema-fs-bottom")
             .absolute()
@@ -789,8 +806,8 @@ fn stage_bar_content(
     cx: &mut Context<ClientView>,
 ) -> AnyElement {
     let paused = state.is_some_and(|s| s.paused);
-    let title = stage_title(stream, state);
-    let icon = stage_icon(stream);
+    let title = stage_title(stream, state, role);
+    let icon = stage_icon(stream, role);
     let dot_color = if paused {
         cx.theme().warning
     } else {
@@ -848,6 +865,13 @@ fn stage_bar_content(
                     .child(fullscreen_button(fullscreen, cx))
             })
             .child(leave_button(cx)),
+        StageRole::OwnScreen => bar
+            .child(own_screen_overview_button(cx))
+            .when(show_window_actions, |b| {
+                b.child(pop_out_button(cx))
+                    .child(fullscreen_button(fullscreen, cx))
+            })
+            .child(stop_screen_button(cx)),
     }
     .into_any_element()
 }
@@ -913,6 +937,39 @@ fn leave_button(cx: &mut Context<ClientView>) -> AnyElement {
             v.cinema_ui.show_overview(true, window, cx);
             v.close_popout(cx);
             v.client.stop_watching();
+            v.after_change(window, cx);
+        }))
+        .into_any_element()
+}
+
+/// Zurueck zur Uebersicht, waehrend der eigene Bildschirm fuer andere weiterlaeuft.
+fn own_screen_overview_button(cx: &mut Context<ClientView>) -> AnyElement {
+    Button::new("cinema-screen-overview")
+        .ghost()
+        .small()
+        .icon(IconName::LayoutGrid)
+        .tooltip(t!("ui_cinema.overview"))
+        .on_click(cx.listener(|v, _, window, cx| {
+            v.cinema_ui.show_overview(true, window, cx);
+            if !v.cinema_ui.is_popped_out() {
+                v.client.set_preview_own_screen(false);
+            }
+            cx.notify();
+        }))
+        .into_any_element()
+}
+
+/// Beendet das Teilen des eigenen Bildschirms.
+fn stop_screen_button(cx: &mut Context<ClientView>) -> AnyElement {
+    Button::new("cinema-stop-screen")
+        .ghost()
+        .small()
+        .icon(IconName::Square)
+        .label(t!("ui_cinema.stop"))
+        .on_click(cx.listener(|v, _, window, cx| {
+            v.cinema_ui.set_fullscreen(false, window, cx);
+            v.close_popout(cx);
+            v.client.stop_sharing();
             v.after_change(window, cx);
         }))
         .into_any_element()
@@ -1383,22 +1440,41 @@ pub(super) fn apply_cinema_key(client: &mut Client, key: &str) -> bool {
     }
 }
 
-pub(super) fn stage_title(stream: Option<&VideoStream>, state: Option<&CinemaStateDto>) -> String {
+pub(super) fn stage_title(
+    stream: Option<&VideoStream>,
+    state: Option<&CinemaStateDto>,
+    role: StageRole,
+) -> String {
     stream
         .map(gallery::stream_title)
         .or_else(|| state.map(|s| s.title.clone()))
-        .unwrap_or_else(|| t!("ui_cinema.kind_movie").into_owned())
+        .unwrap_or_else(|| {
+            if role.has_transport() {
+                t!("ui_cinema.kind_movie").into_owned()
+            } else {
+                t!("ui_cinema.kind_screen").into_owned()
+            }
+        })
 }
 
-pub(super) fn stage_icon(stream: Option<&VideoStream>) -> IconName {
-    stream.map_or(IconName::Clapperboard, |s| gallery::source_icon(s.source))
+pub(super) fn stage_icon(stream: Option<&VideoStream>, role: StageRole) -> IconName {
+    stream.map_or_else(
+        || {
+            if role.has_transport() {
+                IconName::Clapperboard
+            } else {
+                IconName::Monitor
+            }
+        },
+        |s| gallery::source_icon(s.source),
+    )
 }
 
 pub(super) fn stage_waiting(role: StageRole) -> SharedString {
-    if role == StageRole::Screen {
-        t!("ui_screen.waiting").into()
-    } else {
+    if role.has_transport() {
         t!("ui_cinema.buffering").into()
+    } else {
+        t!("ui_screen.waiting").into()
     }
 }
 

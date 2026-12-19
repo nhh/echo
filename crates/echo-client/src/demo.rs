@@ -927,6 +927,12 @@ impl Screen for DemoScreen {
         self.watching
     }
 
+    fn set_preview_own(&mut self, _on: bool) {}
+
+    fn previewing_own(&self) -> bool {
+        false
+    }
+
     fn picture(&self) -> Option<Arc<DecodedPicture>> {
         self.watching.map(|_| Arc::new(demo_picture()))
     }

@@ -644,7 +644,8 @@ impl ClientView {
         self.timeline_ui.sync_emojis(&self.client, cx);
         let narrow = crate::dock::is_narrow(f32::from(window.viewport_size().width));
         let streams = self.client.video_streams();
-        let has_live_stream = !streams.is_empty() || self.client.hosting_cinema();
+        let has_live_stream =
+            !streams.is_empty() || self.client.hosting_cinema() || self.client.sharing();
         let buttons = (self.feature != Feature::Cinema)
             .then(|| cinema::header_button(&streams, self.client.watched_stream(), narrow, cx))
             .flatten();
@@ -694,8 +695,9 @@ impl ClientView {
         };
         let width = window.viewport_size().width;
         if crate::dock::is_narrow(f32::from(width)) {
-            let has_live_stream =
-                !self.client.video_streams().is_empty() || self.client.hosting_cinema();
+            let has_live_stream = !self.client.video_streams().is_empty()
+                || self.client.hosting_cinema()
+                || self.client.sharing();
             let tabs = self.narrow_nav_bar(has_live_stream, cx);
             return div()
                 .id("client")

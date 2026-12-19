@@ -35,7 +35,11 @@ pub trait Screen {
     /// Schaut diesem Bildschirm-Stream zu, `None` = keinem.
     fn watch(&mut self, stream: Option<u16>);
     fn watching(&self) -> Option<u16>;
-    /// Das neueste Bild des Streams, dem man zuschaut.
+    /// Schaltet die lokale Vorschau des eigenen geteilten Bildschirms um.
+    fn set_preview_own(&mut self, on: bool);
+    /// Ob die lokale Vorschau des eigenen geteilten Bildschirms laeuft.
+    fn previewing_own(&self) -> bool;
+    /// Das neueste Bild des Streams, dem man zuschaut, oder der eigenen Vorschau.
     fn picture(&self) -> Option<Arc<DecodedPicture>>;
     /// Der naechste Fehler fuer eine Meldung.
     fn poll(&mut self) -> Option<String>;
@@ -46,6 +50,7 @@ pub trait Screen {
 #[derive(Debug, Default)]
 pub struct NoScreen {
     watching: Option<u16>,
+    previewing_own: bool,
 }
 
 impl Screen for NoScreen {
@@ -71,6 +76,14 @@ impl Screen for NoScreen {
         self.watching
     }
 
+    fn set_preview_own(&mut self, on: bool) {
+        self.previewing_own = on;
+    }
+
+    fn previewing_own(&self) -> bool {
+        self.previewing_own
+    }
+
     fn picture(&self) -> Option<Arc<DecodedPicture>> {
         None
     }
@@ -92,6 +105,10 @@ mod tests {
         assert!(!screen.sharing() && screen.sources().is_empty());
         screen.watch(Some(7));
         assert_eq!(screen.watching(), Some(7));
+        screen.set_preview_own(true);
+        assert!(screen.previewing_own());
+        screen.set_preview_own(false);
+        assert!(!screen.previewing_own());
         screen.stop_sharing();
         assert!(screen.picture().is_none() && screen.poll().is_none());
     }

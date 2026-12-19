@@ -403,7 +403,10 @@ impl Client {
 
     pub fn share_screen(&mut self, choice: &ScreenChoice) {
         if self.connected() {
+            self.cinema.watch(None);
+            self.screen.watch(None);
             self.screen.share(&choice.source);
+            self.screen.set_preview_own(self.screen.sharing());
         }
     }
 
@@ -414,6 +417,16 @@ impl Client {
     #[must_use]
     pub fn sharing(&self) -> bool {
         self.screen.sharing()
+    }
+
+    /// Ob gerade die lokale Vorschau des eigenen geteilten Bildschirms laeuft.
+    #[must_use]
+    pub fn previewing_own_screen(&self) -> bool {
+        self.screen.sharing() && self.screen.previewing_own()
+    }
+
+    pub fn set_preview_own_screen(&mut self, on: bool) {
+        self.screen.set_preview_own(on);
     }
 
     // --- Streams im Kanal -------------------------------------------------------------
@@ -443,20 +456,27 @@ impl Client {
             .collect()
     }
 
-    /// Bringt einen Stream auf die Buehne; es laeuft immer nur einer. Dem
-    /// eigenen schaut man nicht zu: der eigene Film hat seine Vorschau.
+    /// Bringt einen Stream auf die Buehne; es laeuft immer nur einer. Eigene
+    /// Streams zeigen ihre lokale Vorschau (Film oder eigener Bildschirm).
     pub fn play_stream(&mut self, id: u16) {
         let Some(stream) = self.video_streams().into_iter().find(|s| s.id == id) else {
             return;
         };
         // Erst abmelden, dann anmelden: nie zwei Streams zugleich laden.
         match stream.source {
-            _ if stream.own => self.stop_watching(),
+            StreamSource::Movie if stream.own => self.stop_watching(),
+            StreamSource::Screen if stream.own => {
+                self.cinema.watch(None);
+                self.screen.watch(None);
+                self.screen.set_preview_own(true);
+            }
             StreamSource::Movie => {
+                self.screen.set_preview_own(false);
                 self.screen.watch(None);
                 self.cinema.watch(Some(id));
             }
             StreamSource::Screen => {
+                self.screen.set_preview_own(false);
                 self.cinema.watch(None);
                 self.screen.watch(Some(id));
             }
@@ -464,6 +484,7 @@ impl Client {
     }
 
     pub fn stop_watching(&mut self) {
+        self.screen.set_preview_own(false);
         self.screen.watch(None);
         self.cinema.watch(None);
     }
@@ -474,11 +495,11 @@ impl Client {
         self.screen.watching().or_else(|| self.cinema.watching())
     }
 
-    /// Das Bild auf der Buehne: der Stream, dem man zuschaut, sonst die
-    /// Vorschau des eigenen Films.
+    /// Das Bild auf der Buehne: der fremde Stream, die Vorschau des eigenen
+    /// Bildschirms oder die Vorschau des eigenen Films.
     #[must_use]
     pub fn stage_picture(&self) -> Option<Arc<DecodedPicture>> {
-        if self.screen.watching().is_some() {
+        if self.screen.watching().is_some() || self.previewing_own_screen() {
             self.screen.picture()
         } else {
             self.cinema.picture()
@@ -507,6 +528,7 @@ impl Client {
     /// Oeffnet eine lokale MKV/MP4-Datei fuer das gemeinsame Kino im Kanal.
     pub fn open_cinema(&mut self, path: &Path) {
         if self.connected() {
+            self.screen.set_preview_own(false);
             self.cinema.open_file(path);
         }
     }
@@ -524,7 +546,7 @@ impl Client {
     /// laeuft, denn der laesst sich nicht steuern.
     #[must_use]
     pub fn cinema_state(&self) -> Option<CinemaStateDto> {
-        if self.screen.watching().is_some() {
+        if self.screen.watching().is_some() || self.previewing_own_screen() {
             return None;
         }
         self.cinema.state()

@@ -558,6 +558,7 @@ fn status_line_and_connect_defaults() {
 struct ScreenLog {
     shared: RefCell<Vec<crate::screen::ScreenSource>>,
     sharing: Cell<bool>,
+    previewing_own: Cell<bool>,
     keyframes: RefCell<Vec<u16>>,
     watching: Cell<Option<u16>>,
     errors: RefCell<Vec<String>>,
@@ -580,6 +581,7 @@ impl Screen for FakeScreen {
 
     fn stop_sharing(&mut self) {
         self.0.sharing.set(false);
+        self.0.previewing_own.set(false);
     }
 
     fn sharing(&self) -> bool {
@@ -598,8 +600,22 @@ impl Screen for FakeScreen {
         self.0.watching.get()
     }
 
+    fn set_preview_own(&mut self, on: bool) {
+        self.0.previewing_own.set(on && self.0.sharing.get());
+    }
+
+    fn previewing_own(&self) -> bool {
+        self.0.previewing_own.get() && self.0.sharing.get()
+    }
+
     fn picture(&self) -> Option<Arc<DecodedPicture>> {
-        None
+        self.previewing_own().then(|| {
+            Arc::new(DecodedPicture {
+                width: 2,
+                height: 2,
+                bgra: vec![0; 16],
+            })
+        })
     }
 
     fn poll(&mut self) -> Option<String> {
@@ -656,6 +672,49 @@ fn sharing_needs_a_connection_and_stops_on_disconnect() {
     });
     assert!(!h.client.sharing());
     h.client.stop_sharing();
+}
+
+#[test]
+fn own_screen_stream_can_be_previewed_on_stage() {
+    let (mut h, log) = with_screen(true);
+    let choice = h.client.screen_sources().remove(0);
+    h.client.share_screen(&choice);
+    assert!(h.client.sharing());
+    assert!(h.client.previewing_own_screen());
+    assert!(h.client.stage_picture().is_some());
+    assert!(h.client.cinema_state().is_none());
+
+    // Uebersicht schaltet die Vorschau aus, Teilen laeuft weiter.
+    h.client.set_preview_own_screen(false);
+    assert!(h.client.sharing());
+    assert!(!h.client.previewing_own_screen());
+    assert!(h.client.stage_picture().is_none());
+
+    // Eigenen Bildschirm-Stream im Snapshot ankuendigen und wieder oeffnen.
+    let own_stream_id = 77;
+    let mut snapshot = demo::snapshot();
+    snapshot.streams.push(echo_core::StreamInfo {
+        id: own_stream_id,
+        owner: snapshot.own_client_id,
+        kind: echo_protocol::StreamKind::Screen,
+        title: "Bildschirm".into(),
+    });
+    *h.link.snapshot.borrow_mut() = Some(snapshot);
+
+    h.client.play_stream(demo::DEMO_SCREEN);
+    assert_eq!(h.client.watched_stream(), Some(demo::DEMO_SCREEN));
+    assert!(!h.client.previewing_own_screen());
+
+    h.client.play_stream(own_stream_id);
+    assert_eq!(h.client.watched_stream(), None);
+    assert_eq!(log.watching.get(), None);
+    assert!(h.client.previewing_own_screen());
+    assert!(h.client.stage_picture().is_some());
+
+    // Beenden raeumt auch die Vorschau auf.
+    h.client.stop_sharing();
+    assert!(!h.client.sharing());
+    assert!(!h.client.previewing_own_screen());
 }
 
 #[test]

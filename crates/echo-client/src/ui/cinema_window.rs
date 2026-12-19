@@ -242,6 +242,17 @@ impl CinemaWindow {
         window.remove_window();
     }
 
+    fn stop_screen(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.drop_image(window);
+        let _ = self.owner.update(cx, |v, cx| {
+            v.cinema_ui.clear_popout();
+            v.client.stop_sharing();
+            v.client.pump();
+            cx.notify();
+        });
+        window.remove_window();
+    }
+
     fn leave_stream(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.drop_image(window);
         let _ = self.owner.update(cx, |v, cx| {
@@ -322,7 +333,7 @@ impl Render for CinemaWindow {
             return div().size_full().bg(rgb(THEATER_BG)).into_any_element();
         };
 
-        let title = cinema::stage_title(snap.stream.as_ref(), snap.state.as_ref());
+        let title = cinema::stage_title(snap.stream.as_ref(), snap.state.as_ref(), snap.role);
         if title != self.last_title {
             window.set_window_title(&title);
             self.last_title.clone_from(&title);
@@ -366,8 +377,10 @@ impl Render for CinemaWindow {
                 .into_any_element();
         }
         let bar = self.stage_bar(&snap, false, narrow, cx);
-        let controls =
-            (snap.role != StageRole::Screen).then(|| self.transport_bar(&snap, false, narrow, cx));
+        let controls = snap
+            .role
+            .has_transport()
+            .then(|| self.transport_bar(&snap, false, narrow, cx));
         root.child(
             v_flex()
                 .size_full()
@@ -402,7 +415,7 @@ impl CinemaWindow {
                 }))
                 .child(self.stage_bar(snap, true, narrow, cx))
         });
-        let bottom_bar = (show_controls && snap.role != StageRole::Screen).then(|| {
+        let bottom_bar = (show_controls && snap.role.has_transport()).then(|| {
             div()
                 .id("popout-fs-bottom")
                 .absolute()
@@ -434,8 +447,8 @@ impl CinemaWindow {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let paused = snap.state.as_ref().is_some_and(|s| s.paused);
-        let title = cinema::stage_title(snap.stream.as_ref(), snap.state.as_ref());
-        let icon = cinema::stage_icon(snap.stream.as_ref());
+        let title = cinema::stage_title(snap.stream.as_ref(), snap.state.as_ref(), snap.role);
+        let icon = cinema::stage_icon(snap.stream.as_ref(), snap.role);
         let dot_color = if paused {
             cx.theme().warning
         } else {
@@ -490,6 +503,10 @@ impl CinemaWindow {
                 .child(Self::dock_back_button(cx))
                 .child(Self::fullscreen_button(fullscreen, cx))
                 .child(Self::leave_button(cx)),
+            StageRole::OwnScreen => bar
+                .child(Self::dock_back_button(cx))
+                .child(Self::fullscreen_button(fullscreen, cx))
+                .child(Self::stop_screen_button(cx)),
         }
         .into_any_element()
     }
@@ -525,6 +542,16 @@ impl CinemaWindow {
             .icon(IconName::X)
             .label(t!("ui_cinema.leave"))
             .on_click(cx.listener(|v, _, window, cx| v.leave_stream(window, cx)))
+            .into_any_element()
+    }
+
+    fn stop_screen_button(cx: &mut Context<Self>) -> AnyElement {
+        Button::new("popout-stop-screen")
+            .ghost()
+            .small()
+            .icon(IconName::Square)
+            .label(t!("ui_cinema.stop"))
+            .on_click(cx.listener(|v, _, window, cx| v.stop_screen(window, cx)))
             .into_any_element()
     }
 
@@ -843,7 +870,7 @@ impl ClientView {
         };
         let state = self.client.cinema_state();
         let stream = cinema::active_stream(&streams, role, self.client.watched_stream());
-        let title = cinema::stage_title(stream, state.as_ref());
+        let title = cinema::stage_title(stream, state.as_ref(), role);
 
         self.cinema_ui.set_fullscreen(false, window, cx);
         self.cinema_ui.drop_stage_image(window);
@@ -943,6 +970,9 @@ impl ClientView {
 
     fn on_popout_closed(&mut self, cx: &mut Context<Self>) {
         self.cinema_ui.clear_popout();
+        if self.cinema_ui.is_overview() {
+            self.client.set_preview_own_screen(false);
+        }
         cx.notify();
     }
 

@@ -5,7 +5,7 @@
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
-use gpui_kit::component::{ActiveTheme as _, Icon, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, h_flex, v_flex};
 use gpui_kit::{
     AnyElement, Context, Div, ElementId, Hsla, InteractiveElement as _, IntoElement,
     ParentElement as _, StatefulInteractiveElement as _, Styled as _, div,
@@ -94,8 +94,6 @@ fn card(
     cx: &mut Context<ClientView>,
 ) -> AnyElement {
     let id = stream.id;
-    // Vom eigenen Bildschirm gibt es nichts anzusehen.
-    let playable = !(stream.own && stream.source == StreamSource::Screen);
     let owner = if stream.own {
         t!("ui_cinema.own_stream").into_owned()
     } else {
@@ -107,11 +105,11 @@ fn card(
         .when(narrow, gpui_kit::Styled::w_full)
         .when(!narrow, |d| d.w(px(CARD_W)))
         .gap_2p5()
-        .child(thumbnail(view, stream, playable, narrow, cx))
+        .child(thumbnail(view, stream, narrow, cx))
         .child(
             h_flex()
                 .w_full()
-                .items_start()
+                .items_center()
                 .gap_2p5()
                 .child(user_avatar(&stream.owner, user_avatar::SMALL, cx))
                 .child(
@@ -126,21 +124,38 @@ fn card(
                                 .child(stream_title(stream)),
                         )
                         .child(div().meta(cx).truncate().child(owner)),
-                ),
+                )
+                .when(stream.own, |row| {
+                    let source = stream.source;
+                    row.child(
+                        Button::new(ElementId::NamedInteger("stream-stop".into(), u64::from(id)))
+                            .ghost()
+                            .small()
+                            .icon(IconName::Square)
+                            .tooltip(t!("ui_cinema.stop"))
+                            .on_click(cx.listener(move |v, _, window, cx| {
+                                cx.stop_propagation();
+                                v.cinema_ui.set_fullscreen(false, window, cx);
+                                v.close_popout(cx);
+                                match source {
+                                    StreamSource::Movie => v.client.stop_cinema(),
+                                    StreamSource::Screen => v.client.stop_sharing(),
+                                }
+                                v.after_change(window, cx);
+                            })),
+                    )
+                }),
         )
-        .when(playable, |d| {
-            d.cursor_pointer()
-                .on_click(cx.listener(move |v, _, window, cx| {
-                    v.open_stream(id, window, cx);
-                }))
-        })
+        .cursor_pointer()
+        .on_click(cx.listener(move |v, _, window, cx| {
+            v.open_stream(id, window, cx);
+        }))
         .into_any_element()
 }
 
 fn thumbnail(
     view: &ClientView,
     stream: &VideoStream,
-    playable: bool,
     narrow: bool,
     cx: &Context<ClientView>,
 ) -> AnyElement {
@@ -174,9 +189,7 @@ fn thumbnail(
         .border_1()
         .border_color(cx.theme().border)
         .bg(rgb(THEATER_BG))
-        .when(playable, |d| {
-            d.group_hover(CARD_GROUP, move |s| s.border_color(accent))
-        })
+        .group_hover(CARD_GROUP, move |s| s.border_color(accent))
         .child(
             centered().opacity(THUMB_ICON_OPACITY).child(
                 Icon::new(source_icon(stream.source))
@@ -184,7 +197,7 @@ fn thumbnail(
                     .text_color(rgb(ON_VIDEO)),
             ),
         )
-        .when(playable, |d| d.child(play_overlay(cx)))
+        .child(play_overlay(cx))
         .child(
             badge().left_2().child(
                 h_flex()

@@ -24,6 +24,7 @@ pub struct LiveScreen {
     sharing: Option<Sharing>,
     viewer: Viewer,
     watching: Option<u16>,
+    previewing_own: bool,
     errors: mpsc::Sender<String>,
     error_inbox: mpsc::Receiver<String>,
 }
@@ -50,6 +51,7 @@ impl LiveScreen {
             sharing: None,
             viewer,
             watching: None,
+            previewing_own: false,
             errors,
             error_inbox,
         }
@@ -83,6 +85,7 @@ impl Screen for LiveScreen {
 
     fn share(&mut self, source: &ScreenSource) {
         self.sharing = None;
+        self.previewing_own = false;
         match Sharing::start(
             source,
             &self.session,
@@ -99,6 +102,7 @@ impl Screen for LiveScreen {
 
     fn stop_sharing(&mut self) {
         self.sharing = None;
+        self.previewing_own = false;
     }
 
     fn sharing(&self) -> bool {
@@ -112,6 +116,9 @@ impl Screen for LiveScreen {
     }
 
     fn watch(&mut self, stream: Option<u16>) {
+        if stream.is_some() {
+            self.set_preview_own(false);
+        }
         if self.watching == stream {
             return;
         }
@@ -132,13 +139,33 @@ impl Screen for LiveScreen {
         self.watching
     }
 
+    fn set_preview_own(&mut self, on: bool) {
+        let active = on && self.sharing();
+        if active {
+            self.watch(None);
+        }
+        self.previewing_own = active;
+        if let Some(sharing) = &self.sharing {
+            sharing.set_previewing(active);
+        }
+    }
+
+    fn previewing_own(&self) -> bool {
+        self.previewing_own && self.sharing()
+    }
+
     fn picture(&self) -> Option<Arc<DecodedPicture>> {
-        self.viewer.picture()
+        if self.previewing_own() {
+            self.sharing.as_ref().and_then(Sharing::preview)
+        } else {
+            self.viewer.picture()
+        }
     }
 
     fn poll(&mut self) -> Option<String> {
         if self.sharing.as_ref().is_some_and(Sharing::finished) {
             self.sharing = None;
+            self.previewing_own = false;
         }
         self.error_inbox.try_recv().ok()
     }

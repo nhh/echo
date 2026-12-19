@@ -13,9 +13,11 @@ use std::time::Duration;
 use echo_core::{Queued, Session, VideoUplink};
 use echo_devices::video::{BgraFrame, CaptureOptions, FrameSink, ScreenCapture, ScreenSource};
 use echo_media::video::{
-    Bgra, EncodedPicture, I420, STANDARD_FPS, VideoEncoder, VideoQuality, VideoSize, bgra_to_i420,
+    Bgra, DecodedPicture, EncodedPicture, I420, STANDARD_FPS, VideoEncoder, VideoQuality,
+    VideoSize, bgra_to_i420, i420_to_bgra,
 };
 use echo_protocol::StreamKind;
+use parking_lot::Mutex;
 
 use super::super::voice::WakeCell;
 
@@ -113,6 +115,17 @@ impl Encoding {
     pub(super) fn size(&self) -> Option<VideoSize> {
         self.encoder.as_ref().map(VideoEncoder::size)
     }
+
+    /// Wandelt das aktuelle skalierte Bild fuer die lokale Vorschau in BGRA.
+    pub(super) fn preview(&self) -> Option<Arc<DecodedPicture>> {
+        let picture = self.picture.as_ref()?;
+        let size = self.size()?;
+        Some(Arc::new(DecodedPicture {
+            width: size.width,
+            height: size.height,
+            bgra: i420_to_bgra(picture),
+        }))
+    }
 }
 
 /// Was der Thread braucht.
@@ -123,6 +136,9 @@ struct Pump {
     stop: Arc<AtomicBool>,
     closed: Arc<AtomicBool>,
     stream_id: Arc<AtomicU16>,
+    preview: Arc<Mutex<Option<Arc<DecodedPicture>>>>,
+    previewing: Arc<AtomicBool>,
+    preview_stale: Arc<AtomicBool>,
     errors: mpsc::Sender<String>,
     wake: Arc<WakeCell>,
 }
@@ -131,6 +147,14 @@ impl Pump {
     fn fail(&self, error: String) {
         let _ = self.errors.send(error);
         self.wake.wake();
+    }
+
+    fn publish_preview(&self, encoding: &Encoding) {
+        if let Some(picture) = encoding.preview() {
+            *self.preview.lock() = Some(picture);
+            self.preview_stale.store(false, Ordering::Release);
+            self.wake.wake();
+        }
     }
 
     fn run(self) {
@@ -148,9 +172,25 @@ impl Pump {
             }
             let wanted = self.keyframe.swap(false, Ordering::AcqRel);
             let encoded = match self.frames.recv_timeout(IDLE_TICK) {
-                Ok(frame) => Some(encoding.encode(&frame, wanted)),
-                Err(RecvTimeoutError::Timeout) if wanted => encoding.again(true),
-                Err(RecvTimeoutError::Timeout) => None,
+                Ok(frame) => {
+                    let result = encoding.encode(&frame, wanted);
+                    if result.is_ok() {
+                        if self.previewing.load(Ordering::Acquire) {
+                            self.publish_preview(&encoding);
+                        } else {
+                            self.preview_stale.store(true, Ordering::Release);
+                        }
+                    }
+                    Some(result)
+                }
+                Err(RecvTimeoutError::Timeout) => {
+                    if self.previewing.load(Ordering::Acquire)
+                        && self.preview_stale.swap(false, Ordering::AcqRel)
+                    {
+                        self.publish_preview(&encoding);
+                    }
+                    if wanted { encoding.again(true) } else { None }
+                }
                 Err(RecvTimeoutError::Disconnected) => return,
             };
             match encoded {
@@ -185,6 +225,9 @@ pub(super) struct Sharing {
     stop: Arc<AtomicBool>,
     keyframe: Arc<AtomicBool>,
     stream_id: Arc<AtomicU16>,
+    preview: Arc<Mutex<Option<Arc<DecodedPicture>>>>,
+    previewing: Arc<AtomicBool>,
+    preview_stale: Arc<AtomicBool>,
     finished: Arc<AtomicBool>,
 }
 
@@ -220,6 +263,9 @@ impl Sharing {
         let stop = Arc::new(AtomicBool::new(false));
         let keyframe = Arc::new(AtomicBool::new(false));
         let stream_id = Arc::new(AtomicU16::new(0));
+        let preview = Arc::new(Mutex::new(None));
+        let previewing = Arc::new(AtomicBool::new(false));
+        let preview_stale = Arc::new(AtomicBool::new(false));
         let finished = Arc::new(AtomicBool::new(false));
         let pump = Pump {
             frames: frame_inbox,
@@ -228,6 +274,9 @@ impl Sharing {
             stop: Arc::clone(&stop),
             closed,
             stream_id: Arc::clone(&stream_id),
+            preview: Arc::clone(&preview),
+            previewing: Arc::clone(&previewing),
+            preview_stale: Arc::clone(&preview_stale),
             errors,
             wake,
         };
@@ -245,8 +294,27 @@ impl Sharing {
             stop,
             keyframe,
             stream_id,
+            preview,
+            previewing,
+            preview_stale,
             finished,
         })
+    }
+
+    /// Schaltet die lokale Vorschau an oder aus; ausgeschaltet entsteht kein
+    /// Umwandlungsaufwand und kein Bild bleibt im Speicher.
+    pub(super) fn set_previewing(&self, on: bool) {
+        self.previewing.store(on, Ordering::Release);
+        if on {
+            self.preview_stale.store(true, Ordering::Release);
+        } else {
+            *self.preview.lock() = None;
+        }
+    }
+
+    /// Das zuletzt aufbereitete Vorschaubild des eigenen Bildschirms.
+    pub(super) fn preview(&self) -> Option<Arc<DecodedPicture>> {
+        self.preview.lock().clone()
     }
 
     /// Ein Keyframe, wenn die Bitte dem eigenen Stream gilt.
@@ -341,5 +409,15 @@ mod tests {
                 height: 64
             })
         );
+    }
+
+    #[test]
+    fn encoding_preview_converts_the_fitted_picture_to_bgra() {
+        let mut encoding = Encoding::new(VideoQuality::P480, 30);
+        assert!(encoding.preview().is_none());
+        encoding.encode(&captured(1280, 720), false).unwrap();
+        let preview = encoding.preview().unwrap();
+        assert_eq!((preview.width, preview.height), (852, 480));
+        assert_eq!(preview.bgra.len(), (852 * 480 * 4) as usize);
     }
 }
