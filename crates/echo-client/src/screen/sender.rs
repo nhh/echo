@@ -4,9 +4,11 @@
 //!    recycelte Puffer, recycelt BGRA-Aufnahmepuffer (null Allokation pro
 //!    Frame) und liefert bei aktiver Eigen-Vorschau das Original-BGRA ohne
 //!    Rueckwandlung an die UI.
-//! 2. `echo-screen-encode`: kodiert das fertige I420 mit `VideoEncoder`,
-//!    reiht Pakete in den `VideoUplink` ein (mit gemeinsamem `KeyframeCooldown`
-//!    gegen Keyframe-Stuerme) und bedient Keyframe-Wuensche bei Stillstand.
+//! 2. `echo-screen-encode`: kodiert das fertige I420 mit `ScreenEncoder`
+//!    (Hardware-H.264 ueber Vulkan Video / VideoToolbox mit automatischem
+//!    CPU-Fallback auf `rusty_h264`), reiht Pakete in den `VideoUplink` ein
+//!    (mit gemeinsamem `KeyframeCooldown` gegen Keyframe-Stuerme) und bedient
+//!    Keyframe-Wuensche bei Stillstand.
 //! 3. Optional `echo-loopback`: nimmt System- oder Programmton (ohne echo)
 //!    als 20-ms-Stereo-Frames auf, kodiert direkt per Opus und sendet ueber
 //!    denselben `VideoUplink::send_sound`.
@@ -20,10 +22,12 @@ use std::time::{Duration, Instant};
 
 use echo_core::{Queued, Session, VideoUplink};
 use echo_devices::audio::{LoopbackCapture, LoopbackTarget};
-use echo_devices::video::{BgraFrame, CaptureOptions, FrameSink, ScreenCapture, ScreenSource};
+use echo_devices::video::{
+    BgraFrame, CaptureOptions, FrameSink, ScreenCapture, ScreenEncoder, ScreenSource,
+};
 use echo_media::video::{
-    Bgra, DecodedPicture, I420, KeyframeCooldown, VideoEncoder, VideoQuality, VideoSize,
-    bgra_to_i420, i420_to_bgra,
+    Bgra, DecodedPicture, I420, KeyframeCooldown, VideoQuality, VideoSize, bgra_to_i420,
+    i420_to_bgra,
 };
 use echo_media::voice::{
     MAX_PACKET_BYTES, MUSIC_BITRATE, Opus, StreamKind as VoiceStreamKind, VoiceCodec as _,
@@ -122,7 +126,7 @@ pub(super) fn prepare_i420(frame: &Captured, quality: VideoQuality, reuse: Optio
 /// Kodiert fertige `I420`-Bilder und behaelt das letzte Bild fuer Keyframes
 /// bei Stillstand. Eine neue Zielgroesse oder Bildrate baut den Encoder neu.
 pub(super) struct Encoding {
-    encoder: Option<VideoEncoder>,
+    encoder: Option<ScreenEncoder>,
     picture: Option<I420>,
 }
 
@@ -155,7 +159,7 @@ impl Encoding {
         };
         let fps = fps.max(1);
         if self.size() != Some(size) || self.fps() != Some(fps) {
-            self.encoder = Some(VideoEncoder::new(size, fps).map_err(|e| encoder_failed(&e))?);
+            self.encoder = Some(ScreenEncoder::new(size, fps).map_err(|e| encoder_failed(&e))?);
         }
         let recycled = self.picture.replace(picture);
         let encoded = self
@@ -174,7 +178,7 @@ impl Encoding {
         let size = encoder.size();
         Some(
             encoder
-                .encode_borrowed(picture)
+                .encode_i420(picture)
                 .map(|(data, keyframe)| EncodedRef {
                     data,
                     keyframe,
@@ -185,11 +189,11 @@ impl Encoding {
     }
 
     pub(super) fn size(&self) -> Option<VideoSize> {
-        self.encoder.as_ref().map(VideoEncoder::size)
+        self.encoder.as_ref().map(ScreenEncoder::size)
     }
 
     pub(super) fn fps(&self) -> Option<u32> {
-        self.encoder.as_ref().map(VideoEncoder::fps)
+        self.encoder.as_ref().map(ScreenEncoder::fps)
     }
 
     /// Fallback-Vorschau aus dem letzten I420-Bild, wenn die lokale Vorschau

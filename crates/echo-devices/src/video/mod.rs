@@ -7,6 +7,7 @@
 //! Graphics Capture auch einzelne Fenster und den Mauszeiger; die
 //! WinRT-Projektion kostet in Rust keine 20 MB.
 
+mod encode;
 mod frame;
 mod pacing;
 mod sources;
@@ -16,6 +17,7 @@ mod unsupported;
 #[cfg(windows)]
 mod win;
 
+pub use encode::{EncoderBackend, HardwareVideoEncoder, ScreenEncoder, hardware_h264_available};
 pub use frame::{BYTES_PER_PIXEL, BgraFrame, FrameSink, pack_rows};
 pub use pacing::{FramePacer, ticks_to_duration};
 pub use sources::{

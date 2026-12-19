@@ -458,6 +458,28 @@ fn i420_rows_to_bgra(picture: I420Planes<'_>, rows: std::ops::Range<usize>, dst:
     }
 }
 
+/// Packt ein `I420`-Bild kopierarm in das semi-planare `NV12`-Layout fuer
+/// Hardware-Encoder (`Y` gefolgt von verschraenktem `UV`) und verwendet die
+/// Kapazitaet von `out` wieder.
+pub fn i420_to_nv12_into(src: &I420, out: &mut Vec<u8>) {
+    let y_len = src.width * src.height;
+    let uv_pairs = (src.width / 2) * (src.height / 2);
+    let total = y_len + uv_pairs * 2;
+    out.resize(total, 0);
+    if y_len == 0 || src.y.len() < y_len || src.u.len() < uv_pairs || src.v.len() < uv_pairs {
+        return;
+    }
+    let (y_dst, uv_dst) = out.split_at_mut(y_len);
+    y_dst.copy_from_slice(&src.y[..y_len]);
+    for ((&u, &v), pair) in src.u[..uv_pairs]
+        .iter()
+        .zip(&src.v[..uv_pairs])
+        .zip(uv_dst.as_chunks_mut::<2>().0)
+    {
+        *pair = [u, v];
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -597,5 +619,24 @@ mod tests {
         assert_eq!(out.as_ptr(), ptr);
         assert_eq!(out.capacity(), cap);
         assert_eq!(out.len(), 640 * 360 * 4);
+    }
+
+    #[test]
+    fn i420_to_nv12_into_interleaves_chroma_and_reuses_buffer() {
+        let yuv = I420 {
+            width: 4,
+            height: 2,
+            y: vec![10, 20, 30, 40, 50, 60, 70, 80],
+            u: vec![100, 102],
+            v: vec![200, 202],
+        };
+        let mut nv12 = Vec::new();
+        i420_to_nv12_into(&yuv, &mut nv12);
+        assert_eq!(nv12, [10, 20, 30, 40, 50, 60, 70, 80, 100, 200, 102, 202]);
+        let ptr = nv12.as_ptr();
+        let cap = nv12.capacity();
+        i420_to_nv12_into(&yuv, &mut nv12);
+        assert_eq!(nv12.as_ptr(), ptr);
+        assert_eq!(nv12.capacity(), cap);
     }
 }

@@ -15,6 +15,7 @@ thiserror.workspace = true
 
 # Nur Windows: Process Loopback und Bildschirmaufnahme; anderswo `Unsupported`.
 cpal.workspace = true
+gpu-video.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 wasapi.workspace = true

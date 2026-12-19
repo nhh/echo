@@ -104,6 +104,9 @@ png = "0.18"
 # Geraete unter Windows (echo-246), alle in reinem Rust ueber das
 # `windows`-Crate: WASAPI fuer Aufnahme, Wiedergabe und Process Loopback.
 cpal = "0.18.2"
+# Hardware-H.264-Encode (Vulkan Video unter Windows/Linux, VideoToolbox unter macOS)
+# ohne FFmpeg oder Media Foundation; faellt bei fehlender GPU auf rusty_h264 zurueck.
+gpu-video = { version = "0.5.0", default-features = false }
 rusty_h264 = { version = "0.17.4", default-features = false, features = ["std", "asm"] }
 rusty_h265 = "1.0"
 # AAC-LC / HE-AAC inkl. 5.1/7.1 in reinem Rust (symphonia-codec-aac lehnt >2 Kanaele ab).
