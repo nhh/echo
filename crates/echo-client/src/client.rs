@@ -158,15 +158,12 @@ pub enum Presence {
     Away,
 }
 
-/// Wer man selbst ist und wie man klingt, fuer die Eigenleiste.
-#[derive(Debug, Clone, PartialEq)]
+/// Wer man selbst ist, fuer die Eigenleiste und die Aktionsknoepfe.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Me {
     /// Woran die Farbe des Kreises haengt.
     pub key: String,
     pub name: String,
-    /// Pegel des Mikrofons 0 bis 1.
-    pub level: f32,
-    pub transmitting: bool,
     pub mic_muted: bool,
     pub speaker_muted: bool,
     pub presence: Presence,
@@ -673,6 +670,13 @@ impl Client {
         }
     }
 
+    /// Aktueller Mikrofonpegel (0..1) und ob gerade gesendet wird, fuer den
+    /// Schwellen-Pegel in den Einstellungen.
+    #[must_use]
+    pub fn voice_level(&self) -> (f32, bool) {
+        (self.voice.input_level(), self.voice.transmitting())
+    }
+
     #[must_use]
     pub fn me(&self, snapshot: &ServerSnapshot) -> Me {
         let me = snapshot.me();
@@ -683,8 +687,6 @@ impl Client {
         Me {
             key,
             name,
-            level: self.voice.input_level(),
-            transmitting: self.voice.transmitting(),
             mic_muted: self.settings.mic_muted,
             speaker_muted: self.settings.speaker_muted,
             presence: match (self.connected(), self.away) {

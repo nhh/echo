@@ -16,8 +16,8 @@ use gpui_kit::component::{ActiveTheme as _, IndexPath, WindowExt as _};
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::{
     App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Styled as _,
-    Subscription, Window, div, prelude::FluentBuilder as _, px,
+    ParentElement as _, Render, SharedString, Styled as _, Subscription, Window, div,
+    prelude::FluentBuilder as _, px, relative,
 };
 
 use rust_i18n::t;
@@ -29,8 +29,6 @@ use crate::settings::{Appearance, Settings, Transmit};
 use crate::voice::{AudioDevice, Direction};
 
 const DIALOG_W: f32 = 720.0;
-/// Titel, Fusszeile und Abstaende des Dialogs um den scrollbaren Inhalt.
-const DIALOG_CHROME_H: f32 = 200.0;
 const TRANSMIT_MODES: [Transmit; 3] = [
     Transmit::VoiceActivation,
     Transmit::PushToTalk,
@@ -39,6 +37,9 @@ const TRANSMIT_MODES: [Transmit; 3] = [
 const APPEARANCES: [Appearance; 3] = [Appearance::System, Appearance::Light, Appearance::Dark];
 const ACTIVATION_MIN_DB: f32 = -60.0;
 const ACTIVATION_MAX_DB: f32 = 0.0;
+const METER_H: f32 = 6.0;
+const MARKER_H: f32 = 10.0;
+const MARKER_W: f32 = 2.0;
 /// Verstaerkung und Lautstaerke gehen bis 200 %.
 const MAX_PERCENT: f32 = 200.0;
 const PERCENT: f32 = 100.0;
@@ -241,6 +242,7 @@ impl SettingsForm {
             on_slider(&self.gain, cx, |d, v| d.input_gain = v / PERCENT),
             on_slider(&self.volume, cx, |d, v| d.output_volume = v / PERCENT),
             on_slider(&self.threshold, cx, |d, v| d.voice_activation_db = v),
+            cx.observe(&self.view, |_, _, cx| cx.notify()),
         ]
     }
 
@@ -360,10 +362,22 @@ impl SettingsForm {
                         )
                         .into_owned(),
                     )
-                    .child(
-                        Slider::new(&self.threshold)
-                            .disabled(d.transmit_mode != Transmit::VoiceActivation),
-                    ),
+                    .child({
+                        let (level, transmitting) = self.view.read(cx).client().voice_level();
+                        let active = d.transmit_mode == Transmit::VoiceActivation;
+                        v_flex()
+                            .w_full()
+                            .gap_2()
+                            .child(Slider::new(&self.threshold).disabled(!active))
+                            .when(active, |col| {
+                                col.child(activation_meter(
+                                    level,
+                                    transmitting,
+                                    d.voice_activation_db,
+                                    cx,
+                                ))
+                            })
+                    }),
             )
             .child(
                 Field::new().label_indent(false).child(
@@ -450,26 +464,14 @@ impl Render for SettingsForm {
         let viewport = window.viewport_size();
         let narrow = crate::dock::is_narrow(f32::from(viewport.width));
         // Abschnitte ordnen leise unter dem Dialogtitel (echo-323).
-        let section_head = |label: SharedString, cx: &Context<Self>| {
-            div()
-                .pb_2()
-                .border_b_1()
-                .border_color(cx.theme().border)
-                .section(cx)
-                .child(label)
-        };
-        let sound_heading = section_head(t!("ui_settings.sound").into(), cx);
-        let general_heading = section_head(t!("ui_settings.general").into(), cx);
+        let sound_heading = layout::section_header(t!("ui_settings.sound"), cx);
+        let general_heading = layout::section_header(t!("ui_settings.general"), cx);
         let sound = self.sound(cx);
         let general = self.general(cx);
         // Schmal untereinander und scrollbar, sonst passt der Dialog nicht
         // ins Fenster.
         let layout = if narrow {
-            v_flex()
-                .id("settings-body")
-                .max_h(viewport.height - px(DIALOG_CHROME_H))
-                .pb_3()
-                .overflow_y_scroll()
+            layout::dialog_scroll("settings-body", window)
         } else {
             h_flex().id("settings-body").items_stretch()
         };
@@ -536,9 +538,64 @@ pub(super) fn open(view: Entity<ClientView>, start: Start, window: &mut Window, 
     });
 }
 
+/// Position der Aktivierungsschwelle auf dem Pegel (0..1, passend zu `db_to_meter`).
+fn threshold_fraction(db: f32) -> f32 {
+    ((db - ACTIVATION_MIN_DB) / (ACTIVATION_MAX_DB - ACTIVATION_MIN_DB)).clamp(0.0, 1.0)
+}
+
+/// Live-Mikrofonpegel mit sichtbarem Aktivierungsmarker unter dem Schwellen-Schieber.
+fn activation_meter(
+    level: f32,
+    transmitting: bool,
+    threshold_db: f32,
+    cx: &App,
+) -> impl IntoElement {
+    let fill = level.clamp(0.0, 1.0);
+    let marker = threshold_fraction(threshold_db);
+    let color = if transmitting {
+        cx.theme().success
+    } else {
+        cx.theme().muted_foreground
+    };
+    div()
+        .relative()
+        .w_full()
+        .h(px(MARKER_H))
+        .flex()
+        .items_center()
+        .child(
+            div()
+                .w_full()
+                .h(px(METER_H))
+                .rounded_full()
+                .bg(cx.theme().muted)
+                .overflow_hidden()
+                .child(div().h_full().w(relative(fill)).bg(color)),
+        )
+        .child(
+            div()
+                .absolute()
+                .top_0()
+                .left(relative(marker))
+                .w(px(MARKER_W))
+                .h(px(MARKER_H))
+                .rounded_full()
+                .bg(cx.theme().foreground),
+        )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn threshold_fraction_maps_db_range_to_unit_interval() {
+        assert!((threshold_fraction(-60.0) - 0.0).abs() < f32::EPSILON);
+        assert!((threshold_fraction(-30.0) - 0.5).abs() < f32::EPSILON);
+        assert!((threshold_fraction(0.0) - 1.0).abs() < f32::EPSILON);
+        assert!((threshold_fraction(-90.0) - 0.0).abs() < f32::EPSILON);
+        assert!((threshold_fraction(10.0) - 1.0).abs() < f32::EPSILON);
+    }
 
     fn devices() -> Vec<AudioDevice> {
         vec![

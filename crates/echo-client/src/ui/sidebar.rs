@@ -1,14 +1,12 @@
 //! Die Seitenleiste: oben der Server mit Status und Menue, direkt darunter
-//! die Knoepfe fuer Mikrofon, Ton, Abwesend und Einstellungen samt
-//! Sprachaktivierungspegel (echo-321), dann der Baum und ganz unten, wer man
-//! ist.
+//! die Knoepfe fuer Mikrofon, Ton, Abwesend und Einstellungen (echo-321),
+//! dann der Baum und ganz unten, wer man ist.
 
 use echo_core::{ConnectionState, ServerSnapshot};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::avatar::Avatar;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
-use gpui_kit::component::progress::Progress;
 use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Selectable as _, Sizable as _, StyledExt as _,
@@ -16,7 +14,7 @@ use gpui_kit::component::{
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::{
     AnyElement, Context, IntoElement, ParentElement as _, Styled as _, Window, div,
-    prelude::FluentBuilder as _, px,
+    prelude::FluentBuilder as _,
 };
 
 use rust_i18n::t;
@@ -28,9 +26,6 @@ use crate::channels::{ChannelRights, top_level_rights};
 use crate::client::{Me, Presence, ServerInfo};
 use crate::dock::Edge;
 use crate::people::may_manage_emojis;
-
-const METER_H: f32 = 4.0;
-const PERCENT: f32 = 100.0;
 
 /// Was im schmalen Fenster unter den Aktionsknoepfen steckt: die gemeinsame
 /// Icon-Tableiste (Kanaele + Apps) und der Inhalt der gewaehlten App.
@@ -230,15 +225,8 @@ fn header(
                     }),
             )
         });
-    h_flex()
-        .h(layout::bar_header_h(narrow))
-        .flex_none()
+    layout::header_bar(narrow, cx.theme().sidebar_border)
         .px_3()
-        .py_1p5()
-        .gap_3()
-        .items_center()
-        .border_b_1()
-        .border_color(cx.theme().sidebar_border)
         .child(Avatar::new().name(name.clone()))
         .child(
             v_flex()
@@ -284,103 +272,79 @@ fn identity(me: &Me, cx: &mut Context<ClientView>) -> impl IntoElement {
 }
 
 /// Die Knoepfe direkt unter dem Server-Kopf (echo-321), linksbuendig ohne
-/// Luecken, mit dem Sprachaktivierungspegel ohne Beschriftung direkt darunter.
+/// Luecken.
 fn action_bar(me: &Me, cx: &mut Context<ClientView>) -> impl IntoElement {
-    let meter_color = if me.transmitting {
-        cx.theme().success
-    } else {
-        cx.theme().muted_foreground
-    };
-    v_flex()
+    h_flex()
         .px_3()
         .py_1p5()
-        .gap_1p5()
+        .gap_1()
         .border_b_1()
         .border_color(cx.theme().sidebar_border)
         .child(
-            h_flex()
-                .gap_1()
-                .child(
-                    Button::new("mic")
-                        .ghost()
-                        .icon(if me.mic_muted {
-                            IconName::MicOff
-                        } else {
-                            IconName::Mic
-                        })
-                        .selected(me.mic_muted)
-                        .tooltip(if me.mic_muted {
-                            t!("ui_sidebar.mic_on")
-                        } else {
-                            t!("ui_sidebar.mic_off")
-                        })
-                        .on_click(cx.listener(|v, _, window, cx| {
-                            v.client.toggle_mic();
-                            v.after_change(window, cx);
-                        })),
-                )
-                .child(
-                    Button::new("speaker")
-                        .ghost()
-                        .icon(if me.speaker_muted {
-                            IconName::HeadphoneOff
-                        } else {
-                            IconName::Headphones
-                        })
-                        .selected(me.speaker_muted)
-                        .tooltip(if me.speaker_muted {
-                            t!("ui_sidebar.sound_on")
-                        } else {
-                            t!("ui_sidebar.sound_off")
-                        })
-                        .on_click(cx.listener(|v, _, window, cx| {
-                            v.client.toggle_speaker();
-                            v.after_change(window, cx);
-                        })),
-                )
-                .child(
-                    Button::new("away")
-                        .ghost()
-                        .icon(IconName::Moon)
-                        .selected(me.presence == Presence::Away)
-                        .disabled(me.presence == Presence::Offline)
-                        .tooltip(t!("ui_sidebar.away"))
-                        .on_click(cx.listener(|v, _, window, cx| {
-                            v.client.toggle_away();
-                            v.after_change(window, cx);
-                        })),
-                )
-                .child(
-                    Button::new("settings")
-                        .ghost()
-                        .icon(IconName::Settings)
-                        .tooltip(t!("ui_sidebar.settings"))
-                        .on_click(cx.listener(|v, _, window, cx| v.open_settings(window, cx))),
-                ),
+            Button::new("mic")
+                .ghost()
+                .icon(if me.mic_muted {
+                    IconName::MicOff
+                } else {
+                    IconName::Mic
+                })
+                .selected(me.mic_muted)
+                .tooltip(if me.mic_muted {
+                    t!("ui_sidebar.mic_on")
+                } else {
+                    t!("ui_sidebar.mic_off")
+                })
+                .on_click(cx.listener(|v, _, window, cx| {
+                    v.client.toggle_mic();
+                    v.after_change(window, cx);
+                })),
         )
-        .when(me.presence != Presence::Offline, |col| {
-            col.child(
-                div().w_full().py_0p5().child(
-                    Progress::new("level")
-                        .with_size(px(METER_H))
-                        .value(me.level * PERCENT)
-                        .color(meter_color),
-                ),
-            )
-        })
+        .child(
+            Button::new("speaker")
+                .ghost()
+                .icon(if me.speaker_muted {
+                    IconName::HeadphoneOff
+                } else {
+                    IconName::Headphones
+                })
+                .selected(me.speaker_muted)
+                .tooltip(if me.speaker_muted {
+                    t!("ui_sidebar.sound_on")
+                } else {
+                    t!("ui_sidebar.sound_off")
+                })
+                .on_click(cx.listener(|v, _, window, cx| {
+                    v.client.toggle_speaker();
+                    v.after_change(window, cx);
+                })),
+        )
+        .child(
+            Button::new("away")
+                .ghost()
+                .icon(IconName::Moon)
+                .selected(me.presence == Presence::Away)
+                .disabled(me.presence == Presence::Offline)
+                .tooltip(t!("ui_sidebar.away"))
+                .on_click(cx.listener(|v, _, window, cx| {
+                    v.client.toggle_away();
+                    v.after_change(window, cx);
+                })),
+        )
+        .child(
+            Button::new("settings")
+                .ghost()
+                .icon(IconName::Settings)
+                .tooltip(t!("ui_sidebar.settings"))
+                .on_click(cx.listener(|v, _, window, cx| v.open_settings(window, cx))),
+        )
 }
 
 /// Unten unter dem Baum, wie man es aus Sprachchats kennt: wer man ist.
 /// Gleiche Hoehe wie Chat-Eingabe und Dateifuss.
 fn self_bar(me: &Me, cx: &mut Context<ClientView>) -> impl IntoElement {
-    h_flex()
-        .h(px(layout::BAR_FOOTER_H))
-        .flex_none()
+    layout::footer_bar(cx.theme().sidebar_border)
         .px_3()
         .gap_2p5()
-        .items_center()
-        .border_t_1()
-        .border_color(cx.theme().sidebar_border)
         .child(user_avatar(&me.name, user_avatar::SMALL, cx))
         .child(identity(me, cx))
 }
