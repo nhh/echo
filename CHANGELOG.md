@@ -2,6 +2,55 @@
 
 All notable changes to **echo** are documented in this file.
 
+## v0.4.9 — 2026-12-19
+
+Cleans up redundant borders across the UI following a surface-or-border hierarchy, moves the desktop app navigation rail to the far left edge, and unifies the sidebar and mobile header chrome. Wire version stays at `32`; no server update required.
+
+### Summary of Changes
+
+- **Far-Left Desktop App Rail & Calmer Sidebar Chrome (`ui`)**
+  - Moved the desktop app navigation rail (`Timeline`, `Chat`, `Files`, `Cinema`) to the far left edge on the `tab_bar` surface so only a single crisp border separates the channel tree from main content.
+  - Collapsed stacked horizontal dividers between the server header, action bar, and mobile tab bar into a single clean separator beneath the header zone (desktop: 1 divider instead of 2; mobile: 1 instead of 3).
+  - Removed the misaligned top divider above the sidebar `self_bar` footer and added vertical breathing room at the top of the channel tree.
+- **Border Cleanup Across Surfaces & Media (`ui`)**
+  - Removed redundant 1 px borders on elements that already have distinct background fills: chat message bubbles, channel header member pills, timeline `#channel` tags and comment bubbles, cinema action/paused pills and pop-out card, empty-state icon badges, settings hint boxes/switch dividers, and host-key fingerprint boxes.
+  - Styled inactive reaction pills as soft muted chips with a subtle primary outline only on active user reactions.
+  - Removed resting borders around chat/timeline images, GIFs, image grids, and the black cinema stage canvas (stream gallery cards highlight with the accent border on hover).
+
+### Before / After Detail Comparisons
+
+#### Desktop Chat & Sidebar: Far-Left App Rail, Unified Header & Borderless Surfaces
+The app rail now anchors the far left edge, stacked sidebar header dividers collapse into one, and chat bubbles, reaction pills, images, and the member pill drop redundant 1 px outlines.
+
+| Before | After |
+| :---: | :---: |
+| ![Desktop chat and sidebar before border cleanup and rail relocation](docs/changelog/v0.4.9/chat-desktop-before.png) | ![Desktop chat and sidebar with far-left app rail and cleaner surfaces](docs/changelog/v0.4.9/chat-desktop-after.png) |
+
+#### Desktop Timeline: No Nested Borders Inside Cards
+Comment bubbles, `#channel` tags, and post images sit cleanly inside timeline cards without nested borders or extra dividers.
+
+| Before | After |
+| :---: | :---: |
+| ![Desktop timeline before border cleanup](docs/changelog/v0.4.9/timeline-desktop-before.png) | ![Desktop timeline after border cleanup and far-left rail](docs/changelog/v0.4.9/timeline-desktop-after.png) |
+
+#### Desktop Cinema: Cleaner Stage & Header Chrome
+The theater canvas and playback status pill drop unnecessary outlines while the single sidebar edge aligns cleanly with the stage.
+
+| Before | After |
+| :---: | :---: |
+| ![Desktop cinema before cleanup](docs/changelog/v0.4.9/kino-desktop-before.png) | ![Desktop cinema after cleanup](docs/changelog/v0.4.9/kino-desktop-after.png) |
+
+#### Mobile Channel Tree & Timeline: Single Header Divider
+Removing intermediate horizontal dividers between server header, action buttons, and app tabs leaves a single crisp header boundary and calmer footer.
+
+| Before (Channel Tree) | After (Channel Tree) |
+| :---: | :---: |
+| ![Mobile channel tree with stacked header dividers](docs/changelog/v0.4.9/chat-mobile-before.png) | ![Mobile channel tree with unified header zone](docs/changelog/v0.4.9/chat-mobile-after.png) |
+
+| Before (Timeline) | After (Timeline) |
+| :---: | :---: |
+| ![Mobile timeline before cleanup](docs/changelog/v0.4.9/timeline-mobile-before.png) | ![Mobile timeline after cleanup](docs/changelog/v0.4.9/timeline-mobile-after.png) |
+
 ## v0.4.8 — 2026-12-19
 
 Eliminates periodic 2-second streaming stutters over Wi-Fi/LTE and configures large kernel UDP buffers and faster BBR startup on both client and server. Wire version stays at `32`.
