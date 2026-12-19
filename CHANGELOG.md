@@ -2,6 +2,22 @@
 
 All notable changes to **echo** are documented in this file.
 
+## v0.4.8 — 2026-12-19
+
+Eliminates periodic 2-second streaming stutters over Wi-Fi/LTE and configures large kernel UDP buffers and faster BBR startup on both client and server. Wire version stays at `32`.
+
+### Summary of Changes
+
+- **Smooth Keyframe Pacing & Stream Continuity (`echo-media`, `echo-core`)**
+  - Raised periodic `KEYFRAME_INTERVAL` from `2 s` to `10 s` (new viewers and packet drops already trigger immediate on-demand `KeyframeRequest`), eliminating regular 2-second IDR keyframe bursts over Wi-Fi/LTE.
+  - Restricted QUIC video uplink uni-stream reset/reopen to actual backpressure drops (`dropped == true`) so healthy periodic keyframes never race or drop trailing P-frames.
+- **4 MB Kernel UDP Socket Buffers & Server Streaming Tuning (`echo-core`, `echo-server`)**
+  - Configured `4 MB` UDP send/receive socket buffers via `socket2` on both `echo-server` and `echo-core` control/media sockets, eliminating kernel packet drops on keyframe bursts caused by Windows' `64 KB` and Linux' `212 KB` defaults.
+  - Tuned BBR `initial_window` (`128 KB`), `initial_rtt` (`40 ms`), and QUIC datagram buffers (`256 KB`) on client and server for instant full-rate video startup.
+  - Reused a `BytesMut` scratch buffer in `echo-server`'s `read_video` loop instead of zero-allocating per frame.
+- **Faster Windows MSI Release Builds (`ci`, `Cargo.toml`)**
+  - Switched `[profile.release]` to parallel ThinLTO (keeping `codegen-units = 1` for `rusty_h264` and `echo-media`), added a `main`-branch `Release-Cache` workflow with a shared `windows-release` cache key inherited by `v*` tag releases, and added Windows Defender exclusions for CI build paths.
+
 ## v0.4.7 — 2026-12-19
 
 Eliminates QUIC video congestion/Head-of-Line blocking and removes major per-frame allocations and thread spawns across both the capture and viewer video pipelines for smoother 60 fps streaming. Wire version stays at `32`.
