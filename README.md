@@ -43,10 +43,10 @@ and macOS yourself, see [Building](#building).
 echo speaks **German, English, Spanish, French, Italian, Dutch and
 Portuguese (Brazil)** and follows the language of your system.
 
-> **Status:** version 0.1. echo already exists as a .NET application; this
-> repository brings it to Rust. Server, protocol, QUIC and storage are done
-> and stay compatible with the archives of the .NET server; the client grows
-> view by view. What comes next is in [docs/techstack.md](docs/techstack.md).
+> **Status:** echo already existed as a .NET application; this repository is
+> the Rust successor. Compatibility with the legacy .NET server is no longer
+> a goal; the Rust server evolves its `.sqlar` schema with automatic forward
+> migrations. Decisions live in [docs/techstack.md](docs/techstack.md).
 
 ## A tour
 
@@ -139,7 +139,7 @@ translates. `--lang` forces a language, for example for `--shot`.
 
 | Crate | Contents | Status |
 |---|---|---|
-| `echo-storage` | SQLite via turso: sqlar archives and channel archive compatible with the .NET server, `client.sqlite` | done |
+| `echo-storage` | SQLite via turso: sqlar archives, channel archives and `client.sqlite` | done |
 | `echo-quic` | QUIC with datagrams via quinn, a pure-Rust TLS provider, the server certificate | done |
 | `echo-protocol` | Messages, framing, voice frame, identity, permissions. No IO | done |
 | `echo-core` | Session to the server, server tree as a snapshot, chat with mirror and history, files and chat images over the data connection, announcing and watching streams, media connection for images, whiteboard (document, geometry, undo); errors, notices and times as values, not text | done |

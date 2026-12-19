@@ -7,15 +7,9 @@ Was der Rust-Port von echo benutzt und warum (echo-224).
 - **Server und Client sind beide Rust.** Das Netzformat muss nicht zum
   C#-Server passen; es wird neu und mit serde/postcard beschrieben. Ein
   Rust-Client spricht nur mit einem Rust-Server.
-- **Die Daten bleiben lesbar.** Der Rust-Server oeffnet die vorhandenen
-  `.sqlar`-Archive des C#-Servers ohne Umwandlung: gleiche Tabellen
-  (`sqlar`, `messages`, `images`, `files`, `boards`, `board_shapes`,
-  `settings`, `channels`, `members`, `bans`, `approvals`, `events`), gleiche
-  Dateinamen (`ArchiveKeys`), gleiche Zeitformate (Nachrichten, Dateien und
-  Tafeln in Unix-Millisekunden, `sqlar.mtime` in Unix-Sekunden, die
-  Server-Tabellen `members`, `bans`, `approvals` und `events` in .NET-Ticks
-  UTC), JSON in camelCase mit Enums als Text. Geprueft wird das mit
-  Archiven aus dem C#-Server als Testdaten.
+- **C#-Kompatibilitaet ist kein Ziel mehr.** Der Rust-Server nutzt weiterhin
+  das `.sqlar`-Format auf SQLite (`turso_core`), entwickelt sein Schema aber
+  frei weiter und migriert aeltere Archive beim Oeffnen automatisch vorwaerts.
 - **Kein JSONL.** Der Client legt Einstellungen, Favoriten und `known_hosts`
   in `%AppData%\echo\client.sqlite` ab, ueber turso wie der Server. Die
   JSONL-Dateien des C#-Clients werden nicht eingelesen; Favoriten und
