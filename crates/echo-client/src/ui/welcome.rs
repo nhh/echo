@@ -77,7 +77,9 @@ pub(super) fn render(favorites: &[Favorite], cx: &mut Context<ClientView>) -> im
         t!("welcome.intro_favorites")
     };
     div()
+        .id("welcome")
         .size_full()
+        .overflow_y_scroll()
         .flex()
         .items_center()
         .justify_center()
@@ -86,6 +88,7 @@ pub(super) fn render(favorites: &[Favorite], cx: &mut Context<ClientView>) -> im
                 .w_full()
                 .max_w(px(WELCOME_W))
                 .px_4()
+                .py_6()
                 .gap_4()
                 .child(div().headline().child(t!("welcome.title")))
                 .child(div().text_color(cx.theme().muted_foreground).child(intro))

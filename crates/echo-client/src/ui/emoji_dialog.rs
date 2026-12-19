@@ -16,6 +16,7 @@ use gpui_kit::{
 use rust_i18n::t;
 
 use super::ClientView;
+use super::layout;
 use super::typography::Typography as _;
 
 const DIALOG_W: f32 = 480.0;
@@ -66,7 +67,7 @@ impl Render for EmojiList {
             .map(|e| (e.name.clone(), client.emoji_image(&e.code())))
             .collect();
         let has_rows = !rows.is_empty();
-        let mut list = v_flex().gap_0p5();
+        let mut list = v_flex().gap_1();
         if !has_rows {
             list = list.child(
                 div()
@@ -106,7 +107,8 @@ impl Render for EmojiList {
                     .max_h(px(LIST_MAX_H))
                     .overflow_y_scroll()
                     .when(has_rows, |box_| {
-                        box_.p_1()
+                        box_.px_1p5()
+                            .py(px(layout::LIST_PAD_Y))
                             .rounded_md()
                             .border_1()
                             .border_color(cx.theme().border)
@@ -143,38 +145,35 @@ fn emoji_row(
         }
     };
     let (view, delete) = (view.clone(), name.to_owned());
-    h_flex()
-        .id(ElementId::Name(SharedString::from(format!(
-            "emoji-row-{name}"
+    layout::list_row(ElementId::Name(SharedString::from(format!(
+        "emoji-row-{name}"
+    ))))
+    .gap_3()
+    .px_2()
+    .hover(|s| s.bg(cx.theme().list_hover))
+    .child(preview)
+    .child(
+        div()
+            .flex_1()
+            .min_w_0()
+            .truncate()
+            .child(format!(":{name}:")),
+    )
+    .child(
+        Button::new(ElementId::Name(SharedString::from(format!(
+            "emoji-delete-{name}"
         ))))
-        .gap_3()
-        .px_2()
-        .py_1p5()
-        .rounded_md()
-        .hover(|s| s.bg(cx.theme().list_hover))
-        .child(preview)
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .truncate()
-                .child(format!(":{name}:")),
-        )
-        .child(
-            Button::new(ElementId::Name(SharedString::from(format!(
-                "emoji-delete-{name}"
-            ))))
-            .ghost()
-            .small()
-            .icon(IconName::Trash)
-            .tooltip(t!("ui_emoji_dialog.delete"))
-            .on_click(move |_, window, cx| {
-                view.update(cx, |v, cx| {
-                    v.client_mut().delete_emoji(&delete);
-                    v.after_change(window, cx);
-                });
-            }),
-        )
+        .ghost()
+        .small()
+        .icon(IconName::Trash)
+        .tooltip(t!("ui_emoji_dialog.delete"))
+        .on_click(move |_, window, cx| {
+            view.update(cx, |v, cx| {
+                v.client_mut().delete_emoji(&delete);
+                v.after_change(window, cx);
+            });
+        }),
+    )
 }
 
 pub(super) fn open(view: &Entity<ClientView>, window: &mut Window, cx: &mut App) {

@@ -140,68 +140,64 @@ impl Render for ConnectForm {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let narrow = crate::dock::is_narrow(f32::from(window.viewport_size().width));
         let favorites = self.view.read(cx).client().favorites().to_vec();
-        let list = v_flex()
-            .id("favorites")
-            .gap_1()
-            .border_color(cx.theme().border);
-        // Schmal stehen die Favoriten ueber dem Formular statt daneben.
-        let mut list = if narrow {
-            list.w_full().max_h(px(LIST_NARROW_H)).pb_2().border_b_1()
-        } else {
-            list.w(px(LIST_W)).h_full().pr_4().border_r_1()
-        }
-        .child(
-            div()
-                .px_2()
-                .pb_2()
-                .mb_1()
-                .border_b_1()
-                .border_color(cx.theme().border)
-                .section(cx)
-                .child(t!("ui_dialogs.favorites")),
-        )
-        .overflow_y_scroll();
+        let mut items = layout::list_view("favorites");
         if favorites.is_empty() {
-            list = list.child(div().px_2().note(cx).child(t!("ui_dialogs.no_favorites")));
+            items = items.child(div().px_2().note(cx).child(t!("ui_dialogs.no_favorites")));
         }
         for f in favorites {
             let (fill, remove) = (f.clone(), f.address.clone());
-            list = list.child(
-                h_flex()
-                    .id(ElementId::Name(SharedString::from(format!(
-                        "pick-{}",
+            items = items.child(
+                layout::list_row(ElementId::Name(SharedString::from(format!(
+                    "pick-{}",
+                    f.address
+                ))))
+                .px_2()
+                .gap_2()
+                .cursor_pointer()
+                .hover(|d| d.bg(cx.theme().list_hover))
+                .on_click(cx.listener(move |this, _, window, cx| this.fill(&fill, window, cx)))
+                .child(div().flex_1().min_w_0().truncate().child(f.name.clone()))
+                .child(
+                    Button::new(ElementId::Name(SharedString::from(format!(
+                        "remove-{}",
                         f.address
                     ))))
-                    .px_2()
-                    .py_1p5()
-                    .gap_2()
-                    .rounded_md()
-                    .cursor_pointer()
-                    .hover(|d| d.bg(cx.theme().list_hover))
-                    .on_click(cx.listener(move |this, _, window, cx| this.fill(&fill, window, cx)))
-                    .child(div().flex_1().min_w_0().truncate().child(f.name.clone()))
-                    .child(
-                        Button::new(ElementId::Name(SharedString::from(format!(
-                            "remove-{}",
-                            f.address
-                        ))))
-                        .ghost()
-                        .small()
-                        .icon(IconName::Trash)
-                        .tooltip(t!("ui_dialogs.remove"))
-                        .on_click(cx.listener(
-                            move |this, _, window, cx| {
-                                let address = remove.clone();
-                                this.view.update(cx, |v, cx| {
-                                    v.client_mut().remove_favorite(&address);
-                                    v.after_change(window, cx);
-                                });
-                                cx.notify();
-                            },
-                        )),
-                    ),
+                    .ghost()
+                    .small()
+                    .icon(IconName::Trash)
+                    .tooltip(t!("ui_dialogs.remove"))
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        let address = remove.clone();
+                        this.view.update(cx, |v, cx| {
+                            v.client_mut().remove_favorite(&address);
+                            v.after_change(window, cx);
+                        });
+                        cx.notify();
+                    })),
+                ),
             );
         }
+        let header = div()
+            .flex_none()
+            .px_2()
+            .pb_2()
+            .border_b_1()
+            .border_color(cx.theme().border)
+            .section(cx)
+            .child(t!("ui_dialogs.favorites"));
+        let list = v_flex().border_color(cx.theme().border).child(header);
+        // Schmal stehen die Favoriten ueber dem Formular statt daneben.
+        let list = if narrow {
+            list.w_full()
+                .border_b_1()
+                .child(div().max_h(px(LIST_NARROW_H)).child(items))
+        } else {
+            list.w(px(LIST_W))
+                .h_full()
+                .pr_4()
+                .border_r_1()
+                .child(div().flex_1().min_h_0().child(items))
+        };
         let layout = if narrow {
             v_flex()
         } else {

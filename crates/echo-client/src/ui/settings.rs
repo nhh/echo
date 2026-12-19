@@ -468,6 +468,7 @@ impl Render for SettingsForm {
             v_flex()
                 .id("settings-body")
                 .max_h(viewport.height - px(DIALOG_CHROME_H))
+                .pb_3()
                 .overflow_y_scroll()
         } else {
             h_flex().id("settings-body").items_stretch()

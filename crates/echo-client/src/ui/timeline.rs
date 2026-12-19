@@ -656,7 +656,7 @@ impl Render for ThreadPane {
         v_flex()
             .id("thread")
             .w_full()
-            .pt_1()
+            .pt_2()
             .pb_4()
             .gap_4()
             .child(body)

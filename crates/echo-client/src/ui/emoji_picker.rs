@@ -13,6 +13,7 @@ use rust_i18n::t;
 
 use std::path::PathBuf;
 
+use super::layout;
 use super::typography::Typography as _;
 use crate::emoji::{QUICK, search};
 
@@ -160,6 +161,7 @@ impl Render for EmojiPicker {
                 div()
                     .id("emoji-list")
                     .h(px(LIST_H))
+                    .py(px(layout::LIST_PAD_Y))
                     .overflow_y_scroll()
                     .when(has_custom, |d| {
                         d.child(div().mb_1().section(cx).child(t!("ui_emoji_picker.server")))

@@ -282,44 +282,43 @@ fn table(view: &ClientView, narrow: bool, cx: &mut Context<ClientView>) -> AnyEl
     let files = view.client.files();
     let offset = view.client.offset();
     let now = OffsetDateTime::now_utc();
-    let mut list = v_flex()
-        .id("file-list")
-        .size_full()
-        .overflow_y_scroll()
-        .gap_0p5()
-        .pb_2()
-        // Die Zeilen haben selbst `ROW_PAD` fuer die Auswahlflaeche; der Text
-        // steht so buendig mit Kopfzeile und Fusszeile.
-        .px(super::app_inset(narrow) - px(ROW_PAD));
-    if !narrow {
-        list = list.child(
-            h_flex()
-                .h(px(TABLE_HEADER_H))
-                .px(px(ROW_PAD))
-                .mb_1()
-                .gap_4()
-                .border_b_1()
-                .border_color(cx.theme().border)
-                .section(cx)
-                .child(div().w(px(TILE)))
-                .child(div().flex_1().child(t!("ui_files.col_name")))
-                .child(
-                    div()
-                        .w(px(SIZE_COL))
-                        .text_right()
-                        .child(t!("ui_files.col_size")),
-                )
-                .child(div().w(px(BY_COL)).child(t!("ui_files.col_by")))
-                .child(div().w(px(WHEN_COL)).child(t!("ui_files.col_when"))),
-        );
-    }
+    // Die Zeilen haben selbst `ROW_PAD` fuer die Auswahlflaeche; der Text
+    // steht so buendig mit Kopfzeile und Fusszeile.
+    let list_inset = super::app_inset(narrow) - px(ROW_PAD);
+    let mut list = layout::list_view("file-list").px(list_inset);
     let selection = files.selection();
     for (index, entry) in files.entries().iter().enumerate() {
         let when = uploaded_label(entry.uploaded_at, offset, now);
         let selected = files.is_selected(&entry.id);
         list = list.child(row(index, entry, &when, selected, &selection, narrow, cx));
     }
-    list.into_any_element()
+    if narrow {
+        return list.into_any_element();
+    }
+    let header = h_flex()
+        .h(px(TABLE_HEADER_H))
+        .flex_none()
+        .mx(list_inset)
+        .px(px(ROW_PAD))
+        .gap_4()
+        .border_b_1()
+        .border_color(cx.theme().border)
+        .section(cx)
+        .child(div().w(px(TILE)))
+        .child(div().flex_1().child(t!("ui_files.col_name")))
+        .child(
+            div()
+                .w(px(SIZE_COL))
+                .text_right()
+                .child(t!("ui_files.col_size")),
+        )
+        .child(div().w(px(BY_COL)).child(t!("ui_files.col_by")))
+        .child(div().w(px(WHEN_COL)).child(t!("ui_files.col_when")));
+    v_flex()
+        .size_full()
+        .child(header)
+        .child(div().flex_1().min_h_0().child(list))
+        .into_any_element()
 }
 
 /// Was beim Ziehen an der Maus haengt: die Auswahl, wenn die Zeile
@@ -360,6 +359,7 @@ fn row(
     let name = v_flex()
         .flex_1()
         .min_w_0()
+        .gap_0p5()
         .child(
             div()
                 .truncate()
@@ -377,12 +377,10 @@ fn row(
         });
     let drag = dragged_files(entry, selected, selection);
     let opened = entry.clone();
-    let line = h_flex()
-        .id(("file", index))
-        .h(px(ROW_H))
+    let line = layout::list_row(("file", index))
+        .min_h(px(ROW_H))
         .px(px(ROW_PAD))
         .gap_4()
-        .rounded_md()
         .when(selected, |s| s.bg(cx.theme().list_active))
         .hover(|s| s.bg(cx.theme().list_hover))
         .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {

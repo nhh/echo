@@ -4,8 +4,11 @@
 //! Dialog-Fusszeilen folgen demselben Raster.
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::{ActiveTheme as _, Icon, h_flex};
-use gpui_kit::{App, Div, ParentElement as _, Pixels, Styled as _, div, px};
+use gpui_kit::component::{ActiveTheme as _, Icon, h_flex, v_flex};
+use gpui_kit::{
+    App, Div, ElementId, InteractiveElement as _, ParentElement as _, Pixels, Stateful,
+    StatefulInteractiveElement as _, Styled as _, div, px,
+};
 
 /// Hoehe der oberen Leisten (Serverkopf und Kanalkopf), damit ihre
 /// Trennlinien buendig durchlaufen.
@@ -35,6 +38,12 @@ pub(super) const APP_BAR_TOP_PAD: f32 = (BAR_HEADER_H - APP_BUTTON) / 2.0;
 pub(super) const APP_INSET: f32 = 24.0;
 /// Schmaler Rand bei schmalen Fenstern, wo jeder Pixel Breite zaehlt.
 pub(super) const APP_INSET_NARROW: f32 = 12.0;
+
+/// Vertikaler Innenabstand oben und unten in Listen-Containern, damit das
+/// erste und letzte Element nie am Rand oder an einer Trennlinie klebt.
+pub(super) const LIST_PAD_Y: f32 = 8.0;
+/// Vertikaler Innenabstand einzelner Listenzeilen (Dateien, Favoriten, Emojis).
+pub(super) const LIST_ROW_PAD_Y: f32 = 6.0;
 
 /// Innenabstand von Karten (Timeline-Composer und Post-Karten), damit
 /// Eingabe und Beitraege auf derselben Kante sitzen.
@@ -114,6 +123,27 @@ pub(super) fn dialog_footer(cx: &App) -> Div {
         .border_color(cx.theme().border)
 }
 
+/// Scrollbarer Listen-Container mit garantiertem Abstand oben und unten,
+/// damit das erste und letzte Element nie an Kanten oder Trennlinien klebt.
+pub(super) fn list_view(id: impl Into<ElementId>) -> Stateful<Div> {
+    v_flex()
+        .id(id)
+        .size_full()
+        .overflow_y_scroll()
+        .py(px(LIST_PAD_Y))
+        .gap_1()
+}
+
+/// Einheitliche Listenzeile mit abgerundeter Auswahlflaeche und sicherem
+/// Innenabstand nach oben und unten.
+pub(super) fn list_row(id: impl Into<ElementId>) -> Stateful<Div> {
+    h_flex()
+        .id(id)
+        .items_center()
+        .py(px(LIST_ROW_PAD_Y))
+        .rounded_md()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -140,5 +170,13 @@ mod tests {
         assert_eq!(bar_header_h(false), px(BAR_HEADER_H));
         assert_eq!(bar_header_h(true), px(BAR_HEADER_NARROW_H));
         assert!(bar_header_h(true) < bar_header_h(false));
+    }
+
+    #[test]
+    fn list_layout_padding_is_positive() {
+        const {
+            assert!(LIST_PAD_Y >= 8.0);
+            assert!(LIST_ROW_PAD_Y >= 6.0);
+        }
     }
 }

@@ -25,6 +25,7 @@ use gpui_kit::{
 use rust_i18n::t;
 
 use super::files::DraggedFiles;
+use super::layout;
 use super::typography::Typography as _;
 use super::user_avatar::{self, user_avatar};
 use super::{ClientView, channel_dialog, person_menu};
@@ -68,7 +69,7 @@ pub(super) fn render(
         .id("tree")
         .size_full()
         .px_2()
-        .py_1p5()
+        .py(px(layout::LIST_PAD_Y))
         .gap_0p5()
         // Losgelassen neben einem Kanal: kein Ziel mehr anzeigen.
         .on_mouse_up(
