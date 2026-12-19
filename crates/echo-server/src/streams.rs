@@ -29,6 +29,10 @@ const KEYFRAME_PAUSE: Duration = Duration::from_millis(500);
 /// kommt, ist ohnehin zu spaet.
 const MAX_VIDEO_DELAY: Duration = Duration::from_secs(1);
 
+/// Ab diesem negativen Sequenzsprung gilt ein Frame als veraltet gegenueber
+/// einem neueren GOP-Stream desselben Senders.
+const STALE_VIDEO_SEQ_WINDOW: i32 = -10_000;
+
 /// Eine angemeldete, noch nicht verbundene Medienverbindung.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct PendingStream {
@@ -64,6 +68,9 @@ pub(crate) struct MediaStream {
     closing: CancellationToken,
     /// Aktueller Filmzustand (nur fuer `StreamKind::Kino`).
     cinema_state: Mutex<Option<CinemaStateDto>>,
+    /// Hoechste gesehene Keyframe-Sequenznummer dieses Streams (fuer parallele
+    /// GOP-Streams vom Sender ohne Rueckwaertssprung).
+    latest_keyframe_seq: Mutex<Option<u32>>,
 }
 
 impl MediaStream {
@@ -79,7 +86,26 @@ impl MediaStream {
             sound_limiter: PacketLimiter::for_audio(),
             closing: CancellationToken::new(),
             cinema_state: Mutex::new(None),
+            latest_keyframe_seq: Mutex::new(None),
         }
+    }
+
+    /// Prueft, ob das Bild eines eingehenden GOP-Streams noch aktuell ist.
+    /// Liefert `false`, wenn ein neueres Keyframe bereits ueberholt hat.
+    #[must_use]
+    pub(crate) fn accept_video_frame(&self, sequence: u32, keyframe: bool) -> bool {
+        let mut latest = self.latest_keyframe_seq.lock();
+        if let Some(last_kf) = *latest {
+            #[allow(clippy::cast_possible_wrap)]
+            let delta = sequence.wrapping_sub(last_kf) as i32;
+            if delta < 0 && delta > STALE_VIDEO_SEQ_WINDOW {
+                return false;
+            }
+        }
+        if keyframe {
+            *latest = Some(sequence);
+        }
+        true
     }
 
     #[must_use]

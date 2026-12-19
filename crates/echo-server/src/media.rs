@@ -45,8 +45,24 @@ pub(crate) async fn run(
         () = closing.cancelled() => {}
         () = stream.closing().cancelled() => {}
         () = receive_packets(connection, state, stream) => {}
+        () = receive_datagrams(connection, state, stream) => {}
     }
     state.end_stream(stream);
+}
+
+async fn receive_datagrams(
+    connection: &quinn::Connection,
+    state: &ServerState,
+    stream: &MediaStream,
+) {
+    while let Ok(datagram) = connection.read_datagram().await {
+        if datagram.len() > MAX_SOUND_PACKET {
+            continue;
+        }
+        if let Some(frame) = stamp_sound(datagram.to_vec(), stream.id) {
+            state.forward_sound(stream, &frame);
+        }
+    }
 }
 
 async fn receive_packets(
@@ -116,7 +132,11 @@ async fn read_video(
         packet
             .read_exact(&mut wire[VideoFrame::LENGTH_PREFIX..])
             .await?;
-        if let Some(frame) = seal(wire, stream.id) {
+        if let Some((sequence, frame)) = seal(wire, stream.id) {
+            if !stream.accept_video_frame(sequence, frame.keyframe) {
+                let _ = packet.stop(0u32.into());
+                return Ok(());
+            }
             state.forward_video(stream, &frame);
         }
     }
@@ -124,16 +144,20 @@ async fn read_video(
 
 /// Prueft das gelesene Bild und traegt den Absender ein; `None`, wenn es
 /// kein Videobild ist.
-fn seal(mut wire: BytesMut, stream_id: u16) -> Option<SharedFrame> {
+fn seal(mut wire: BytesMut, stream_id: u16) -> Option<(u32, SharedFrame)> {
     let body = &mut wire[VideoFrame::LENGTH_PREFIX..];
-    let keyframe = VideoFrame::parse(body).ok()?.keyframe;
+    let parsed = VideoFrame::parse(body).ok()?;
+    let (sequence, keyframe) = (parsed.sequence, parsed.keyframe);
     VideoFrame::stamp_sender(body, stream_id).ok()?;
-    Some(SharedFrame {
-        wire: wire.freeze(),
-        sender: stream_id,
-        keyframe,
-        received_at: Instant::now(),
-    })
+    Some((
+        sequence,
+        SharedFrame {
+            wire: wire.freeze(),
+            sender: stream_id,
+            keyframe,
+            received_at: Instant::now(),
+        },
+    ))
 }
 
 /// Radio oder Filmton als Datagramm der Steuerverbindung (echo-146,
@@ -182,8 +206,19 @@ pub(crate) async fn video_loop(
                 }
                 Err(_) => {}
             },
-            Delivery::DropAndAskForKeyframe => state.request_keyframe(None, frame.sender),
-            Delivery::Drop => {}
+            Delivery::DropAndAskForKeyframe => {
+                // Gestauten QUIC-Stream sofort abbrechen, damit alte Frames
+                // nicht das Erholungs-Keyframe blockieren.
+                if let Some(mut stalled) = video.take() {
+                    let _ = stalled.reset(0u32.into());
+                }
+                state.request_keyframe(None, frame.sender);
+            }
+            Delivery::Drop => {
+                if let Some(mut stalled) = video.take() {
+                    let _ = stalled.reset(0u32.into());
+                }
+            }
         }
     }
     // Die Warteschlange schliesst erst mit dem Client; bis dahin haengt
@@ -259,7 +294,8 @@ mod tests {
             payload: b"h264",
         }
         .pack_for_stream();
-        let frame = seal(BytesMut::from(&packed[..]), 9).unwrap();
+        let (seq, frame) = seal(BytesMut::from(&packed[..]), 9).unwrap();
+        assert_eq!(seq, 1);
         assert!(frame.keyframe);
         assert_eq!(frame.sender, 9);
         assert_eq!(frame.wire.len(), packed.len());

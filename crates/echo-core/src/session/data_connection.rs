@@ -43,6 +43,14 @@ const PACED_BLOCK_BYTES: usize = 64 * 1024;
 const STREAM_WINDOW_BYTES: u32 = 16 * 1024 * 1024;
 const CONNECTION_WINDOW_BYTES: u32 = 32 * 1024 * 1024;
 
+/// Transportprofil einer Nebenverbindung: Dateitransfer optimiert auf
+/// Durchsatz, Live-Video auf geringe Pufferlatenz und BBR.
+#[derive(Debug, Clone, Copy)]
+pub(super) enum DataProfile {
+    Bulk,
+    LiveMedia { send_window: u64 },
+}
+
 /// Was bei einer Uebertragung schiefgehen kann. Der Text ist Englisch und
 /// fuer Logs; die Oberflaeche setzt die Variante in Worte (echo-326).
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -175,7 +183,7 @@ impl DataLink {
         let hello = Message::TransferHello {
             token: token.to_owned(),
         };
-        Self::open_with(target, hello).await
+        Self::open_with(target, hello, DataProfile::Bulk).await
     }
 
     /// Verbindung aufbauen und mit `hello` anmelden; `refused` ist der
@@ -183,8 +191,9 @@ impl DataLink {
     pub(super) async fn open_with(
         target: &DataTarget,
         hello: Message,
+        profile: DataProfile,
     ) -> Result<Self, TransferError> {
-        let endpoint = data_endpoint(target.address)?;
+        let endpoint = data_endpoint(target.address, profile)?;
         let connecting = endpoint
             .connect(target.address, &target.host)
             .map_err(quic)?;
@@ -232,10 +241,12 @@ impl DataLink {
     }
 }
 
-/// Ein eigener Endpunkt je Datenverbindung mit den grossen Fenstern fuer
-/// Dateien; so wartet das Trennen des Steuerkanals nicht auf eine laufende
-/// Datei.
-fn data_endpoint(target: SocketAddr) -> Result<quinn::Endpoint, TransferError> {
+/// Ein eigener Endpunkt je Daten- oder Medienverbindung; so wartet das
+/// Trennen des Steuerkanals nicht auf eine laufende Uebertragung.
+fn data_endpoint(
+    target: SocketAddr,
+    profile: DataProfile,
+) -> Result<quinn::Endpoint, TransferError> {
     let bind: SocketAddr = if target.is_ipv4() {
         (Ipv4Addr::UNSPECIFIED, 0).into()
     } else {
@@ -254,6 +265,11 @@ fn data_endpoint(target: SocketAddr) -> Result<quinn::Endpoint, TransferError> {
         .receive_window(CONNECTION_WINDOW_BYTES.into())
         .max_concurrent_bidi_streams(0u32.into())
         .max_concurrent_uni_streams(0u32.into());
+    if let DataProfile::LiveMedia { send_window } = profile {
+        transport
+            .send_window(send_window)
+            .congestion_controller_factory(Arc::new(quinn::congestion::BbrConfig::default()));
+    }
     config.transport_config(Arc::new(transport));
     endpoint.set_default_client_config(config);
     Ok(endpoint)

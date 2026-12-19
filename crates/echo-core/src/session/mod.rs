@@ -137,6 +137,9 @@ struct Live {
     /// wieder.
     host: String,
     watching: Watching,
+    /// Hoechste gesehene Keyframe-Sequenznummer je Stream-ID, um verspaetete
+    /// Pakete eines aelteren GOP-Streams sofort zu verwerfen.
+    video_keyframe_seq: Arc<Mutex<HashMap<u16, u32>>>,
 }
 
 struct Shared {
@@ -148,7 +151,7 @@ struct Shared {
     round_trip: RoundTripMeter,
     on_change: Mutex<Option<Callback>>,
     on_voice: Mutex<Option<VoiceSink>>,
-    on_video: Mutex<Vec<VideoSink>>,
+    on_video: ArcSwap<Vec<VideoSink>>,
     live: Mutex<Option<Arc<Live>>>,
     voice_sequence: AtomicU16,
     voice_out: Arc<voice_out::VoiceOutbox>,
@@ -187,7 +190,7 @@ impl Session {
                 round_trip: RoundTripMeter::default(),
                 on_change: Mutex::new(None),
                 on_voice: Mutex::new(None),
-                on_video: Mutex::new(Vec::new()),
+                on_video: ArcSwap::from_pointee(Vec::new()),
                 live: Mutex::new(None),
                 voice_sequence: AtomicU16::new(0),
                 voice_out: Arc::default(),
@@ -486,6 +489,7 @@ impl Session {
             voice_in_flight: Arc::new(AtomicU32::new(0)),
             host: host.to_owned(),
             watching,
+            video_keyframe_seq: Arc::new(Mutex::new(HashMap::new())),
         });
         *self.shared.live.lock() = Some(Arc::clone(&live));
         self.set_state(ConnectionState::Connected);
@@ -581,13 +585,14 @@ impl Session {
             match live.connection.accept_uni().await {
                 Ok(mut stream) => {
                     let session = self.clone();
+                    let keyframe_seq = Arc::clone(&live.video_keyframe_seq);
                     tokio::spawn(async move {
                         let mut first = [0u8; 1];
                         if stream.read_exact(&mut first).await.is_err() {
                             return;
                         }
                         if first[0] == VideoFrame::STREAM_START {
-                            session.read_video(&mut stream).await;
+                            session.read_video(&mut stream, &keyframe_seq).await;
                         } else if let Ok(rest) = stream.read_to_end(MAX_VOICE_PACKET - 1).await {
                             let mut bytes = Vec::with_capacity(1 + rest.len());
                             bytes.push(first[0]);
@@ -822,11 +827,20 @@ fn client_endpoint(target: SocketAddr) -> Result<quinn::Endpoint, Failure> {
     let mut config = echo_quic::client_config(Wire::ALPN)
         .map_err(|e| Failure::new(DisconnectReason::Store(e.to_string())))?;
     let mut transport = quinn::TransportConfig::default();
-    transport.max_idle_timeout(quinn::IdleTimeout::try_from(IDLE_TIMEOUT).ok());
+    transport
+        .max_idle_timeout(quinn::IdleTimeout::try_from(IDLE_TIMEOUT).ok())
+        .stream_receive_window(CONTROL_STREAM_WINDOW.into())
+        .receive_window(CONTROL_CONNECTION_WINDOW.into())
+        .congestion_controller_factory(Arc::new(quinn::congestion::BbrConfig::default()));
     config.transport_config(Arc::new(transport));
     endpoint.set_default_client_config(config);
     Ok(endpoint)
 }
+
+/// Empfangsfenster auf der Steuerverbindung (wie Server/Datenverbindung),
+/// damit Zuschauer-Videostreams bei hoher RTT nicht ausgebremst werden.
+const CONTROL_STREAM_WINDOW: u32 = 16 * 1024 * 1024;
+const CONTROL_CONNECTION_WINDOW: u32 = 32 * 1024 * 1024;
 
 async fn write_loop(
     mut send: quinn::SendStream,

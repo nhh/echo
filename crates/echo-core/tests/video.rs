@@ -60,7 +60,38 @@ async fn a_viewer_sees_the_pictures_of_a_shared_screen() {
     assert_eq!(picture.sender, uplink.stream_id());
     assert!(picture.keyframe);
     assert_eq!((picture.width, picture.height), (64, 48));
-    assert_eq!(picture.payload, [0, 0, 1, 0x65, 7]);
+    assert_eq!(picture.payload.as_ref(), [0, 0, 1, 0x65, 7]);
+
+    // Zweites GOP oeffnet einen neuen QUIC-Stream; nachfolgende Bilder kommen an.
+    assert_eq!(uplink.send(&[0, 0, 1, 0x65, 9], true, 64, 48), Queued::Sent);
+    assert_eq!(
+        uplink.send(&[0, 0, 1, 0x41, 10], false, 64, 48),
+        Queued::Sent
+    );
+    let next = tokio::time::timeout(TIMEOUT, async {
+        loop {
+            let p = pictures.recv().await.unwrap();
+            if p.payload.as_ref() == [0, 0, 1, 0x41, 10] {
+                break p;
+            }
+        }
+    })
+    .await
+    .unwrap();
+    assert!(!next.keyframe);
+
+    // Begleitton ueber VideoUplink (QUIC-Datagramm) erreicht den Zuschauer.
+    let (heard, mut sound) = mpsc::unbounded_channel();
+    bob.session.on_voice(move |frame| {
+        let _ = heard.send(frame);
+    });
+    assert_eq!(uplink.send_sound(40, &[1, 2, 3, 4]), Queued::Sent);
+    let audio = tokio::time::timeout(TIMEOUT, sound.recv())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(audio.sender, uplink.stream_id());
+    assert_eq!(audio.opus, [1, 2, 3, 4]);
 
     // Faellt der Sender, endet der Stream auch beim Zuschauer.
     drop(uplink);

@@ -31,6 +31,10 @@ const STOP_GRACE: Duration = Duration::from_secs(3);
 /// was noch nicht gelesen ist, und gelesen wird sofort.
 const STREAM_WINDOW: u32 = 16 * 1024 * 1024;
 const CONNECTION_WINDOW: u32 = 32 * 1024 * 1024;
+/// Begrenzt den QUIC-Sendepuffer je Verbindung, damit bei langsamen
+/// Videokunden kein mehrsekundiger Bufferbloat entsteht, waehrend Dateien
+/// weiterhin hohen Durchsatz behalten.
+const SERVER_SEND_WINDOW: u64 = 4 * 1024 * 1024;
 
 /// Je Sprachframe ein Stream, wenn Datagramme nicht gehen.
 const MAX_UNI_STREAMS: u32 = 4096;
@@ -234,7 +238,9 @@ fn transport(idle_timeout: Duration) -> TransportConfig {
         .max_concurrent_uni_streams(VarInt::from_u32(MAX_UNI_STREAMS))
         .max_concurrent_bidi_streams(VarInt::from_u32(MAX_BI_STREAMS))
         .stream_receive_window(VarInt::from_u32(STREAM_WINDOW))
-        .receive_window(VarInt::from_u32(CONNECTION_WINDOW));
+        .receive_window(VarInt::from_u32(CONNECTION_WINDOW))
+        .send_window(SERVER_SEND_WINDOW)
+        .congestion_controller_factory(Arc::new(quinn::congestion::BbrConfig::default()));
     transport
 }
 
