@@ -349,12 +349,12 @@ async fn radio_reaches_listeners_and_its_owner_over_both_ways() {
 }
 
 #[tokio::test]
-async fn film_sound_goes_to_viewers_and_the_screen_has_none() {
+async fn film_and_screen_sound_go_to_viewers() {
     let server = TestServer::start(settings());
     let mut alice = connect(&server, Login::named("Alice")).await.unwrap();
     let mut bob = connect(&server, Login::named("Bob")).await.unwrap();
     let (kino, kino_media) = start_stream(&mut alice, server.address(), StreamKind::Kino).await;
-    let (screen, _screen_media) =
+    let (screen, screen_media) =
         start_stream(&mut alice, server.address(), StreamKind::Screen).await;
 
     bob.ask(Message::WatchStream { stream_id: kino })
@@ -368,11 +368,10 @@ async fn film_sound_goes_to_viewers_and_the_screen_has_none() {
     bob.ask(Message::WatchStream { stream_id: screen })
         .await
         .unwrap();
-    alice
-        .connection
-        .send_datagram(music(screen, 2).into())
-        .unwrap();
-    assert_eq!(sound(&bob, QUIET).await, None);
+    screen_media.send_sound(2).await;
+    assert_eq!(sound(&bob, TIMEOUT).await, Some((screen, 2)));
+    // Auch beim geteilten Bildschirm/Spiel hoert der Besitzer sich nicht selbst zurueck.
+    assert_eq!(sound(&alice, QUIET).await, None);
 }
 
 #[tokio::test]

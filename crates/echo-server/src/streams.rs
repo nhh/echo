@@ -98,10 +98,13 @@ impl MediaStream {
         self.kind != StreamKind::Radio
     }
 
-    /// Kino und Radio haben Ton, der Bildschirm nicht.
+    /// Alle Stream-Arten (Radio, Kino, Bildschirm/Spiel) koennen Ton tragen.
     #[must_use]
     pub(crate) fn has_sound(&self) -> bool {
-        self.kind != StreamKind::Screen
+        matches!(
+            self.kind,
+            StreamKind::Radio | StreamKind::Kino | StreamKind::Screen
+        )
     }
 
     #[must_use]
@@ -418,7 +421,7 @@ mod tests {
         assert!(kino.wants_sound(&viewers, 2));
         assert_eq!((radio.has_sound(), radio.has_video()), (true, false));
         assert_eq!((kino.has_sound(), kino.has_video()), (true, true));
-        assert_eq!((screen.has_sound(), screen.has_video()), (false, true));
+        assert_eq!((screen.has_sound(), screen.has_video()), (true, true));
     }
 
     fn picture(sender: u16, keyframe: bool, received_at: Instant) -> SharedFrame {
