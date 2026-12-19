@@ -1,0 +1,21 @@
+<!--
+  SignPath Artifact Configuration fuer echo Windows-Releases.
+  Wird im SignPath-Dashboard als Artifact Configuration "default" hinterlegt.
+  Das GitHub-Workflow-Artefakt "echo-windows-unsigned" ist ein ZIP mit der
+  eigenstaendigen .exe und der .msi; SignPath signiert die .exe, entpackt die
+  .msi fuer Deep Signing der eingebetteten echo-client.exe und signiert danach
+  die .msi selbst.
+-->
+<artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
+  <zip-file>
+    <pe-file path="echo-*-windows-x64.exe">
+      <authenticode-sign />
+    </pe-file>
+    <msi-file path="echo-*-windows-x64.msi">
+      <pe-file path="**/echo-client.exe">
+        <authenticode-sign />
+      </pe-file>
+      <authenticode-sign />
+    </msi-file>
+  </zip-file>
+</artifact-configuration>

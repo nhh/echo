@@ -37,8 +37,12 @@ The latest version is on
   docker run -d -p 9988:9988/udp -v echo-data:/data ghcr.io/nhh/echo-server
   ```
 
-Every file comes with a `.sha256`. For now, you build the client for Linux
-and macOS yourself, see [Building](#building).
+Every file comes with a `.sha256`. Windows releases are prepared for free code
+signing via [SignPath.io](https://signpath.io/) with a certificate by
+[SignPath Foundation](https://signpath.org/); see the
+[Code Signing Policy](CODE_SIGNING_POLICY.md) for details and verification
+steps. For now, you build the client for Linux and macOS yourself, see
+[Building](#building).
 
 echo speaks **German, English, Spanish, French, Italian, Dutch and
 Portuguese (Brazil)** and follows the language of your system.
@@ -122,10 +126,14 @@ The result is in `target/msi/`.
 
 A tag `v*` starts the `Release` workflow. It creates a draft release,
 attaches the MSI, the exe and the Linux server with their SHA256, and pushes
-the image `ghcr.io/nhh/echo-server` with the version and `latest`. The server
-is built in the `Dockerfile` on Debian 12; the file on the release is the
-same as in the image and runs on any Linux with glibc 2.36 or newer. The
-draft is published by hand.
+the image `ghcr.io/nhh/echo-server` with the version and `latest`. When
+SignPath is configured (`SIGNPATH_ORGANIZATION_ID` repository variable and
+`SIGNPATH_API_TOKEN` secret), the Windows MSI and exe are signed via
+SignPath before checksum generation and release upload (see
+[CODE_SIGNING_POLICY.md](CODE_SIGNING_POLICY.md)). The server is built in
+the `Dockerfile` on Debian 12; the file on the release is the same as in the
+image and runs on any Linux with glibc 2.36 or newer. The draft is published
+by hand.
 
 ### Translations
 

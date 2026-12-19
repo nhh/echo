@@ -17,8 +17,14 @@ Behebung.
 
 ## Was unterstuetzt wird
 
-echo ist noch in Arbeit und hat keine Releases. Bis zum ersten Release wird
-nur der aktuelle Stand von `main` gepflegt.
+Gepflegt werden das jeweils aktuelle Release und der aktuelle Stand von `main`.
+
+## Code Signing
+
+Offizielle Windows-Releases (`.msi` und `.exe`) werden ueber GitHub Actions
+gebaut und sind fuer kostenfreies Code Signing ueber SignPath.io (SignPath
+Foundation) eingerichtet. Rollen, Datenschutz-Zusicherung und Pruefschritte
+stehen in [CODE_SIGNING_POLICY.md](CODE_SIGNING_POLICY.md).
 
 ## Was echo selbst tut
 
