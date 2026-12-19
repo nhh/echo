@@ -17,7 +17,7 @@ use super::ClientView;
 use super::cinema::{self, THEATER_BG, format_clock};
 use super::typography::Typography as _;
 use super::user_avatar::{self, user_avatar};
-use super::{layout, screen};
+use super::{layout, radio_dialog, screen};
 use crate::client::{StreamSource, VideoStream};
 
 /// Karten im Seitenverhaeltnis 16:9; im schmalen Fenster ueber die volle
@@ -36,15 +36,19 @@ pub(super) fn source_icon(source: StreamSource) -> IconName {
     match source {
         StreamSource::Movie => IconName::Clapperboard,
         StreamSource::Screen => IconName::Monitor,
+        StreamSource::Radio => IconName::Music,
     }
 }
 
 /// So heisst der Stream auf Karten und in der Buehne.
 pub(super) fn stream_title(stream: &VideoStream) -> String {
     match stream.source {
-        StreamSource::Movie if !stream.title.is_empty() => stream.title.clone(),
+        StreamSource::Movie | StreamSource::Radio if !stream.title.is_empty() => {
+            stream.title.clone()
+        }
         StreamSource::Movie => t!("ui_cinema.kind_movie").into_owned(),
         StreamSource::Screen => t!("ui_screen.screen_of", owner = stream.owner).into_owned(),
+        StreamSource::Radio => t!("ui_radio.kind").into_owned(),
     }
 }
 
@@ -139,9 +143,36 @@ fn card(
                                 match source {
                                     StreamSource::Movie => v.client.stop_cinema(),
                                     StreamSource::Screen => v.client.stop_sharing(),
+                                    StreamSource::Radio => v.client.stop_radio(),
                                 }
                                 v.after_change(window, cx);
                             })),
+                    )
+                })
+                .when(!stream.own && stream.source == StreamSource::Radio, |row| {
+                    let listening = view.client.is_listening_radio(id);
+                    row.child(
+                        Button::new(ElementId::NamedInteger(
+                            "radio-listen".into(),
+                            u64::from(id),
+                        ))
+                        .ghost()
+                        .small()
+                        .icon(if listening {
+                            IconName::HeadphoneOff
+                        } else {
+                            IconName::Headphones
+                        })
+                        .tooltip(if listening {
+                            t!("ui_radio.stop_listening")
+                        } else {
+                            t!("ui_radio.listen")
+                        })
+                        .on_click(cx.listener(move |v, _, window, cx| {
+                            cx.stop_propagation();
+                            v.client.toggle_radio_listen(id);
+                            v.after_change(window, cx);
+                        })),
                     )
                 }),
         )
@@ -160,8 +191,13 @@ fn thumbnail(
 ) -> AnyElement {
     let state = view.client.cinema_state_of(stream.id);
     let paused = state.as_ref().is_some_and(|s| s.paused);
+    let listening_radio = stream.source == StreamSource::Radio
+        && !stream.own
+        && view.client.is_listening_radio(stream.id);
     let (status, status_color): (_, Hsla) = if paused {
         (t!("ui_cinema.paused_badge"), cx.theme().warning)
+    } else if listening_radio {
+        (t!("ui_radio.listening_badge"), cx.theme().success)
     } else {
         (t!("ui_cinema.live"), cx.theme().success)
     };
@@ -169,6 +205,7 @@ fn thumbnail(
         || match stream.source {
             StreamSource::Movie => t!("ui_cinema.kind_movie").into_owned(),
             StreamSource::Screen => t!("ui_cinema.kind_screen").into_owned(),
+            StreamSource::Radio => t!("ui_radio.kind").into_owned(),
         },
         |s| {
             format!(
@@ -254,7 +291,7 @@ fn badge() -> Div {
         .text_xs()
 }
 
-/// "Stream starten" mit allen Quellen: Filmdatei, Bildschirme und Fenster.
+/// "Stream starten" mit allen Quellen: Filmdatei, Systemton/Radio, Bildschirme und Fenster.
 fn start_button(cx: &mut Context<ClientView>) -> AnyElement {
     let view = cx.entity();
     Button::new("stream-start")
@@ -263,11 +300,33 @@ fn start_button(cx: &mut Context<ClientView>) -> AnyElement {
         .label(t!("ui_cinema.start_stream"))
         .dropdown_menu(move |menu, _, cx| {
             let film = view.clone();
+            let radio_pick = view.clone();
+            let sharing_radio = view.read(cx).client.sharing_radio();
+            let mut menu = menu.item(
+                PopupMenuItem::new(t!("ui_cinema.open_file"))
+                    .icon(IconName::Clapperboard)
+                    .on_click(move |_, _, cx| film.update(cx, cinema::pick_movie_file)),
+            );
+            if sharing_radio {
+                let radio_stop = view.clone();
+                menu = menu.item(
+                    PopupMenuItem::new(t!("ui_radio.stop_sharing"))
+                        .icon(IconName::Square)
+                        .on_click(move |_, window, cx| {
+                            radio_stop.update(cx, |v, cx| {
+                                v.client.stop_radio();
+                                v.after_change(window, cx);
+                            });
+                        }),
+                );
+            }
             let menu = menu
                 .item(
-                    PopupMenuItem::new(t!("ui_cinema.open_file"))
-                        .icon(IconName::Clapperboard)
-                        .on_click(move |_, _, cx| film.update(cx, cinema::pick_movie_file)),
+                    PopupMenuItem::new(t!("ui_radio.share_audio"))
+                        .icon(IconName::Music)
+                        .on_click(move |_, window, cx| {
+                            radio_dialog::open(&radio_pick, window, cx);
+                        }),
                 )
                 .separator();
             screen::source_items(menu, &view, cx)
@@ -295,6 +354,7 @@ mod tests {
         VideoStream {
             id: 1,
             owner: "Jaina".into(),
+            owner_key: "jaina".into(),
             title: title.into(),
             source,
             own: false,

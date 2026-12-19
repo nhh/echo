@@ -173,11 +173,18 @@ ui_people_dialog:
   reason: Grund
   duration: Dauer
   ban_title: "%{name} bannen"
+  volume_title: "Lautstärke von %{name} für mich"
+  volume_label: "Lautstärke"
+  volume_reset: "Zurücksetzen"
+  volume_done: "Fertig"
   ban: Bannen
 ui_person_menu:
   fetch: In meinen Kanal holen
   message: Nachricht schreiben
   poke_menu: Anstupsen …
+  mute_local: "Für mich stummschalten"
+  unmute_local: "Für mich wieder hören"
+  volume_menu: "Lautstärke für mich (%{pct} %) …"
   poke_title: "%{name} anstupsen"
   poke_label: Nachricht
   poke: Anstupsen
@@ -197,6 +204,7 @@ client:
   title_sound: Ton
   title_screen: Bildschirm
   title_cinema: Kino
+  title_radio: Systemton
   title_left: Getrennt
   title_connected: Verbunden
   connected_to: Verbunden mit %{server}.
@@ -267,6 +275,8 @@ ui_sidebar:
   dock: Leiste am Bildschirmrand …
   create_channel: Kanal anlegen …
   emojis: Eigene Emojis …
+  approvals: "Freigaben …"
+  approvals_pending: "Freigaben (%{count}) …"
   disconnect: Trennen
   offline: Nicht verbunden
   away: Abwesend
@@ -485,6 +495,8 @@ commands:
   delete_board: "Tafel löschen"
   join_board: "Mitmachen"
   watch_board: "Nur zusehen"
+  approvals: "Freigaben"
+  decide_approval: "Freigabe"
 session:
   not_connected: "Nicht verbunden."
   too_large: "Nachricht zu groß."
@@ -527,3 +539,33 @@ transfer:
   not_an_image: "Das ist kein Bild (erlaubt sind PNG, JPEG, GIF, WebP und BMP)."
 image:
   invalid_id: "Ungültige Bildkennung."
+ui_radio:
+  kind: Systemton
+  system_audio: "Gesamter Systemton (ohne echo)"
+  share_audio: "Systemton teilen …"
+  stop_sharing: "Systemton beenden"
+  picker_title: "Systemton teilen"
+  picker_hint: "Wähle ein Programm oder den gesamten Systemton. Dein eigener Ton geht nicht an dich zurück."
+  unavailable: "Systemton teilen ist auf diesem System nicht verfügbar."
+  playing: "spielt"
+  refresh: "Aktualisieren"
+  listen: "Reinhören"
+  stop_listening: "Aufhören"
+  listening_badge: "Hörst rein"
+  change_program: "Programm wechseln …"
+  own_hint: "Nur der Ton dieses Programms geht in den Kanal."
+  source_volume: "Lautstärke dieser Quelle"
+  master_volume: "Systemton gesamt"
+  background_hint: "Läuft weiter, auch wenn du in den Chat wechselst."
+ui_approvals:
+  title: "Freigaben"
+  loading: "Lade …"
+  empty: "Es klopft niemand an."
+  hint: "Abgelehnte Schlüssel bleiben in der Liste, damit sich Entscheidungen ändern lassen."
+  state_pending: "wartet"
+  state_allowed: "frei"
+  state_denied: "abgelehnt"
+  allow: "Freischalten"
+  deny: "Ablehnen"
+  close: "Schließen"
+  header_badge: "Freigaben (%{count})"

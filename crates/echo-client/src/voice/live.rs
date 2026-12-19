@@ -117,6 +117,7 @@ pub struct LiveVoice {
     hotkey: Option<(u16, HotkeyPoller)>,
     watcher: Option<DeviceWatcher>,
     picture_clock: Option<Arc<dyn PictureClock>>,
+    voice_volumes: HashMap<u16, f32>,
     music_volumes: Arc<Mutex<HashMap<u16, f32>>>,
     settings: Settings,
 }
@@ -175,6 +176,7 @@ impl LiveVoice {
             hotkey: None,
             watcher: None,
             picture_clock: None,
+            voice_volumes: HashMap::new(),
             music_volumes: Arc::new(Mutex::new(HashMap::new())),
             settings: Settings::default(),
         };
@@ -261,7 +263,10 @@ impl LiveVoice {
     fn start_render(&mut self, device: Option<String>) {
         self.render = None;
         self.playback_controls = None;
-        let (voice_in, voice_mix) = voice_mixer(Arc::new(Opus));
+        let (mut voice_in, voice_mix) = voice_mixer(Arc::new(Opus));
+        for (&sender, &volume) in &self.voice_volumes {
+            voice_in.set_volume(sender, volume);
+        }
         let (mut music_in, music_mix) = music_mixer(Arc::new(Opus), self.picture_clock.clone());
         for (&sender, &volume) in self.music_volumes.lock().iter() {
             music_in.set_volume(sender, volume);
@@ -450,7 +455,32 @@ impl Voice for LiveVoice {
         }
     }
 
+    fn set_voice_volume(&mut self, client: u16, volume: f32) {
+        let clamped = volume.clamp(0.0, 2.0);
+        self.voice_volumes.insert(client, clamped);
+        if let Some(r) = self.receiver.lock().as_mut() {
+            r.voice().set_volume(client, clamped);
+        }
+    }
+
+    fn set_music_volume(&mut self, stream_id: u16, volume: f32) {
+        let clamped = volume.clamp(0.0, 1.0);
+        self.music_volumes.lock().insert(stream_id, clamped);
+        if let Some(r) = self.receiver.lock().as_mut() {
+            r.music().set_volume(stream_id, clamped);
+        }
+    }
+
+    fn forget_music(&mut self, stream_id: u16) {
+        self.music_volumes.lock().remove(&stream_id);
+        if let Some(r) = self.receiver.lock().as_mut() {
+            r.music().forget(stream_id);
+        }
+    }
+
     fn reset(&mut self) {
+        self.voice_volumes.clear();
+        self.music_volumes.lock().clear();
         if let Some(r) = self.receiver.lock().as_mut() {
             r.reset();
         }

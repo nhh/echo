@@ -5,6 +5,7 @@
 //! ([`Notice`]) und Rueckfragen ([`Prompt`]). So laesst sich alles ohne
 //! Fenster pruefen; die GPUI-Ansichten in `ui` lesen nur und rufen Methoden.
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -14,7 +15,7 @@ use echo_core::{
     Command, ConnectOptions, ConnectionState, CustomEmoji, EventKind, Failure, ServerSnapshot,
     SystemKind, custom_name,
 };
-use echo_protocol::{CinemaCommand, CinemaStateDto, Role, StreamKind};
+use echo_protocol::{ApprovalDto, ApprovalState, CinemaCommand, CinemaStateDto, Role, StreamKind};
 use echo_storage::{ClientDatabase, Favorite};
 use rust_i18n::t;
 use time::UtcOffset;
@@ -25,6 +26,7 @@ use crate::cinema::{Cinema, NoCinema, VideoQuality};
 use crate::dock::{BarInfo, Edge, MuteLevel, Person};
 use crate::files::{FilesModel, Transfers};
 use crate::link::{Action, ChatTarget, Link};
+use crate::radio::{NoRadio, Radio, RadioChoice};
 use crate::screen::{NoScreen, RenderImage, Screen, ScreenChoice};
 use crate::settings::Settings;
 use crate::timeline::TimelineModel;
@@ -169,31 +171,60 @@ pub struct Me {
     pub presence: Presence,
 }
 
-/// Woher das Bild eines Streams kommt (echo-172).
+/// Art eines Streams im gemeinsamen Kino-/Streams-Reiter (echo-172, echo-218).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StreamSource {
     /// Eine Filmdatei, die alle im Kanal gemeinsam steuern.
     Movie,
     /// Ein geteilter Bildschirm oder ein Fenster.
     Screen,
+    /// Reiner System- oder Programmton (Radio).
+    Radio,
 }
 
 impl StreamSource {
-    /// `None` fuer reinen Ton.
-    fn of(kind: StreamKind) -> Option<Self> {
+    fn of(kind: StreamKind) -> Self {
         match kind {
-            StreamKind::Kino => Some(Self::Movie),
-            StreamKind::Screen => Some(Self::Screen),
-            StreamKind::Radio => None,
+            StreamKind::Kino => Self::Movie,
+            StreamKind::Screen => Self::Screen,
+            StreamKind::Radio => Self::Radio,
         }
     }
 }
 
-/// Ein laufender Stream mit Bild im eigenen Kanal.
+/// Zustand der Freigabeliste (echo-39) fuer Moderatoren.
+#[derive(Debug, Default)]
+struct ApprovalsState {
+    pending: u32,
+    entries: Option<Vec<ApprovalDto>>,
+    loading: bool,
+}
+
+impl ApprovalsState {
+    fn clear(&mut self) {
+        self.pending = 0;
+        self.entries = None;
+        self.loading = false;
+    }
+
+    fn set_entries(&mut self, entries: Vec<ApprovalDto>) {
+        let pending = entries
+            .iter()
+            .filter(|e| e.state == ApprovalState::Pending)
+            .count();
+        self.pending = u32::try_from(pending).unwrap_or(u32::MAX);
+        self.entries = Some(entries);
+        self.loading = false;
+    }
+}
+
+/// Ein laufender Stream im eigenen Kanal (Film, Bildschirm oder Radio/Systemton).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct VideoStream {
     pub id: u16,
     pub owner: String,
+    /// Schluessel des Besitzers (Fingerabdruck oder Name im Demo-Modus).
+    pub owner_key: String,
     pub title: String,
     pub source: StreamSource,
     pub own: bool,
@@ -205,6 +236,11 @@ pub struct Client {
     voice: Box<dyn Voice>,
     screen: Box<dyn Screen>,
     cinema: Box<dyn Cinema>,
+    radio: Box<dyn Radio>,
+    /// Fremde Radio-Streams, bei denen man gerade reinhoert (echo-133).
+    listening_radios: BTreeSet<u16>,
+    /// Welcher Radio-Stream aktuell in der Kino-Buehne geoeffnet ist.
+    active_radio: Option<u16>,
     channel_cues: ChannelCues,
     store: Store,
     settings: Settings,
@@ -230,6 +266,8 @@ pub struct Client {
     to_view: Vec<(u64, PathBuf)>,
     /// Fertig zum Oeffnen; die UI holt sie ab.
     opened: Vec<PathBuf>,
+    /// Freigabeliste und Zaehler fuer Moderatoren (echo-39).
+    approvals: ApprovalsState,
 }
 
 impl std::fmt::Debug for Client {
@@ -253,6 +291,9 @@ impl Client {
             voice,
             screen: Box::new(NoScreen::default()),
             cinema: Box::new(NoCinema::default()),
+            radio: Box::new(NoRadio),
+            listening_radios: BTreeSet::new(),
+            active_radio: None,
             channel_cues: ChannelCues::default(),
             store,
             settings: Settings::default(),
@@ -273,6 +314,7 @@ impl Client {
             transfers: Transfers::default(),
             to_view: Vec::new(),
             opened: Vec::new(),
+            approvals: ApprovalsState::default(),
         };
         client.load_store();
         client.voice.apply(&client.settings);
@@ -290,6 +332,13 @@ impl Client {
     #[must_use]
     pub fn with_cinema(mut self, cinema: Box<dyn Cinema>) -> Self {
         self.cinema = cinema;
+        self
+    }
+
+    /// Mit Systemton-/Radio-Streaming.
+    #[must_use]
+    pub fn with_radio(mut self, radio: Box<dyn Radio>) -> Self {
+        self.radio = radio;
         self
     }
 
@@ -440,11 +489,12 @@ impl Client {
             .streams
             .iter()
             .filter_map(|s| {
-                let source = StreamSource::of(s.kind)?;
+                let source = StreamSource::of(s.kind);
                 let owner = snapshot.client(s.owner).filter(|o| o.channel == channel)?;
                 Some(VideoStream {
                     id: s.id,
                     owner: owner.name.clone(),
+                    owner_key: voice_key(owner).to_owned(),
                     title: s.title.clone(),
                     source,
                     own: s.owner == own,
@@ -453,29 +503,45 @@ impl Client {
             .collect()
     }
 
-    /// Bringt einen Stream auf die Buehne; es laeuft immer nur einer. Eigene
-    /// Streams zeigen ihre lokale Vorschau (Film oder eigener Bildschirm).
+    /// Bringt einen Stream auf die Buehne; es laeuft immer nur eine Buehne.
+    /// Eigene Streams zeigen ihre lokale Vorschau (Film oder eigener Bildschirm);
+    /// bei fremdem Radio startet das Reinhoeren automatisch.
     pub fn play_stream(&mut self, id: u16) {
         let Some(stream) = self.video_streams().into_iter().find(|s| s.id == id) else {
             return;
         };
-        // Erst abmelden, dann anmelden: nie zwei Streams zugleich laden.
+        // Erst abmelden, dann anmelden: nie zwei Videostreams zugleich laden.
         match stream.source {
-            StreamSource::Movie if stream.own => self.stop_watching(),
+            StreamSource::Movie if stream.own => {
+                self.active_radio = None;
+                self.stop_watching();
+            }
             StreamSource::Screen if stream.own => {
+                self.active_radio = None;
                 self.cinema.watch(None);
                 self.screen.watch(None);
                 self.screen.set_preview_own(true);
             }
             StreamSource::Movie => {
+                self.active_radio = None;
                 self.screen.set_preview_own(false);
                 self.screen.watch(None);
                 self.cinema.watch(Some(id));
             }
             StreamSource::Screen => {
+                self.active_radio = None;
                 self.screen.set_preview_own(false);
                 self.cinema.watch(None);
                 self.screen.watch(Some(id));
+            }
+            StreamSource::Radio => {
+                self.screen.set_preview_own(false);
+                self.screen.watch(None);
+                self.cinema.watch(None);
+                if !stream.own && !self.listening_radios.contains(&id) {
+                    self.start_listening_radio(id, &stream.owner_key);
+                }
+                self.active_radio = Some(id);
             }
         }
     }
@@ -484,6 +550,7 @@ impl Client {
         self.screen.set_preview_own(false);
         self.screen.watch(None);
         self.cinema.watch(None);
+        self.active_radio = None;
     }
 
     /// Welchem fremden Stream man gerade zuschaut.
@@ -620,6 +687,158 @@ impl Client {
             .set_playback_volume(self.cinema.volume(), self.cinema.muted());
     }
 
+    // --- Systemton / Radio im Kino-Reiter (echo-218, echo-220) ---------------
+
+    #[must_use]
+    pub fn radio_sources(&self) -> Vec<RadioChoice> {
+        self.radio.sources()
+    }
+
+    pub fn start_radio(&mut self, choice: &RadioChoice) {
+        if self.connected() {
+            self.radio.start(&choice.label, choice.target);
+        }
+    }
+
+    pub fn stop_radio(&mut self) {
+        self.radio.stop();
+        if let Some(active) = self.active_radio
+            && self
+                .video_streams()
+                .iter()
+                .any(|s| s.id == active && s.own && s.source == StreamSource::Radio)
+        {
+            self.active_radio = None;
+        }
+    }
+
+    #[must_use]
+    pub fn sharing_radio(&self) -> bool {
+        self.radio.sharing()
+    }
+
+    #[must_use]
+    pub fn active_radio(&self) -> Option<u16> {
+        self.active_radio
+    }
+
+    #[must_use]
+    pub fn is_listening_radio(&self, stream_id: u16) -> bool {
+        self.listening_radios.contains(&stream_id)
+    }
+
+    /// Schaltet das Reinhoeren fuer einen fremden Radio-Stream an oder aus.
+    pub fn toggle_radio_listen(&mut self, stream_id: u16) {
+        if self.listening_radios.remove(&stream_id) {
+            self.radio.unwatch(stream_id);
+            self.voice.forget_music(stream_id);
+            return;
+        }
+        let Some(stream) = self
+            .video_streams()
+            .into_iter()
+            .find(|s| s.id == stream_id && s.source == StreamSource::Radio && !s.own)
+        else {
+            return;
+        };
+        self.start_listening_radio(stream_id, &stream.owner_key);
+    }
+
+    fn start_listening_radio(&mut self, stream_id: u16, owner_key: &str) {
+        let previous: Vec<u16> = self.listening_radios.iter().copied().collect();
+        self.listening_radios.clear();
+        for old in previous {
+            if old != stream_id {
+                self.voice.forget_music(old);
+            }
+        }
+        self.listening_radios.insert(stream_id);
+        self.apply_radio_volume(stream_id, owner_key);
+        self.radio.watch(stream_id);
+    }
+
+    /// Gesamtlautstaerke fuer fremden Systemton / Radio (0..1).
+    #[must_use]
+    pub fn radio_master_volume(&self) -> f32 {
+        self.settings.music_volume.clamp(0.0, 1.0)
+    }
+
+    pub fn set_radio_master_volume(&mut self, volume: f32, save: bool) {
+        self.settings.music_volume = volume.clamp(0.0, 1.0);
+        if save {
+            self.save_settings();
+        }
+        let streams = self.video_streams();
+        for s in streams {
+            if s.source == StreamSource::Radio && self.listening_radios.contains(&s.id) {
+                self.apply_radio_volume(s.id, &s.owner_key);
+            }
+        }
+    }
+
+    /// Einzellautstaerke einer Radio-Quelle nach Besitzer-Schluessel (0..1).
+    #[must_use]
+    pub fn radio_source_volume(&self, owner_key: &str) -> f32 {
+        self.settings
+            .music_volumes
+            .get(owner_key)
+            .copied()
+            .unwrap_or(1.0)
+            .clamp(0.0, 1.0)
+    }
+
+    pub fn set_radio_source_volume(
+        &mut self,
+        stream_id: u16,
+        owner_key: &str,
+        volume: f32,
+        save: bool,
+    ) {
+        let clamped = volume.clamp(0.0, 1.0);
+        if (clamped - 1.0).abs() < 0.005 {
+            self.settings.music_volumes.remove(owner_key);
+        } else {
+            self.settings
+                .music_volumes
+                .insert(owner_key.to_owned(), clamped);
+        }
+        if save {
+            self.save_settings();
+        }
+        self.apply_radio_volume(stream_id, owner_key);
+    }
+
+    fn apply_radio_volume(&mut self, stream_id: u16, owner_key: &str) {
+        let eff = self.radio_master_volume() * self.radio_source_volume(owner_key);
+        self.voice.set_music_volume(stream_id, eff);
+    }
+
+    fn forget_vanished_radios(&mut self, snapshot: &ServerSnapshot) {
+        let channel = snapshot.own_channel().map(|c| c.id);
+        let exists = |id: u16| {
+            snapshot.streams.iter().any(|s| {
+                s.id == id
+                    && s.kind == StreamKind::Radio
+                    && snapshot
+                        .client(s.owner)
+                        .is_some_and(|o| Some(o.channel) == channel)
+            })
+        };
+        let vanished: Vec<u16> = self
+            .listening_radios
+            .iter()
+            .copied()
+            .filter(|id| !exists(*id))
+            .collect();
+        for id in vanished {
+            self.listening_radios.remove(&id);
+            self.voice.forget_music(id);
+        }
+        if self.active_radio.is_some_and(|id| !exists(id)) {
+            self.active_radio = None;
+        }
+    }
+
     fn forget_vanished_cinema(&mut self, snapshot: &ServerSnapshot) {
         let channel = snapshot.own_channel().map(|c| c.id);
         let exists_in_channel = |id: u16| {
@@ -751,6 +970,9 @@ impl Client {
         while let Some(error) = self.cinema.poll() {
             self.error(&t!("client.title_cinema"), &error);
         }
+        while let Some(error) = self.radio.poll() {
+            self.error(&t!("client.title_radio"), &error);
+        }
         while let Some(event) = self.link.next_event() {
             self.handle(event);
         }
@@ -773,6 +995,7 @@ impl Client {
             .set_current_channel(snapshot.own_channel().map_or(0, |c| c.id));
         self.forget_vanished_screen(&snapshot);
         self.forget_vanished_cinema(&snapshot);
+        self.forget_vanished_radios(&snapshot);
         self.tick_files();
         let _ = self.image_sends.sweep();
         if let Some(cue) = self.channel_cues.update(&snapshot)
@@ -807,6 +1030,13 @@ impl Client {
                 self.emojis = emojis;
                 self.emoji_revision += 1;
             }
+            EventKind::Approvals(entries) => self.approvals.set_entries(entries),
+            EventKind::ApprovalsChanged { pending } => {
+                self.approvals.pending = pending;
+                if self.approvals.entries.is_some() {
+                    self.load_approvals();
+                }
+            }
             _ => {}
         }
     }
@@ -817,6 +1047,10 @@ impl Client {
         self.screen.watch(None);
         self.cinema.stop_hosting();
         self.cinema.clear_remote();
+        self.radio.stop();
+        self.listening_radios.clear();
+        self.active_radio = None;
+        self.approvals.clear();
         let kind = if was_error {
             SystemKind::Error
         } else {
@@ -838,28 +1072,37 @@ impl Client {
         });
     }
 
+    fn on_connected(&mut self, server_name: &str) {
+        self.voice.reset();
+        self.screen.stop_sharing();
+        self.screen.watch(None);
+        self.cinema.stop_hosting();
+        self.cinema.clear_remote();
+        self.radio.stop();
+        self.listening_radios.clear();
+        self.active_radio = None;
+        self.approvals.clear();
+        self.chat.clear();
+        self.files.clear();
+        self.timeline.clear();
+        self.chat.load(self.link.history());
+        self.chat.system(
+            SystemKind::Info,
+            &t!("client.connected_to", server = server_name),
+        );
+        self.notices.push(Notice::timed(
+            Intent::Success,
+            &t!("client.title_connected"),
+            server_name,
+            INFO_NOTICE,
+        ));
+        self.away = false;
+        self.sync_voice_volumes();
+    }
+
     fn handle(&mut self, event: EventKind) {
         match event {
-            EventKind::Connected { server_name } => {
-                self.voice.reset();
-                self.screen.stop_sharing();
-                self.screen.watch(None);
-                self.cinema.stop_hosting();
-                self.cinema.clear_remote();
-                self.chat.clear();
-                self.files.clear();
-                self.timeline.clear();
-                self.chat.load(self.link.history());
-                self.chat
-                    .system(SystemKind::Info, &t!("client.connected_to", server = server_name));
-                self.notices.push(Notice::timed(
-                    Intent::Success,
-                    &t!("client.title_connected"),
-                    &server_name,
-                    INFO_NOTICE,
-                ));
-                self.away = false;
-            }
+            EventKind::Connected { server_name } => self.on_connected(&server_name),
             EventKind::Disconnected { reason, was_error } => {
                 self.disconnected(&crate::texts::disconnect_reason(&reason), was_error);
             }
@@ -909,9 +1152,13 @@ impl Client {
             | EventKind::PostChanged(_)
             | EventKind::PostDeleted(_)
             | EventKind::Files(_)
-            | EventKind::FilesChanged { .. }) => self.content_changed(later),
+            | EventKind::FilesChanged { .. }
+            | EventKind::Approvals(_)
+            | EventKind::ApprovalsChanged { .. }) => self.content_changed(later),
+            EventKind::ClientJoined { .. } => {
+                self.sync_voice_volumes();
+            }
             EventKind::ClientMoved { .. }
-            | EventKind::ClientJoined { .. }
             | EventKind::ClientLeft { .. }
                         | EventKind::BoardsChanged { .. }
             | EventKind::BoardOpened { .. }
@@ -1211,6 +1458,132 @@ impl Client {
                 fingerprint: c.fingerprint.clone(),
                 role,
             });
+        }
+    }
+
+    // --- Freigaben / Anklopfen (echo-39) -------------------------------------
+
+    #[must_use]
+    pub fn pending_approvals(&self) -> u32 {
+        self.approvals.pending
+    }
+
+    #[must_use]
+    pub fn approvals(&self) -> Option<&[ApprovalDto]> {
+        self.approvals.entries.as_deref()
+    }
+
+    #[must_use]
+    pub fn approvals_loading(&self) -> bool {
+        self.approvals.loading
+    }
+
+    /// Fuer `--shot`: setzt eine erfundene Freigabeliste.
+    #[must_use]
+    pub fn with_approvals(mut self, entries: Vec<ApprovalDto>) -> Self {
+        self.approvals.set_entries(entries);
+        self
+    }
+
+    pub fn load_approvals(&mut self) {
+        if self.connected() {
+            self.approvals.loading = true;
+            self.link.perform(Action::LoadApprovals);
+        }
+    }
+
+    pub fn decide_approval(&mut self, fingerprint: &str, allow: bool) {
+        if self.connected() {
+            self.link.perform(Action::DecideApproval {
+                fingerprint: fingerprint.to_owned(),
+                allow,
+            });
+            self.load_approvals();
+        }
+    }
+
+    // --- Lokale Lautstaerke & Stummschaltung pro Person (echo-128, echo-129) ---
+
+    /// Persoenliche Lautstaerke eines Nutzers (0..2, Standard 1.0).
+    #[must_use]
+    pub fn person_volume(&self, client: &echo_core::ClientInfo) -> f32 {
+        let key = voice_key(client);
+        self.settings
+            .voice_volumes
+            .get(key)
+            .copied()
+            .unwrap_or(1.0)
+            .clamp(0.0, 2.0)
+    }
+
+    /// Ist dieser Nutzer fuer mich lokal stummgeschaltet?
+    #[must_use]
+    pub fn is_client_muted_locally(&self, client: &echo_core::ClientInfo) -> bool {
+        !client.is_self && self.settings.muted_voices.contains(voice_key(client))
+    }
+
+    /// Wendet eine Lautstaerkeaenderung sofort im Mixer an (waehrend des Ziehens).
+    pub fn preview_person_volume(&mut self, client_id: u16, volume: f32) {
+        let snapshot = self.link.snapshot();
+        if let Some(c) = snapshot.client(client_id) {
+            let eff = if self.is_client_muted_locally(c) {
+                0.0
+            } else {
+                volume.clamp(0.0, 2.0)
+            };
+            self.voice.set_voice_volume(client_id, eff);
+        }
+    }
+
+    /// Speichert die persoenliche Lautstaerke (0..2) fuer einen Nutzer.
+    pub fn set_person_volume(&mut self, client_id: u16, volume: f32) {
+        let snapshot = self.link.snapshot();
+        let Some(c) = snapshot.client(client_id) else {
+            return;
+        };
+        let key = voice_key(c).to_owned();
+        let clamped = volume.clamp(0.0, 2.0);
+        if (clamped - 1.0).abs() < 0.005 {
+            self.settings.voice_volumes.remove(&key);
+        } else {
+            self.settings.voice_volumes.insert(key, clamped);
+        }
+        self.save_settings();
+        self.apply_person_volume(c);
+    }
+
+    /// Schaltet einen Nutzer fuer mich allein stumm oder wieder hoerbar.
+    pub fn toggle_person_mute(&mut self, client_id: u16) {
+        let snapshot = self.link.snapshot();
+        let Some(c) = snapshot.client(client_id) else {
+            return;
+        };
+        let key = voice_key(c).to_owned();
+        if !self.settings.muted_voices.remove(&key) {
+            self.settings.muted_voices.insert(key);
+        }
+        self.save_settings();
+        self.apply_person_volume(c);
+    }
+
+    fn apply_person_volume(&mut self, client: &echo_core::ClientInfo) {
+        if client.is_self {
+            return;
+        }
+        let eff = if self.is_client_muted_locally(client) {
+            0.0
+        } else {
+            self.person_volume(client)
+        };
+        self.voice.set_voice_volume(client.id, eff);
+    }
+
+    fn sync_voice_volumes(&mut self) {
+        let snapshot = self.link.snapshot();
+        for c in &snapshot.clients {
+            if !c.is_self {
+                self.apply_person_volume(c);
+            }
         }
     }
 
@@ -1585,6 +1958,16 @@ pub const UNLIMITED: i32 = -1;
 /// Der Name ohne Leerraum aussen; `None`, wenn nichts bleibt.
 fn channel_name(name: &str) -> Option<String> {
     optional_text(name)
+}
+
+/// Schluessel fuer lokale Audio-Einstellungen eines Nutzers (Fingerabdruck,
+/// oder Name im Demo-Modus ohne Fingerabdruck).
+fn voice_key(client: &echo_core::ClientInfo) -> &str {
+    if client.fingerprint.is_empty() {
+        &client.name
+    } else {
+        &client.fingerprint
+    }
 }
 
 /// Text ohne Leerraum aussen; `None`, wenn nichts bleibt.

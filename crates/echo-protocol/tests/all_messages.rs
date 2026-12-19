@@ -6,9 +6,10 @@
 #![allow(clippy::unwrap_used)]
 
 use echo_protocol::{
-    ArchiveRef, BoardDto, ChannelDto, ChatImageDto, ChatMessageDto, ChatScope, ClientDto,
-    CommentDto, DmSummary, EmojiDto, Envelope, FileEntryDto, LeaveReason, Message, PostDto,
-    ReactionDto, ReactorDto, Role, ShapeDto, StreamDto, StreamKind, decode, encode,
+    ApprovalDto, ApprovalState, ArchiveRef, BoardDto, ChannelDto, ChatImageDto, ChatMessageDto,
+    ChatScope, ClientDto, CommentDto, DmSummary, EmojiDto, Envelope, FileEntryDto, LeaveReason,
+    Message, PostDto, ReactionDto, ReactorDto, Role, ShapeDto, StreamDto, StreamKind, decode,
+    encode,
 };
 
 fn channel() -> ChannelDto {
@@ -464,6 +465,20 @@ fn every_message() -> Vec<Message> {
             invoker_id: 1,
             invoker_name: None,
         },
+        Message::ListApprovals,
+        Message::ApprovalList {
+            entries: vec![ApprovalDto {
+                fingerprint: "SHA256:guest".into(),
+                name: "Gast".into(),
+                requested: 1_760_000_000_000,
+                state: ApprovalState::Pending,
+            }],
+        },
+        Message::DecideApproval {
+            fingerprint: "SHA256:guest".into(),
+            allow: true,
+        },
+        Message::ApprovalsChanged { pending: 1 },
     ]
 }
 
@@ -472,9 +487,9 @@ fn every_message_survives_the_wire() {
     let messages = every_message();
     // 73 Nachrichten im C#-Vorgaenger, ohne DatagramOffer (echo-231), mit
     // MoveChannel (echo-275), React und Reactions (echo-283), die drei zu
-    // eigenen Emojis (echo-284), die elf der Timeline (echo-285), ohne die
-    // vier der Freigaben (echo-289), mit CommentCreated (echo-293).
-    assert_eq!(messages.len(), 86);
+    // eigenen Emojis (echo-284), die elf der Timeline (echo-285), mit
+    // CommentCreated (echo-293) und den vier der Freigaben (echo-39).
+    assert_eq!(messages.len(), 90);
     for (index, message) in messages.into_iter().enumerate() {
         let envelope = Envelope {
             request_id: u32::try_from(index).unwrap() + 1,

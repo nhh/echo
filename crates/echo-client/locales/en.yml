@@ -173,11 +173,18 @@ ui_people_dialog:
   reason: Reason
   duration: Duration
   ban_title: "Ban %{name}"
+  volume_title: "Volume for %{name}"
+  volume_label: "Volume"
+  volume_reset: "Reset"
+  volume_done: "Done"
   ban: Ban
 ui_person_menu:
   fetch: Move to my channel
   message: Send message
   poke_menu: Poke …
+  mute_local: "Mute for me"
+  unmute_local: "Unmute for me"
+  volume_menu: "Volume for me (%{pct} %) …"
   poke_title: "Poke %{name}"
   poke_label: Message
   poke: Poke
@@ -197,6 +204,7 @@ client:
   title_sound: Sound
   title_screen: Screen
   title_cinema: Cinema
+  title_radio: System audio
   title_left: Disconnected
   title_connected: Connected
   connected_to: Connected to %{server}.
@@ -267,6 +275,8 @@ ui_sidebar:
   dock: Bar at screen edge …
   create_channel: Create channel …
   emojis: Custom emojis …
+  approvals: "Approvals …"
+  approvals_pending: "Approvals (%{count}) …"
   disconnect: Disconnect
   offline: Not connected
   away: Away
@@ -485,6 +495,8 @@ commands:
   delete_board: "Delete board"
   join_board: "Join in"
   watch_board: "Just watch"
+  approvals: "Approvals"
+  decide_approval: "Approval"
 session:
   not_connected: "Not connected."
   too_large: "Message too large."
@@ -527,3 +539,33 @@ transfer:
   not_an_image: "This is not an image (allowed are PNG, JPEG, GIF, WebP and BMP)."
 image:
   invalid_id: "Invalid image id."
+ui_radio:
+  kind: System audio
+  system_audio: "Entire system audio (without echo)"
+  share_audio: "Share system audio …"
+  stop_sharing: "Stop sharing audio"
+  picker_title: "Share system audio"
+  picker_hint: "Pick an app or all system audio. Your own audio is not played back to you."
+  unavailable: "Sharing system audio is not available on this system."
+  playing: "playing"
+  refresh: "Refresh"
+  listen: "Listen in"
+  stop_listening: "Stop listening"
+  listening_badge: "Listening"
+  change_program: "Change app …"
+  own_hint: "Only this app's audio is sent to the channel."
+  source_volume: "Source volume"
+  master_volume: "All system audio"
+  background_hint: "Keeps playing even when you switch back to chat."
+ui_approvals:
+  title: "Approvals"
+  loading: "Loading …"
+  empty: "Nobody is knocking."
+  hint: "Denied keys stay in the list so decisions can be changed later."
+  state_pending: "pending"
+  state_allowed: "allowed"
+  state_denied: "denied"
+  allow: "Approve"
+  deny: "Deny"
+  close: "Close"
+  header_badge: "Approvals (%{count})"

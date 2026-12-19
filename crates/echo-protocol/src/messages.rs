@@ -255,6 +255,23 @@ pub struct ReactorDto {
     pub name: String,
 }
 
+/// Stand eines anklopfenden Schluessels, wenn der Server Freigaben verlangt (echo-39).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum ApprovalState {
+    Pending,
+    Allowed,
+    Denied,
+}
+
+/// Ein Eintrag in der Freigabeliste (echo-39). `requested` sind Unix-Millisekunden.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ApprovalDto {
+    pub fingerprint: String,
+    pub name: String,
+    pub requested: i64,
+    pub state: ApprovalState,
+}
+
 /// Eine Nachricht mit der Nummer der Anfrage, zu der sie gehoert.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Envelope {
@@ -754,5 +771,22 @@ pub enum Message {
     /// Filmzustand vom Host an alle Kanalmitglieder (Position, Pause, Spuren).
     CinemaState {
         state: CinemaStateDto,
+    },
+
+    // --- Freigaben / Anklopfen (echo-39) ------------------------------------
+    /// Client -> Server: wer klopft an / wurde entschieden? Nur Moderation.
+    ListApprovals,
+    /// Server -> Client: Antwort auf `ListApprovals`.
+    ApprovalList {
+        entries: Vec<ApprovalDto>,
+    },
+    /// Client -> Server: einen anklopfenden Schluessel freischalten oder ablehnen.
+    DecideApproval {
+        fingerprint: String,
+        allow: bool,
+    },
+    /// Server -> Moderation: die Freigabeliste hat sich geaendert, `pending` warten noch.
+    ApprovalsChanged {
+        pending: u32,
     },
 }

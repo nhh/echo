@@ -31,6 +31,12 @@ impl Rights {
         role >= Role::Admin
     }
 
+    /// Anklopfende Schluessel freischalten oder ablehnen (echo-39).
+    #[must_use]
+    pub fn may_manage_approvals(role: Role) -> bool {
+        Self::may_moderate(role)
+    }
+
     /// Admins kommen ueberall hin, damit ein Server nicht an einem
     /// vergessenen Kanalpasswort zerfaellt.
     #[must_use]

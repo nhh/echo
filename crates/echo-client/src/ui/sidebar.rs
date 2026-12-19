@@ -25,7 +25,7 @@ use super::user_avatar::{self, user_avatar};
 use crate::channels::{ChannelRights, top_level_rights};
 use crate::client::{Me, Presence, ServerInfo};
 use crate::dock::Edge;
-use crate::people::may_manage_emojis;
+use crate::people::{may_manage_approvals, may_manage_emojis};
 
 /// Was im schmalen Fenster unter den Aktionsknoepfen steckt: die gemeinsame
 /// Icon-Tableiste (Kanaele + Apps) und der Inhalt der gewaehlten App.
@@ -72,6 +72,8 @@ pub(super) fn render(
             panel_state(view),
             top_level_rights(snapshot),
             manages_emojis(view, snapshot),
+            manages_approvals(view, snapshot),
+            view.client.pending_approvals(),
             is_narrow,
             cx,
         ))
@@ -159,11 +161,19 @@ fn manages_emojis(view: &ClientView, snapshot: &ServerSnapshot) -> bool {
     view.client.connected() && may_manage_emojis(snapshot)
 }
 
+/// Ob das Menue "Freigaben …" zeigt: nur verbunden und mit Moderationsrecht.
+fn manages_approvals(view: &ClientView, snapshot: &ServerSnapshot) -> bool {
+    view.client.connected() && may_manage_approvals(snapshot)
+}
+
+#[allow(clippy::too_many_arguments)]
 fn header(
     info: &ServerInfo,
     panel: PanelState,
     rights: ChannelRights,
     emoji_admin: bool,
+    approval_admin: bool,
+    pending_approvals: u32,
     narrow: bool,
     cx: &mut Context<ClientView>,
 ) -> impl IntoElement {
@@ -181,7 +191,12 @@ fn header(
         .dropdown_menu(move |menu, _, _| {
             let (connect, settings, disconnect) = (view.clone(), view.clone(), view.clone());
             let (dock, channel) = (view.clone(), view.clone());
-            let emojis = view.clone();
+            let (emojis, approvals) = (view.clone(), view.clone());
+            let approvals_label = if pending_approvals > 0 {
+                t!("ui_sidebar.approvals_pending", count = pending_approvals)
+            } else {
+                t!("ui_sidebar.approvals")
+            };
             menu.item(PopupMenuItem::new(t!("ui_sidebar.connect")).on_click(
                 move |_, window, cx| {
                     connect.update(cx, |v, cx| v.open_connect(window, cx));
@@ -212,6 +227,13 @@ fn header(
                         super::emoji_dialog::open(&emojis, window, cx);
                     },
                 ))
+            })
+            .when(approval_admin, |menu| {
+                menu.item(
+                    PopupMenuItem::new(approvals_label).on_click(move |_, window, cx| {
+                        super::approvals_dialog::open(&approvals, window, cx);
+                    }),
+                )
             })
             .separator()
             .item(

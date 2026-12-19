@@ -6,6 +6,7 @@
 use echo_media::dsp::{DEFAULT_ACTIVATION_DB, TransmitMode};
 use echo_storage::{ClientDatabase, StorageError};
 use std::borrow::Cow;
+use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
 use rust_i18n::t;
@@ -93,6 +94,15 @@ pub struct Settings {
     pub push_to_talk_key: u16,
     pub input_gain: f32,
     pub output_volume: f32,
+    /// Wie laut man andere sprechen hoert, fuer sich allein, nach ihrem
+    /// Schluessel (echo-129); 0..2, 1 ist unveraendert.
+    pub voice_volumes: BTreeMap<String, f32>,
+    /// Wen man fuer sich stummgeschaltet hat, nach dem Schluessel (echo-128).
+    pub muted_voices: BTreeSet<String>,
+    /// Gesamtlautstaerke fuer Systemton / Radio anderer (echo-218), 0..1.
+    pub music_volume: f32,
+    /// Lautstaerke einzelner Radio-/Systemton-Quellen nach Besitzer-Schluessel.
+    pub music_volumes: BTreeMap<String, f32>,
     /// RNNoise vor dem Senden (echo-124).
     pub noise_suppression: bool,
     pub sounds: Sounds,
@@ -143,6 +153,10 @@ impl Default for Settings {
             push_to_talk_key: DEFAULT_PUSH_TO_TALK_KEY,
             input_gain: 1.0,
             output_volume: 1.0,
+            voice_volumes: BTreeMap::new(),
+            muted_voices: BTreeSet::new(),
+            music_volume: 0.6,
+            music_volumes: BTreeMap::new(),
             noise_suppression: true,
             sounds: Sounds::default(),
             close_to_tray: false,

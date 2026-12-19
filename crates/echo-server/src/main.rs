@@ -35,19 +35,26 @@ struct Args {
     /// Serverpasswort (wird gespeichert; "" entfernt es).
     #[arg(long)]
     password: Option<String>,
+
+    /// Freigabe fuer unbekannte Schluessel verlangen (true/false, wird gespeichert).
+    #[arg(long)]
+    require_approval: Option<bool>,
 }
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     let args = Args::parse();
     let paths = ServerPaths::new(args.data).context("Datenordner nicht anlegbar")?;
-    if args.name.is_some() || args.password.is_some() {
+    if args.name.is_some() || args.password.is_some() || args.require_approval.is_some() {
         EchoServer::update_settings(&paths, |settings| {
             if let Some(name) = args.name {
                 settings.name = name;
             }
             if let Some(password) = args.password {
                 settings.password = (!password.is_empty()).then_some(password);
+            }
+            if let Some(require_approval) = args.require_approval {
+                settings.require_approval = require_approval;
             }
         })
         .context("Einstellungen nicht gespeichert")?;

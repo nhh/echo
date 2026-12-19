@@ -173,11 +173,18 @@ ui_people_dialog:
   reason: Motivo
   duration: Duração
   ban_title: "Banir %{name}"
+  volume_title: "Volume de %{name}"
+  volume_label: "Volume"
+  volume_reset: "Redefinir"
+  volume_done: "Pronto"
   ban: Banir
 ui_person_menu:
   fetch: Trazer para meu canal
   message: Enviar mensagem
   poke_menu: Cutucar …
+  mute_local: "Silenciar para mim"
+  unmute_local: "Voltar a ouvir"
+  volume_menu: "Volume para mim (%{pct} %) …"
   poke_title: "Cutucar %{name}"
   poke_label: Mensagem
   poke: Cutucar
@@ -197,6 +204,7 @@ client:
   title_sound: Som
   title_screen: Tela
   title_cinema: Cinema
+  title_radio: Áudio do sistema
   title_left: Desconectado
   title_connected: Conectado
   connected_to: Conectado a %{server}.
@@ -267,6 +275,8 @@ ui_sidebar:
   dock: Barra na borda da tela …
   create_channel: Criar canal …
   emojis: Emojis próprios …
+  approvals: "Aprovações …"
+  approvals_pending: "Aprovações (%{count}) …"
   disconnect: Desconectar
   offline: Desconectado
   away: Ausente
@@ -485,6 +495,8 @@ commands:
   delete_board: "Excluir quadro"
   join_board: "Participar"
   watch_board: "Só assistir"
+  approvals: "Aprovações"
+  decide_approval: "Aprovação"
 session:
   not_connected: "Não conectado."
   too_large: "Mensagem grande demais."
@@ -527,3 +539,33 @@ transfer:
   not_an_image: "Isto não é uma imagem (são permitidos PNG, JPEG, GIF, WebP e BMP)."
 image:
   invalid_id: "Identificador de imagem inválido."
+ui_radio:
+  kind: Áudio do sistema
+  system_audio: "Todo o áudio do sistema (sem echo)"
+  share_audio: "Compartilhar áudio do sistema …"
+  stop_sharing: "Parar compartilhamento"
+  picker_title: "Compartilhar áudio do sistema"
+  picker_hint: "Escolha um programa ou todo o áudio do sistema. Seu próprio áudio não retorna para você."
+  unavailable: "Compartilhar áudio do sistema não está disponível neste sistema."
+  playing: "tocando"
+  refresh: "Atualizar"
+  listen: "Ouvir"
+  stop_listening: "Parar de ouvir"
+  listening_badge: "Ouvindo"
+  change_program: "Trocar programa …"
+  own_hint: "Apenas o áudio deste programa é enviado para o canal."
+  source_volume: "Volume desta fonte"
+  master_volume: "Áudio do sistema geral"
+  background_hint: "Continua tocando mesmo quando você volta para o chat."
+ui_approvals:
+  title: "Aprovações"
+  loading: "Carregando …"
+  empty: "Ninguém está batendo."
+  hint: "Chaves recusadas permanecem na lista para que decisões possam ser alteradas."
+  state_pending: "pendente"
+  state_allowed: "aprovado"
+  state_denied: "recusado"
+  allow: "Aprovar"
+  deny: "Recusar"
+  close: "Fechar"
+  header_badge: "Aprovações (%{count})"

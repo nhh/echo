@@ -484,7 +484,9 @@ fn answer(state: &Arc<ServerState>, client: &Client, message: Message) -> Answer
         request @ (Message::Kick { .. }
         | Message::Ban { .. }
         | Message::MoveClient { .. }
-        | Message::SetRole { .. }) => moderation_request(state, client, request),
+        | Message::SetRole { .. }
+        | Message::ListApprovals
+        | Message::DecideApproval { .. }) => moderation_request(state, client, request),
         request @ (Message::RequestStream { .. }
         | Message::WatchStream { .. }
         | Message::UnwatchStream { .. }
@@ -574,6 +576,10 @@ fn moderation_request(state: &ServerState, client: &Client, message: Message) ->
             channel_id,
         } => done(state.move_client(client, client_id, channel_id)),
         Message::SetRole { fingerprint, role } => done(state.set_role(client, &fingerprint, role)),
+        Message::ListApprovals => state.list_approvals(client).map(Some),
+        Message::DecideApproval { fingerprint, allow } => {
+            done(state.decide_approval(client, &fingerprint, allow))
+        }
         _ => Err(UNKNOWN.into()),
     }
 }

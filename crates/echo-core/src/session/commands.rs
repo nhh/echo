@@ -440,6 +440,36 @@ impl Session {
         self.run(request, Command::DeleteEmoji).await
     }
 
+    /// Laedt die Freigabeliste fuer Moderatoren (echo-39) als `Approvals`-Ereignis.
+    pub async fn load_approvals(&self) -> Result<(), RequestError> {
+        let entries = self
+            .list_approvals()
+            .await
+            .inspect_err(|error| self.report(Command::Approvals, error))?;
+        self.publish(EventKind::Approvals(entries));
+        Ok(())
+    }
+
+    pub async fn list_approvals(&self) -> Result<Vec<echo_protocol::ApprovalDto>, RequestError> {
+        match self.ask(Message::ListApprovals).await? {
+            Message::ApprovalList { entries } => Ok(entries),
+            answer => Err(refusal(answer)),
+        }
+    }
+
+    /// Schaltet einen anklopfenden Schluessel frei oder weist ihn ab (echo-39).
+    pub async fn decide_approval(
+        &self,
+        fingerprint: &str,
+        allow: bool,
+    ) -> Result<(), RequestError> {
+        let request = Message::DecideApproval {
+            fingerprint: fingerprint.to_owned(),
+            allow,
+        };
+        self.run(request, Command::DecideApproval).await
+    }
+
     /// Reaktion setzen oder zuruecknehmen (echo-283); der neue Stand kommt
     /// als `Reactions`-Ereignis.
     pub async fn react(

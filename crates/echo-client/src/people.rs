@@ -86,6 +86,12 @@ pub fn may_manage_emojis(snapshot: &ServerSnapshot) -> bool {
     snapshot.own_role.is_some_and(Rights::may_manage_emojis)
 }
 
+/// Ob der eigene Nutzer anklopfende Schluessel freigeben darf (echo-39).
+#[must_use]
+pub fn may_manage_approvals(snapshot: &ServerSnapshot) -> bool {
+    snapshot.own_role.is_some_and(Rights::may_manage_approvals)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

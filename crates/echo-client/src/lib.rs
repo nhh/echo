@@ -23,6 +23,7 @@ pub mod locale;
 pub mod min_delay;
 pub mod paths;
 pub mod people;
+pub mod radio;
 pub mod screen;
 pub mod selftest;
 pub mod settings;

@@ -6,9 +6,10 @@ use std::time::Duration;
 /// Bilder je Sekunde, wenn der Nutzer nichts waehlt.
 pub const STANDARD_FPS: u32 = 30;
 
-/// Was zur Wahl steht. Mehr als 60 schafft der Encoder in Rust bei 1080p
+/// Was zur Wahl steht: 5 fps fuer Dokumente/Code mit minimaler Last, bis
+/// 60 fps fuer Spiele. Mehr als 60 schafft der Encoder in Rust bei 1080p
 /// nicht (echo-234).
-pub const FRAME_RATES: [u32; 3] = [15, 30, 60];
+pub const FRAME_RATES: [u32; 4] = [5, 15, 30, 60];
 
 /// Sicherheits-Intervall fuer automatische Keyframes. Neue Zuschauer und
 /// Paketverlust loesen ohnehin sofort per `KeyframeRequest` ein Keyframe aus,
@@ -177,5 +178,6 @@ mod tests {
             assert_eq!(VideoQuality::from_u8(q.to_u8()), q);
         }
         assert_eq!(VideoQuality::from_u8(99), VideoQuality::P1080);
+        assert_eq!(FRAME_RATES, [5, 15, 30, 60]);
     }
 }

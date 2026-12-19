@@ -28,6 +28,7 @@ use super::ClientView;
 use super::cinema_window::PopoutHandle;
 use super::gallery;
 use super::layout;
+use super::radio_dialog;
 use super::screen::StageImage;
 use super::typography::Typography as _;
 use crate::client::{Client, StreamSource, VideoStream};
@@ -157,6 +158,9 @@ pub(super) struct CinemaUi {
     stage: StageImage,
     seek_slider: Entity<SliderState>,
     volume_slider: Entity<SliderState>,
+    radio_source_slider: Entity<SliderState>,
+    radio_master_slider: Entity<SliderState>,
+    active_radio_target: Option<(u16, String)>,
     fullscreen: FullscreenSync,
     controls: ControlsHide,
     focus: FocusHandle,
@@ -167,6 +171,8 @@ pub(super) struct CinemaUi {
     last_duration_ms: u64,
     last_seek_permille: f32,
     last_volume_pct: f32,
+    last_radio_source_pct: f32,
+    last_radio_master_pct: f32,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -191,8 +197,24 @@ impl CinemaUi {
                 .step(1.0)
                 .default_value(initial_pct)
         });
+        let radio_source_slider = cx.new(|_| {
+            SliderState::new()
+                .min(0.0)
+                .max(100.0)
+                .step(1.0)
+                .default_value(100.0)
+        });
+        let radio_master_slider = cx.new(|_| {
+            SliderState::new()
+                .min(0.0)
+                .max(100.0)
+                .step(1.0)
+                .default_value(60.0)
+        });
         let seek_sub = subscribe_seek(&seek_slider, cx);
         let vol_sub = subscribe_volume(&volume_slider, cx);
+        let radio_src_sub = subscribe_radio_source(&radio_source_slider, cx);
+        let radio_master_sub = subscribe_radio_master(&radio_master_slider, cx);
         let bounds_sub = cx.observe_window_bounds(window, |this, window, cx| {
             if this.cinema_ui.fullscreen.sync(window.is_fullscreen()) {
                 cx.notify();
@@ -203,6 +225,9 @@ impl CinemaUi {
             stage: StageImage::default(),
             seek_slider,
             volume_slider,
+            radio_source_slider,
+            radio_master_slider,
+            active_radio_target: None,
             fullscreen: FullscreenSync::new(window.is_fullscreen()),
             controls: ControlsHide::default(),
             focus: cx.focus_handle(),
@@ -212,7 +237,15 @@ impl CinemaUi {
             last_duration_ms: 0,
             last_seek_permille: 0.0,
             last_volume_pct: initial_pct,
-            _subscriptions: vec![seek_sub, vol_sub, bounds_sub],
+            last_radio_source_pct: 100.0,
+            last_radio_master_pct: 60.0,
+            _subscriptions: vec![
+                seek_sub,
+                vol_sub,
+                radio_src_sub,
+                radio_master_sub,
+                bounds_sub,
+            ],
         }
     }
 
@@ -351,6 +384,73 @@ impl CinemaUi {
         }
         self.syncing_sliders = false;
     }
+
+    fn sync_radio_sliders(
+        &mut self,
+        stream_id: u16,
+        owner_key: &str,
+        source_vol: f32,
+        master_vol: f32,
+        window: &mut Window,
+        cx: &mut Context<ClientView>,
+    ) {
+        self.active_radio_target = Some((stream_id, owner_key.to_owned()));
+        self.syncing_sliders = true;
+        let src_pct = (source_vol * 100.0).round().clamp(0.0, 100.0);
+        if (src_pct - self.last_radio_source_pct).abs() >= 1.0 {
+            self.last_radio_source_pct = src_pct;
+            self.radio_source_slider.update(cx, |s, cx| {
+                s.set_value(src_pct, window, cx);
+            });
+        }
+        let master_pct = (master_vol * 100.0).round().clamp(0.0, 100.0);
+        if (master_pct - self.last_radio_master_pct).abs() >= 1.0 {
+            self.last_radio_master_pct = master_pct;
+            self.radio_master_slider.update(cx, |s, cx| {
+                s.set_value(master_pct, window, cx);
+            });
+        }
+        self.syncing_sliders = false;
+    }
+}
+
+fn subscribe_radio_source(
+    slider: &Entity<SliderState>,
+    cx: &mut Context<ClientView>,
+) -> Subscription {
+    cx.subscribe(slider, |this, _, event: &SliderEvent, cx| {
+        let SliderEvent::Change(value) = event else {
+            return;
+        };
+        if this.cinema_ui.syncing_sliders {
+            return;
+        }
+        let pct = value.start().clamp(0.0, 100.0);
+        this.cinema_ui.last_radio_source_pct = pct;
+        if let Some((stream_id, owner_key)) = this.cinema_ui.active_radio_target.clone() {
+            this.client
+                .set_radio_source_volume(stream_id, &owner_key, pct / 100.0, true);
+        }
+        cx.notify();
+    })
+}
+
+fn subscribe_radio_master(
+    slider: &Entity<SliderState>,
+    cx: &mut Context<ClientView>,
+) -> Subscription {
+    cx.subscribe(slider, |this, _, event: &SliderEvent, cx| {
+        let SliderEvent::Change(value) = event else {
+            return;
+        };
+        if this.cinema_ui.syncing_sliders {
+            return;
+        }
+        let pct = value.start().clamp(0.0, 100.0);
+        this.cinema_ui.last_radio_master_pct = pct;
+        this.client.set_radio_master_volume(pct / 100.0, true);
+        cx.notify();
+    })
 }
 
 fn subscribe_seek(slider: &Entity<SliderState>, cx: &mut Context<ClientView>) -> Subscription {
@@ -476,8 +576,271 @@ pub(super) fn render(
     if view.cinema_ui.is_fullscreen() {
         return div().size_full().bg(rgb(THEATER_BG)).into_any_element();
     }
+    if let Some(radio_id) = view.client.active_radio()
+        && let Some(stream) = streams
+            .iter()
+            .find(|s| s.id == radio_id && s.source == StreamSource::Radio)
+    {
+        return render_radio_stage(view, stream, narrow, window, cx);
+    }
     render_stage(view, streams, narrow, false, window, cx)
         .unwrap_or_else(|| gallery::render(view, streams, narrow, cx))
+}
+
+/// Buehne fuer einen Radio-/Systemton-Stream direkt im Kino-Tab (echo-218).
+fn render_radio_stage(
+    view: &mut ClientView,
+    stream: &VideoStream,
+    narrow: bool,
+    window: &mut Window,
+    cx: &mut Context<ClientView>,
+) -> AnyElement {
+    let title = gallery::stream_title(stream);
+    let listening = !stream.own && view.client.is_listening_radio(stream.id);
+    let source_vol = view.client.radio_source_volume(&stream.owner_key);
+    let master_vol = view.client.radio_master_volume();
+    view.cinema_ui.sync_radio_sliders(
+        stream.id,
+        &stream.owner_key,
+        source_vol,
+        master_vol,
+        window,
+        cx,
+    );
+    let header = radio_stage_header(stream, &title, listening, cx);
+    let controls = radio_stage_controls(view, stream.own, source_vol, master_vol, cx);
+    let badge_text = if stream.own {
+        t!("ui_cinema.own_stream")
+    } else if listening {
+        t!("ui_radio.listening_badge")
+    } else {
+        t!("ui_cinema.live")
+    };
+    let stage_card = v_flex()
+        .flex_1()
+        .min_h_0()
+        .size_full()
+        .items_center()
+        .justify_center()
+        .p(super::app_inset(narrow))
+        .child(
+            v_flex()
+                .w_full()
+                .max_w(px(480.0))
+                .items_center()
+                .gap_4()
+                .p_6()
+                .rounded_lg()
+                .bg(cx.theme().secondary)
+                .child(
+                    div()
+                        .size(px(72.0))
+                        .rounded_full()
+                        .bg(rgb(THEATER_BG))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .child(
+                            Icon::new(IconName::Music)
+                                .size(px(32.0))
+                                .text_color(cx.theme().primary),
+                        ),
+                )
+                .child(
+                    v_flex()
+                        .items_center()
+                        .gap_1()
+                        .child(div().text_lg().strong().child(title))
+                        .child(
+                            h_flex()
+                                .gap_2()
+                                .items_center()
+                                .child(div().meta(cx).child(stream.owner.clone()))
+                                .child(
+                                    h_flex()
+                                        .px_2()
+                                        .py_0p5()
+                                        .rounded_full()
+                                        .bg(cx.theme().background)
+                                        .gap_1p5()
+                                        .items_center()
+                                        .child(
+                                            div()
+                                                .size(px(STREAM_DOT))
+                                                .rounded_full()
+                                                .bg(cx.theme().success),
+                                        )
+                                        .child(div().meta(cx).child(badge_text)),
+                                ),
+                        ),
+                )
+                .child(controls),
+        );
+
+    v_flex()
+        .id("radio-stage")
+        .flex_1()
+        .min_h_0()
+        .size_full()
+        .bg(cx.theme().background)
+        .child(header)
+        .child(stage_card)
+        .into_any_element()
+}
+
+fn radio_stage_header(
+    stream: &VideoStream,
+    title: &str,
+    listening: bool,
+    cx: &mut Context<ClientView>,
+) -> AnyElement {
+    let stream_id = stream.id;
+    let header = h_flex()
+        .w_full()
+        .h(px(STAGE_BAR_H))
+        .px_3()
+        .gap_2()
+        .items_center()
+        .border_b_1()
+        .border_color(cx.theme().border)
+        .bg(cx.theme().background)
+        .child(
+            div()
+                .size(px(STREAM_DOT))
+                .flex_none()
+                .rounded_full()
+                .bg(cx.theme().success),
+        )
+        .child(
+            Icon::new(IconName::Music)
+                .small()
+                .text_color(cx.theme().muted_foreground),
+        )
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .text_sm()
+                .strong()
+                .child(title.to_owned()),
+        )
+        .child(
+            Button::new("radio-stage-overview")
+                .ghost()
+                .small()
+                .icon(IconName::LayoutGrid)
+                .tooltip(t!("ui_cinema.overview"))
+                .on_click(cx.listener(|v, _, window, cx| {
+                    v.client.stop_watching();
+                    v.after_change(window, cx);
+                })),
+        );
+
+    if stream.own {
+        let picker_owner = cx.entity();
+        header
+            .child(
+                Button::new("radio-stage-change")
+                    .ghost()
+                    .small()
+                    .icon(IconName::Music)
+                    .label(t!("ui_radio.change_program"))
+                    .on_click(move |_, window, cx| {
+                        radio_dialog::open(&picker_owner, window, cx);
+                    }),
+            )
+            .child(
+                Button::new("radio-stage-stop")
+                    .danger()
+                    .small()
+                    .icon(IconName::Square)
+                    .label(t!("ui_cinema.stop"))
+                    .on_click(cx.listener(|v, _, window, cx| {
+                        v.client.stop_radio();
+                        v.after_change(window, cx);
+                    })),
+            )
+            .into_any_element()
+    } else {
+        header
+            .child(
+                Button::new("radio-stage-listen")
+                    .when(listening, ButtonVariants::ghost)
+                    .when(!listening, ButtonVariants::primary)
+                    .small()
+                    .icon(if listening {
+                        IconName::HeadphoneOff
+                    } else {
+                        IconName::Headphones
+                    })
+                    .label(if listening {
+                        t!("ui_radio.stop_listening")
+                    } else {
+                        t!("ui_radio.listen")
+                    })
+                    .on_click(cx.listener(move |v, _, window, cx| {
+                        v.client.toggle_radio_listen(stream_id);
+                        v.after_change(window, cx);
+                    })),
+            )
+            .into_any_element()
+    }
+}
+
+fn radio_stage_controls(
+    view: &ClientView,
+    own: bool,
+    source_vol: f32,
+    master_vol: f32,
+    cx: &Context<ClientView>,
+) -> AnyElement {
+    if own {
+        return v_flex()
+            .w_full()
+            .max_w(px(360.0))
+            .items_center()
+            .gap_3()
+            .child(
+                div()
+                    .text_sm()
+                    .text_color(cx.theme().muted_foreground)
+                    .child(t!("ui_radio.own_hint")),
+            )
+            .into_any_element();
+    }
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let source_pct = (source_vol * 100.0).round().clamp(0.0, 100.0) as u32;
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let master_pct = (master_vol * 100.0).round().clamp(0.0, 100.0) as u32;
+    v_flex()
+        .w_full()
+        .max_w(px(360.0))
+        .gap_3()
+        .child(
+            v_flex()
+                .gap_1()
+                .child(
+                    h_flex()
+                        .justify_between()
+                        .child(div().text_sm().child(t!("ui_radio.source_volume")))
+                        .child(div().meta(cx).child(format!("{source_pct} %"))),
+                )
+                .child(Slider::new(&view.cinema_ui.radio_source_slider)),
+        )
+        .child(
+            v_flex()
+                .gap_1()
+                .child(
+                    h_flex()
+                        .justify_between()
+                        .child(div().text_sm().child(t!("ui_radio.master_volume")))
+                        .child(div().meta(cx).child(format!("{master_pct} %"))),
+                )
+                .child(Slider::new(&view.cinema_ui.radio_master_slider)),
+        )
+        .child(div().meta(cx).child(t!("ui_radio.background_hint")))
+        .into_any_element()
 }
 
 /// Echtes OS-Vollbild-Overlay ueber dem gesamten Hauptfenster.

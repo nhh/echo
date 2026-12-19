@@ -16,6 +16,7 @@ use clap::Parser;
 use echo_client::cinema::{CinemaPictureClock, LiveCinema};
 use echo_client::cli::{self, parse_lang, parse_size, parse_view};
 use echo_client::paths::ClientPaths;
+use echo_client::radio::LiveRadio;
 use echo_client::screen::LiveScreen;
 use echo_client::shot::{self, Shot, View};
 use echo_client::ui::ClientView;
@@ -140,6 +141,11 @@ fn run(args: &Args) -> anyhow::Result<ExitCode> {
         audio_out,
         Arc::clone(&wake),
     );
+    let radio = LiveRadio::new(
+        started.session.clone(),
+        runtime.handle().clone(),
+        Arc::clone(&wake),
+    );
     let images = ChatImageLoader::for_session(
         &started.session,
         ChatImageCache::new(paths.images()),
@@ -151,6 +157,7 @@ fn run(args: &Args) -> anyhow::Result<ExitCode> {
         .client
         .with_screen(Box::new(screen))
         .with_cinema(Box::new(cinema))
+        .with_radio(Box::new(radio))
         .with_images(images);
     gpui_kit::application()
         .with_assets(gpui_kit::assets::AllAssets)

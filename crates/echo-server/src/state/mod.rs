@@ -20,8 +20,8 @@ use std::sync::Arc;
 
 use arc_swap::{ArcSwap, Guard};
 use echo_protocol::{
-    ArchiveRef, ChatImageDto, ChatMessageDto, ChatScope, DmSummary, EmojiDto, Envelope,
-    LeaveReason, Message, PasswordProof, ReactionDto, ReactorDto, Rights, Role, encode,
+    ApprovalState, ArchiveRef, ChatImageDto, ChatMessageDto, ChatScope, DmSummary, EmojiDto,
+    Envelope, LeaveReason, Message, PasswordProof, ReactionDto, ReactorDto, Rights, Role, encode,
 };
 use echo_storage::{ArchivedMessage, ArchivedReaction, ChannelArchive, StorageError};
 use parking_lot::Mutex;
@@ -32,7 +32,7 @@ use crate::channels::{Channel, ChannelRegistry, NewChannel, UNLIMITED};
 use crate::client::{Client, ClientLink, Frame, NewClient};
 use crate::clients::{ClientRegistry, Members};
 use crate::files::FileStore;
-use crate::stores::{BanEntry, Member, ServerDatabase, ServerSettings};
+use crate::stores::{ApprovalEntry, BanEntry, Member, ServerDatabase, ServerSettings};
 use crate::streams::StreamRegistry;
 use crate::ticks;
 use crate::transfers::TransferRegistry;
@@ -235,6 +235,8 @@ impl ServerState {
             return Err("Der Server ist voll.".into());
         }
 
+        self.check_approval(&mut inner, admission)?;
+
         let role = resolve_role(&inner, &admission.fingerprint);
         let channel = choose_start_channel(&inner, admission);
         let id = inner.clients.next_id().ok_or("Der Server ist voll.")?;
@@ -287,6 +289,54 @@ impl ServerState {
         Ok((client, welcome))
     }
 
+    /// Prueft bei aktiviertem `require_approval`, ob ein unbekannter Schluessel
+    /// bereits freigeschaltet wurde; ansonsten klopft er an (echo-39).
+    fn check_approval(&self, inner: &mut Inner, admission: &Admission) -> Result<(), Refusal> {
+        if !inner.settings.require_approval
+            || !inner.db.has_owner()
+            || inner.db.member(&admission.fingerprint).is_some()
+        {
+            return Ok(());
+        }
+        match inner.db.approval(&admission.fingerprint).map(|a| a.state) {
+            Some(ApprovalState::Allowed) => Ok(()),
+            Some(ApprovalState::Denied) => {
+                Err("Dein Zugang zu diesem Server wurde abgelehnt.".into())
+            }
+            existing => {
+                let requested = inner
+                    .db
+                    .approval(&admission.fingerprint)
+                    .map_or_else(ticks::now, |a| a.requested);
+                let entry = ApprovalEntry {
+                    fingerprint: admission.fingerprint.clone(),
+                    name: admission.nickname.clone(),
+                    state: ApprovalState::Pending,
+                    requested,
+                    decided: 0,
+                    decided_by: String::new(),
+                };
+                if let Err(e) = inner.db.save_approval(entry) {
+                    self.log(&format!("Freigabe nicht gespeichert: {e}"));
+                }
+                if existing.is_none() {
+                    inner.db.log_event(
+                        "approval",
+                        &format!(
+                            "{} ({}) klopft an",
+                            admission.nickname, admission.fingerprint
+                        ),
+                    );
+                }
+                notify_approvals(inner);
+                Err(
+                    "Wartet auf Freigabe durch einen Moderator. Versuche es gleich noch einmal."
+                        .into(),
+                )
+            }
+        }
+    }
+
     /// Nach dem `Welcome`: die eigenen Emojis und
     /// welche privaten Gespraeche es gibt, damit der Client nachholen kann.
     pub(crate) fn greet(&self, client: &Client) {
@@ -317,6 +367,72 @@ impl ServerState {
             .collect();
         client.send(Message::DmConversations { conversations });
         streams::send_channel_cinema_states(&inner, client);
+        if Rights::may_manage_approvals(client.role()) {
+            let pending = inner.db.pending_approvals();
+            if pending > 0 {
+                client.send(Message::ApprovalsChanged { pending });
+            }
+        }
+    }
+
+    /// Alle anklopfenden und entschiedenen Schluessel (echo-39); nur Moderation.
+    pub(crate) fn list_approvals(&self, by: &Client) -> Result<Message, Refusal> {
+        let inner = self.inner.lock();
+        if !Rights::may_manage_approvals(by.role()) {
+            return Err("Keine Berechtigung.".into());
+        }
+        let entries = inner
+            .db
+            .all_approvals()
+            .into_iter()
+            .map(ApprovalEntry::to_dto)
+            .collect();
+        Ok(Message::ApprovalList { entries })
+    }
+
+    /// Schaltet einen anklopfenden Schluessel frei oder weist ihn ab (echo-39).
+    pub(crate) fn decide_approval(
+        &self,
+        by: &Client,
+        fingerprint: &str,
+        allow: bool,
+    ) -> Result<(), Refusal> {
+        let mut inner = self.inner.lock();
+        if !Rights::may_manage_approvals(by.role()) {
+            return Err("Keine Berechtigung.".into());
+        }
+        let existing = inner
+            .db
+            .approval(fingerprint)
+            .cloned()
+            .ok_or("Dieser Schlüssel steht nicht in der Freigabeliste.")?;
+        let state = if allow {
+            ApprovalState::Allowed
+        } else {
+            ApprovalState::Denied
+        };
+        let updated = ApprovalEntry {
+            state,
+            decided: ticks::now(),
+            decided_by: by.fingerprint().to_owned(),
+            ..existing
+        };
+        inner
+            .db
+            .save_approval(updated.clone())
+            .map_err(|e| e.to_string())?;
+        inner.db.log_event(
+            "approval",
+            &format!(
+                "{} {} {} ({})",
+                by.name(),
+                if allow { "schaltet frei:" } else { "lehnt ab:" },
+                updated.name,
+                updated.fingerprint
+            ),
+        );
+        notify_approvals(&inner);
+        Ok(())
     }
 
     pub(crate) fn remove(&self, client: &Client, reason: LeaveReason, detail: Option<String>) {
@@ -1017,6 +1133,20 @@ fn broadcast(inner: &Inner, message: &Message, except: Option<u16>) {
     let frame = Frame::from(frame);
     for client in inner.clients.all() {
         if Some(client.id()) != except {
+            client.send_frame(Arc::clone(&frame));
+        }
+    }
+}
+
+/// Benachrichtigt alle verbundenen Moderatoren ueber die Zahl wartender Freigaben.
+fn notify_approvals(inner: &Inner) {
+    let pending = inner.db.pending_approvals();
+    let Ok(frame) = encode(&Envelope::event(Message::ApprovalsChanged { pending })) else {
+        return;
+    };
+    let frame = Frame::from(frame);
+    for client in inner.clients.all() {
+        if Rights::may_manage_approvals(client.role()) {
             client.send_frame(Arc::clone(&frame));
         }
     }

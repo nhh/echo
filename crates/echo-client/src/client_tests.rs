@@ -693,15 +693,14 @@ fn with_screen(connected: bool) -> (Harness, Rc<ScreenLog>) {
 fn the_streams_in_the_own_channel_are_listed_with_their_owner() {
     let (h, _) = with_screen(true);
     let streams = h.client.video_streams();
-    assert_eq!(
-        streams,
-        [VideoStream {
-            id: demo::DEMO_SCREEN,
-            owner: "Sylvanas".into(),
-            title: "Bildschirm".into(),
-            source: StreamSource::Screen,
-            own: false,
-        }]
+    assert!(streams.iter().any(|s| s.id == demo::DEMO_SCREEN
+        && s.owner == "Sylvanas"
+        && s.source == StreamSource::Screen
+        && !s.own));
+    assert!(
+        streams
+            .iter()
+            .any(|s| s.owner == "Jaina" && s.source == StreamSource::Radio && !s.own)
     );
 }
 
@@ -828,7 +827,7 @@ fn with_films() -> (Harness, Rc<ScreenLog>) {
 fn films_and_screens_share_one_list_and_one_stage() {
     let (mut h, log) = with_films();
     let ids: Vec<u16> = h.client.video_streams().iter().map(|s| s.id).collect();
-    assert_eq!(ids, [demo::DEMO_SCREEN, 41, 42]);
+    assert_eq!(ids, [20, demo::DEMO_SCREEN, 41, 42]);
 
     h.client.play_stream(41);
     assert_eq!(h.client.watched_stream(), Some(41));
@@ -1321,4 +1320,92 @@ fn the_sound_frame_ignores_changes_too_small_to_see() {
     assert_eq!(h.client.sound_frame(), a, "unter einer Stufe");
     h.voice.level.set(0.6);
     assert_ne!(h.client.sound_frame(), a, "Stufe und Senden");
+}
+
+#[test]
+fn per_user_volume_and_local_mute_persist_in_settings() {
+    let mut h = Harness::new(true, Store::memory());
+    let snap = h.client.snapshot();
+    let jaina = snap.clients.iter().find(|c| c.name == "Jaina").unwrap();
+
+    assert!((h.client.person_volume(jaina) - 1.0).abs() < f32::EPSILON);
+    assert!(!h.client.is_client_muted_locally(jaina));
+
+    h.client.preview_person_volume(jaina.id, 1.5);
+    h.client.set_person_volume(jaina.id, 1.5);
+    assert!((h.client.person_volume(jaina) - 1.5).abs() < 0.01);
+
+    h.client.toggle_person_mute(jaina.id);
+    assert!(h.client.is_client_muted_locally(jaina));
+    // Lautstaerke bleibt beim Stummschalten erhalten.
+    assert!((h.client.person_volume(jaina) - 1.5).abs() < 0.01);
+
+    h.client.toggle_person_mute(jaina.id);
+    assert!(!h.client.is_client_muted_locally(jaina));
+
+    // 100 % raeumt den Eintrag wieder auf.
+    h.client.set_person_volume(jaina.id, 1.0);
+    assert!(h.client.settings().voice_volumes.is_empty());
+}
+
+#[test]
+fn radio_streams_live_in_cinema_with_listen_and_volumes() {
+    let mut h = Harness::new(true, Store::memory());
+    let radio = h
+        .client
+        .video_streams()
+        .into_iter()
+        .find(|s| s.source == StreamSource::Radio)
+        .expect("Demo-Radio von Jaina");
+    assert!(!h.client.is_listening_radio(radio.id));
+
+    // Oeffnen in der Kino-Buehne startet Reinhoeren automatisch.
+    h.client.play_stream(radio.id);
+    assert_eq!(h.client.active_radio(), Some(radio.id));
+    assert!(h.client.is_listening_radio(radio.id));
+
+    // Einzellautstaerke und Gesamtlautstaerke lassen sich regeln.
+    h.client
+        .set_radio_source_volume(radio.id, &radio.owner_key, 0.5, true);
+    h.client.set_radio_master_volume(0.8, true);
+    assert!((h.client.radio_source_volume(&radio.owner_key) - 0.5).abs() < 0.01);
+    assert!((h.client.radio_master_volume() - 0.8).abs() < 0.01);
+
+    // Buehne verlassen laesst das Reinhoeren weiterlaufen.
+    h.client.stop_watching();
+    assert_eq!(h.client.active_radio(), None);
+    assert!(h.client.is_listening_radio(radio.id));
+
+    // Erst Toggle beendet das Reinhoeren.
+    h.client.toggle_radio_listen(radio.id);
+    assert!(!h.client.is_listening_radio(radio.id));
+}
+
+#[test]
+fn approvals_events_and_decisions_flow_through_client() {
+    let mut h = Harness::new(true, Store::memory());
+    assert_eq!(h.client.pending_approvals(), 0);
+
+    h.event(EventKind::ApprovalsChanged { pending: 2 });
+    assert_eq!(h.client.pending_approvals(), 2);
+
+    h.client.load_approvals();
+    assert!(h.client.approvals_loading());
+    assert!(h.link.actions.borrow().contains(&Action::LoadApprovals));
+
+    h.event(EventKind::Approvals(vec![echo_protocol::ApprovalDto {
+        fingerprint: "SHA256:gast".into(),
+        name: "Gast".into(),
+        requested: 1_760_000_000_000,
+        state: echo_protocol::ApprovalState::Pending,
+    }]));
+    assert!(!h.client.approvals_loading());
+    assert_eq!(h.client.pending_approvals(), 1);
+    assert_eq!(h.client.approvals().unwrap().len(), 1);
+
+    h.client.decide_approval("SHA256:gast", true);
+    assert!(h.link.actions.borrow().contains(&Action::DecideApproval {
+        fingerprint: "SHA256:gast".into(),
+        allow: true,
+    }));
 }

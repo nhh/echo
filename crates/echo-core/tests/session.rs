@@ -540,16 +540,45 @@ async fn state_roles_and_moderation_reach_everyone() {
     server.server.stop().await;
 }
 
-// Die Freigaben gibt es nicht mehr (echo-289): auch ein Server, der sie
-// aus einer alten Einstellung noch verlangt, laesst Neue sofort herein.
+// Freigaben fuer unbekannte Schluessel (echo-39): Neue klopfen an, bis ein
+// Moderator sie freischaltet.
 #[tokio::test]
-async fn newcomers_join_even_if_old_settings_ask_for_approval() {
+async fn newcomers_wait_for_approval_until_a_moderator_allows_them() {
     let server = TestServer::start(echo_server::ServerSettings {
         require_approval: true,
         ..settings()
     });
-    let _alice = TestClient::connect(&server, "Alice").await;
-    let _bob = TestClient::connect(&server, "Bob").await;
+    let alice = TestClient::connect(&server, "Alice").await;
+
+    let bob = TestClient::new();
+    let bob_fp = bob.identity.fingerprint().to_owned();
+    let refused = bob
+        .session
+        .connect(ConnectOptions::new(&server.address(), "Bob"))
+        .await;
+    assert!(refused.is_err(), "unbekannter Schluessel klopft an");
+
+    let pending = event(&alice.session, |k| match k {
+        EventKind::ApprovalsChanged { pending } => Some(*pending),
+        _ => None,
+    })
+    .await;
+    assert_eq!(pending, 1);
+
+    alice.session.load_approvals().await.unwrap();
+    let entries = event(&alice.session, |k| match k {
+        EventKind::Approvals(entries) => Some(entries.clone()),
+        _ => None,
+    })
+    .await;
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0].fingerprint, bob_fp);
+
+    alice.session.decide_approval(&bob_fp, true).await.unwrap();
+    bob.session
+        .connect(ConnectOptions::new(&server.address(), "Bob"))
+        .await
+        .unwrap();
     server.server.stop().await;
 }
 

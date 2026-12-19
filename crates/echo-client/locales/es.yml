@@ -173,11 +173,18 @@ ui_people_dialog:
   reason: Motivo
   duration: Duración
   ban_title: "Banear a %{name}"
+  volume_title: "Volumen de %{name}"
+  volume_label: "Volumen"
+  volume_reset: "Restablecer"
+  volume_done: "Listo"
   ban: Banear
 ui_person_menu:
   fetch: Traer a mi canal
   message: Escribir mensaje
   poke_menu: Dar un toque …
+  mute_local: "Silenciar para mí"
+  unmute_local: "Volver a escuchar"
+  volume_menu: "Volumen para mí (%{pct} %) …"
   poke_title: "Dar un toque a %{name}"
   poke_label: Mensaje
   poke: Dar un toque
@@ -197,6 +204,7 @@ client:
   title_sound: Sonido
   title_screen: Pantalla
   title_cinema: Cine
+  title_radio: Audio del sistema
   title_left: Desconectado
   title_connected: Conectado
   connected_to: Conectado a %{server}.
@@ -267,6 +275,8 @@ ui_sidebar:
   dock: Barra en el borde de la pantalla …
   create_channel: Crear canal …
   emojis: Emojis propios …
+  approvals: "Aprobaciones …"
+  approvals_pending: "Aprobaciones (%{count}) …"
   disconnect: Desconectar
   offline: Sin conexión
   away: Ausente
@@ -485,6 +495,8 @@ commands:
   delete_board: "Eliminar pizarra"
   join_board: "Participar"
   watch_board: "Solo mirar"
+  approvals: "Aprobaciones"
+  decide_approval: "Aprobación"
 session:
   not_connected: "No conectado."
   too_large: "Mensaje demasiado grande."
@@ -527,3 +539,33 @@ transfer:
   not_an_image: "Esto no es una imagen (se permiten PNG, JPEG, GIF, WebP y BMP)."
 image:
   invalid_id: "Identificador de imagen no válido."
+ui_radio:
+  kind: Audio del sistema
+  system_audio: "Todo el audio del sistema (sin echo)"
+  share_audio: "Compartir audio del sistema …"
+  stop_sharing: "Dejar de compartir audio"
+  picker_title: "Compartir audio del sistema"
+  picker_hint: "Elige una aplicación o todo el audio del sistema. Tu propio audio no vuelve a ti."
+  unavailable: "Compartir el audio del sistema no está disponible en este sistema."
+  playing: "sonando"
+  refresh: "Actualizar"
+  listen: "Escuchar"
+  stop_listening: "Dejar de escuchar"
+  listening_badge: "Escuchando"
+  change_program: "Cambiar aplicación …"
+  own_hint: "Solo el audio de esta aplicación se envía al canal."
+  source_volume: "Volumen de esta fuente"
+  master_volume: "Audio del sistema total"
+  background_hint: "Sigue sonando aunque vuelvas al chat."
+ui_approvals:
+  title: "Aprobaciones"
+  loading: "Cargando …"
+  empty: "Nadie está llamando."
+  hint: "Las claves rechazadas permanecen en la lista para poder cambiar la decisión."
+  state_pending: "pendiente"
+  state_allowed: "aprobado"
+  state_denied: "rechazado"
+  allow: "Aprobar"
+  deny: "Rechazar"
+  close: "Cerrar"
+  header_badge: "Aprobaciones (%{count})"

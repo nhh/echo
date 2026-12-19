@@ -4,7 +4,7 @@
 
 use std::time::SystemTime;
 
-use echo_protocol::{CinemaCommand, CinemaStateDto, ShapeDto, StreamKind};
+use echo_protocol::{ApprovalDto, CinemaCommand, CinemaStateDto, ShapeDto, StreamKind};
 
 use crate::chat::{ChatArchive, ChatLine};
 use crate::session::ConnectOptions;
@@ -145,6 +145,12 @@ pub enum EventKind {
         stream_id: u16,
         by_name: String,
         command: CinemaCommand,
+    },
+    /// Freigabeliste des Servers (echo-39), nach `Session::load_approvals`.
+    Approvals(Vec<ApprovalDto>),
+    /// Die Freigabeliste hat sich geaendert, `pending` Schluessel warten noch.
+    ApprovalsChanged {
+        pending: u32,
     },
     Error(crate::Failure),
     Info(crate::Notice),

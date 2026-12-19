@@ -19,10 +19,11 @@ pub(super) fn build(
     client: &ClientInfo,
     rights: &PersonRights,
     owner: &Entity<ClientView>,
+    cx: &App,
 ) -> PopupMenu {
     let mut menu = menu;
     if rights.contact {
-        menu = contact(menu, client, owner);
+        menu = contact(menu, client, owner, cx);
     }
     if rights.fetch {
         menu = menu.item(act(
@@ -80,7 +81,30 @@ fn ask(
         })
 }
 
-fn contact(menu: PopupMenu, client: &ClientInfo, owner: &Entity<ClientView>) -> PopupMenu {
+fn contact(
+    menu: PopupMenu,
+    client: &ClientInfo,
+    owner: &Entity<ClientView>,
+    cx: &App,
+) -> PopupMenu {
+    let view = owner.read(cx);
+    let muted = view.client().is_client_muted_locally(client);
+    let volume = view.client().person_volume(client);
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let pct = (volume * 100.0).round().clamp(0.0, 200.0) as u32;
+    let mute_label = if muted {
+        t!("ui_person_menu.unmute_local")
+    } else {
+        t!("ui_person_menu.mute_local")
+    };
+    let mute_icon = if muted {
+        IconName::Volume2
+    } else {
+        IconName::VolumeX
+    };
+    let vol_owner = owner.clone();
+    let vol_id = client.id;
+    let vol_name = client.name.clone();
     menu.item(act(
         t!("ui_person_menu.message"),
         IconName::MessageSquare,
@@ -101,6 +125,28 @@ fn contact(menu: PopupMenu, client: &ClientInfo, owner: &Entity<ClientView>) -> 
             run: Client::poke,
         },
     ))
+    .separator()
+    .item(act(
+        mute_label,
+        mute_icon,
+        client.id,
+        owner,
+        Client::toggle_person_mute,
+    ))
+    .item(
+        PopupMenuItem::new(t!("ui_person_menu.volume_menu", pct = pct))
+            .icon(IconName::SlidersHorizontal)
+            .on_click(move |_, window, cx| {
+                people_dialog::open_volume(
+                    vol_owner.clone(),
+                    vol_id,
+                    vol_name.clone(),
+                    volume,
+                    window,
+                    cx,
+                );
+            }),
+    )
 }
 
 fn role_item(role: Role, id: u16, owner: &Entity<ClientView>) -> PopupMenuItem {

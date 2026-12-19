@@ -5,7 +5,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use echo_protocol::{Role, Wire};
+use echo_protocol::{ApprovalDto, ApprovalState, Role, Wire};
 use echo_storage::{ChannelArchive, Connection, SqlarArchive, StorageError, param};
 use serde::{Deserialize, Serialize};
 
@@ -21,8 +21,7 @@ pub struct ServerSettings {
     pub port: u16,
     /// Serverpasswort im Klartext (die Datei gehoert dem Betreiber); `None` = keines.
     pub password: Option<String>,
-    /// Steht nur noch fuer alte Archive in der Datei; der Server laesst
-    /// jeden Schluessel herein, die Freigaben sind weg (echo-289).
+    /// Verlangt der Server eine Freigabe fuer unbekannte Schluessel (echo-39)?
     pub require_approval: bool,
     /// Rolle fuer unbekannte Schluessel.
     pub default_role: Role,
@@ -82,6 +81,30 @@ pub(crate) struct BanEntry {
     pub(crate) by: String,
 }
 
+/// Ein Eintrag in der Tabelle `approvals` (echo-39).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ApprovalEntry {
+    pub(crate) fingerprint: String,
+    pub(crate) name: String,
+    pub(crate) state: ApprovalState,
+    /// .NET-Ticks UTC.
+    pub(crate) requested: i64,
+    pub(crate) decided: i64,
+    pub(crate) decided_by: String,
+}
+
+impl ApprovalEntry {
+    #[must_use]
+    pub(crate) fn to_dto(&self) -> ApprovalDto {
+        ApprovalDto {
+            fingerprint: self.fingerprint.clone(),
+            name: self.name.clone(),
+            requested: ticks::to_unix_millis(self.requested),
+            state: self.state,
+        }
+    }
+}
+
 const SCHEMA: [&str; 6] = [
     "CREATE TABLE IF NOT EXISTS settings(id INTEGER PRIMARY KEY CHECK(id = 1), json TEXT NOT NULL)",
     "CREATE TABLE IF NOT EXISTS channels(
@@ -90,21 +113,20 @@ const SCHEMA: [&str; 6] = [
         is_deep INTEGER NOT NULL DEFAULT 0)",
     "CREATE TABLE IF NOT EXISTS members(fingerprint TEXT PRIMARY KEY, role INTEGER NOT NULL, last_name TEXT NOT NULL, last_seen INTEGER NOT NULL)",
     "CREATE TABLE IF NOT EXISTS bans(fingerprint TEXT PRIMARY KEY, name TEXT NOT NULL, reason TEXT NOT NULL, until INTEGER NOT NULL, by TEXT NOT NULL)",
-    // Ungenutzt seit echo-289, bleibt fuer die Kompatibilitaet mit dem
-    // Archiv des C#-Servers.
     "CREATE TABLE IF NOT EXISTS approvals(
         fingerprint TEXT PRIMARY KEY, name TEXT NOT NULL, state INTEGER NOT NULL,
         requested INTEGER NOT NULL, decided INTEGER NOT NULL, decided_by TEXT NOT NULL)",
     "CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY, time INTEGER NOT NULL, kind TEXT NOT NULL, text TEXT NOT NULL)",
 ];
 
-/// Die Konfiguration im Server-Archiv. Mitglieder und Banns liegen
+/// Die Konfiguration im Server-Archiv. Mitglieder, Banns und Freigaben liegen
 /// zusaetzlich im Speicher, weil jeder Verbindungsaufbau sie fragt.
 #[derive(Debug)]
 pub(crate) struct ServerDatabase {
     archive: Arc<ChannelArchive>,
     members: HashMap<String, Member>,
     bans: HashMap<String, BanEntry>,
+    approvals: HashMap<String, ApprovalEntry>,
 }
 
 impl ServerDatabase {
@@ -120,6 +142,7 @@ impl ServerDatabase {
             archive,
             members: HashMap::new(),
             bans: HashMap::new(),
+            approvals: HashMap::new(),
         };
         database.load()?;
         Ok(database)
@@ -158,6 +181,24 @@ impl ServerDatabase {
                 by: row.text(4)?.to_owned(),
             };
             self.bans.insert(ban.fingerprint.clone(), ban);
+        }
+
+        let approvals = self.db().read(|c| {
+            c.query(
+                "SELECT fingerprint, name, state, requested, decided, decided_by FROM approvals",
+                &[],
+            )
+        })?;
+        for row in approvals {
+            let entry = ApprovalEntry {
+                fingerprint: row.text(0)?.to_owned(),
+                name: row.text(1)?.to_owned(),
+                state: approval_state_from(row.int(2)?),
+                requested: row.int(3)?,
+                decided: row.int(4)?,
+                decided_by: row.text(5)?.to_owned(),
+            };
+            self.approvals.insert(entry.fingerprint.clone(), entry);
         }
         Ok(())
     }
@@ -281,6 +322,54 @@ impl ServerDatabase {
         Ok(())
     }
 
+    // --- Freigaben (echo-39) --------------------------------------------------
+
+    #[must_use]
+    pub(crate) fn approval(&self, fingerprint: &str) -> Option<&ApprovalEntry> {
+        self.approvals.get(fingerprint)
+    }
+
+    #[must_use]
+    pub(crate) fn all_approvals(&self) -> Vec<&ApprovalEntry> {
+        let mut list: Vec<&ApprovalEntry> = self.approvals.values().collect();
+        list.sort_by_key(|a| {
+            (
+                a.state != ApprovalState::Pending,
+                std::cmp::Reverse(a.requested),
+            )
+        });
+        list
+    }
+
+    #[must_use]
+    pub(crate) fn pending_approvals(&self) -> u32 {
+        let count = self
+            .approvals
+            .values()
+            .filter(|a| a.state == ApprovalState::Pending)
+            .count();
+        u32::try_from(count).unwrap_or(u32::MAX)
+    }
+
+    pub(crate) fn save_approval(&mut self, entry: ApprovalEntry) -> Result<(), StorageError> {
+        self.db().write(|c| {
+            c.execute(
+                "INSERT OR REPLACE INTO approvals(fingerprint, name, state, requested, decided, decided_by)
+                 VALUES(?1, ?2, ?3, ?4, ?5, ?6)",
+                &[
+                    param::text(&entry.fingerprint),
+                    param::text(&entry.name),
+                    param::int(approval_state_to(entry.state)),
+                    param::int(entry.requested),
+                    param::int(entry.decided),
+                    param::text(&entry.decided_by),
+                ],
+            )
+        })?;
+        self.approvals.insert(entry.fingerprint.clone(), entry);
+        Ok(())
+    }
+
     // --- Ereignisse -----------------------------------------------------------
 
     /// Haengt ein Ereignis an. Scheitert das (volles Laufwerk), laeuft der
@@ -342,6 +431,22 @@ fn role_from(value: i64) -> Role {
         2 => Role::Admin,
         3 => Role::Owner,
         _ => Role::Guest,
+    }
+}
+
+fn approval_state_from(value: i64) -> ApprovalState {
+    match value {
+        1 => ApprovalState::Allowed,
+        2 => ApprovalState::Denied,
+        _ => ApprovalState::Pending,
+    }
+}
+
+fn approval_state_to(state: ApprovalState) -> i64 {
+    match state {
+        ApprovalState::Pending => 0,
+        ApprovalState::Allowed => 1,
+        ApprovalState::Denied => 2,
     }
 }
 

@@ -752,19 +752,6 @@ async fn roles_and_state_changes_reach_everyone() {
     );
 }
 
-// Die Freigaben gibt es nicht mehr (echo-289): ein altes `require_approval`
-// laesst Unbekannte trotzdem sofort herein.
-#[tokio::test]
-async fn unknown_keys_join_even_with_old_approval_settings() {
-    let server = TestServer::start(ServerSettings {
-        require_approval: true,
-        ..settings()
-    });
-    let _owner = connect(&server, Login::named("Owner")).await.unwrap();
-    let eve = connect(&server, Login::named("Eve")).await.unwrap();
-    assert_eq!(eve.role(), Role::Member);
-}
-
 #[tokio::test]
 async fn starts_on_the_data_of_the_csharp_server() {
     let dir = tempfile::TempDir::new().unwrap();
@@ -798,11 +785,35 @@ async fn starts_on_the_data_of_the_csharp_server() {
     let server = TestServer::start_in(dir.path(), None);
     assert_eq!(server.host_fingerprint(), csharp_fingerprint.trim());
     assert_eq!(server.settings().name, "Testserver");
+    assert!(server.settings().require_approval);
     let address = server.local_addr().unwrap();
     let host = server.host_fingerprint().to_owned();
 
-    // Der C#-Server speicherte Freigabe an und Passwort "geheim"; die
-    // Freigabe gilt seit echo-289 nicht mehr.
+    // Der C#-Server speicherte Freigabe an und Passwort "geheim":
+    // Unbekannte klopfen an, bis Freigabe deaktiviert oder genehmigt wird.
+    let Err(refused) = connect_to(
+        address,
+        &host,
+        Login {
+            password: Some("geheim"),
+            ..Login::named("Neu")
+        },
+    )
+    .await
+    else {
+        panic!("Anklopfen erwartet");
+    };
+    assert!(refused.contains("Freigabe"), "{refused}");
+    server.stop().await;
+
+    // Nach Abschalten von `require_approval` kommt ein neuer Gast sofort herein.
+    echo_server::EchoServer::update_settings(
+        &echo_server::ServerPaths::new(Some(dir.path().to_path_buf())).unwrap(),
+        |s| s.require_approval = false,
+    )
+    .unwrap();
+    let server = TestServer::start_in(dir.path(), None);
+    let address = server.local_addr().unwrap();
     let mut guest = connect_to(
         address,
         &host,
@@ -1051,4 +1062,79 @@ async fn deep_channels_require_admin_and_permanence_and_survive_restart() {
         unreachable!()
     };
     assert!(!edited.is_deep);
+}
+
+#[tokio::test]
+async fn approval_gate_knocks_denies_and_then_allows_unknown_keys() {
+    let mut cfg = settings();
+    cfg.require_approval = true;
+    let server = TestServer::start(cfg);
+
+    // Erster Client wird Besitzer und darf trotz require_approval sofort rein.
+    let mut owner = connect(&server, Login::named("Owner")).await.unwrap();
+    assert_eq!(owner.role(), Role::Owner);
+
+    // Unbekannter Schluessel klopft an und wartet auf Freigabe.
+    let guest_id = Identity::generate().unwrap();
+    let guest_pem = guest_id.to_pem().unwrap();
+    let guest_fp = guest_id.fingerprint().to_owned();
+    let guest_login = || Login {
+        nickname: "Gast",
+        password: None,
+        identity: Some(Identity::from_pem(&guest_pem).unwrap()),
+    };
+    let Err(refused) = connect(&server, guest_login()).await else {
+        panic!("Warten auf Freigabe erwartet");
+    };
+    assert!(refused.contains("Freigabe"), "{refused}");
+
+    // Besitzer erhaelt die Benachrichtigung ueber den anklopfenden Schluessel.
+    let Message::ApprovalsChanged { pending } = owner
+        .event(|m| matches!(m, Message::ApprovalsChanged { .. }))
+        .await
+    else {
+        unreachable!()
+    };
+    assert_eq!(pending, 1);
+
+    // Liste enthaelt den wartenden Gast.
+    let Message::ApprovalList { entries } = owner.request(Message::ListApprovals).await else {
+        panic!("ApprovalList erwartet");
+    };
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0].fingerprint, guest_fp);
+    assert_eq!(entries[0].state, echo_protocol::ApprovalState::Pending);
+
+    // Ablehnen: Gast wird abgewiesen, bleibt aber fuer spaetere Aenderung in der Liste.
+    owner
+        .ask(Message::DecideApproval {
+            fingerprint: guest_fp.clone(),
+            allow: false,
+        })
+        .await
+        .unwrap();
+    let Err(denied) = connect(&server, guest_login()).await else {
+        panic!("Ablehnung erwartet");
+    };
+    assert!(denied.contains("abgelehnt"), "{denied}");
+
+    // Entscheidung zuruecknehmen und freischalten: Gast kommt jetzt herein.
+    owner
+        .ask(Message::DecideApproval {
+            fingerprint: guest_fp.clone(),
+            allow: true,
+        })
+        .await
+        .unwrap();
+    let guest = connect(&server, guest_login()).await.unwrap();
+    assert_eq!(guest.role(), Role::Member);
+
+    // Normales Mitglied darf keine Freigaben einsehen.
+    let mut guest = guest;
+    assert!(matches!(
+        guest.request(Message::ListApprovals).await,
+        Message::Reply { ok: false, .. }
+    ));
+
+    server.server.stop().await;
 }

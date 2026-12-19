@@ -183,6 +183,13 @@ pub enum Action {
         fingerprint: String,
         role: Role,
     },
+    /// Freigabeliste laden (echo-39).
+    LoadApprovals,
+    /// Anklopfenden Schluessel freischalten oder ablehnen (echo-39).
+    DecideApproval {
+        fingerprint: String,
+        allow: bool,
+    },
     /// Nimmt nach `HostKeyChanged` den gezeigten Schluessel an und
     /// verbindet neu (echo-2).
     TrustHostKey {
@@ -617,6 +624,12 @@ impl Link for LiveLink {
             }
             Action::SetRole { fingerprint, role } => {
                 self.spawn(|s| async move { s.set_role(&fingerprint, role).await });
+            }
+            Action::LoadApprovals => {
+                self.spawn(|s| async move { s.load_approvals().await });
+            }
+            Action::DecideApproval { fingerprint, allow } => {
+                self.spawn(|s| async move { s.decide_approval(&fingerprint, allow).await });
             }
             // Der Schluessel geht vor dem Verbinden in die eigene Datei; das
             // ist ein kurzer Schreibzugriff auf der Platte, kein Netz.

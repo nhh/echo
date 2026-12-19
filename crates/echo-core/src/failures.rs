@@ -61,6 +61,10 @@ pub enum Command {
     DeleteBoard,
     JoinBoard,
     WatchBoard,
+    /// Freigabeliste laden (echo-39).
+    Approvals,
+    /// Anklopfenden Schluessel freischalten oder ablehnen (echo-39).
+    DecideApproval,
 }
 
 impl fmt::Display for Command {

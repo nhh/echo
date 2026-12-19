@@ -8,6 +8,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 /// Ticks am 1. Januar 1970.
 const UNIX_EPOCH_TICKS: i64 = 621_355_968_000_000_000;
 const TICKS_PER_SECOND: i64 = 10_000_000;
+const TICKS_PER_MILLI: i64 = 10_000;
 const NANOS_PER_TICK: u128 = 100;
 
 /// `DateTime.MaxValue`: ein Bann ohne Ende.
@@ -52,6 +53,12 @@ pub(crate) fn unix_millis_now() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
+}
+
+/// Wandelt .NET-Ticks UTC in Unix-Millisekunden fuer Protokoll-DTOs.
+#[must_use]
+pub(crate) fn to_unix_millis(ticks: i64) -> i64 {
+    (ticks - UNIX_EPOCH_TICKS) / TICKS_PER_MILLI
 }
 
 #[cfg(test)]

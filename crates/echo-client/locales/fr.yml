@@ -173,11 +173,18 @@ ui_people_dialog:
   reason: Raison
   duration: Durée
   ban_title: "Bannir %{name}"
+  volume_title: "Volume de %{name}"
+  volume_label: "Volume"
+  volume_reset: "Réinitialiser"
+  volume_done: "Terminé"
   ban: Bannir
 ui_person_menu:
   fetch: Amener dans mon salon
   message: Écrire un message
   poke_menu: Poker …
+  mute_local: "Couper pour moi"
+  unmute_local: "Réactiver pour moi"
+  volume_menu: "Volume pour moi (%{pct} %) …"
   poke_title: "Poker %{name}"
   poke_label: Message
   poke: Poker
@@ -197,6 +204,7 @@ client:
   title_sound: Son
   title_screen: Écran
   title_cinema: Cinéma
+  title_radio: Son système
   title_left: Déconnecté
   title_connected: Connecté
   connected_to: Connecté à %{server}.
@@ -267,6 +275,8 @@ ui_sidebar:
   dock: Barre au bord de l’écran …
   create_channel: Créer un salon …
   emojis: Emojis personnalisés …
+  approvals: "Autorisations …"
+  approvals_pending: "Autorisations (%{count}) …"
   disconnect: Se déconnecter
   offline: Non connecté
   away: Absent
@@ -485,6 +495,8 @@ commands:
   delete_board: "Supprimer le tableau"
   join_board: "Participer"
   watch_board: "Regarder seulement"
+  approvals: "Autorisations"
+  decide_approval: "Autorisation"
 session:
   not_connected: "Non connecté."
   too_large: "Message trop volumineux."
@@ -527,3 +539,33 @@ transfer:
   not_an_image: "Ce n’est pas une image (PNG, JPEG, GIF, WebP et BMP sont autorisés)."
 image:
   invalid_id: "Identifiant d’image invalide."
+ui_radio:
+  kind: Son système
+  system_audio: "Tout le son système (sans echo)"
+  share_audio: "Partager le son système …"
+  stop_sharing: "Arrêter le partage audio"
+  picker_title: "Partager le son système"
+  picker_hint: "Choisis une application ou tout le son système. Ton propre son ne t'est pas renvoyé."
+  unavailable: "Le partage du son système n'est pas disponible sur ce système."
+  playing: "en cours"
+  refresh: "Actualiser"
+  listen: "Écouter"
+  stop_listening: "Arrêter l'écoute"
+  listening_badge: "À l'écoute"
+  change_program: "Changer d'application …"
+  own_hint: "Seul le son de cette application est envoyé dans le salon."
+  source_volume: "Volume de cette source"
+  master_volume: "Son système global"
+  background_hint: "Continue de jouer même si tu retournes dans le chat."
+ui_approvals:
+  title: "Autorisations"
+  loading: "Chargement …"
+  empty: "Personne ne frappe à la porte."
+  hint: "Les clés refusées restent dans la liste pour pouvoir changer d'avis."
+  state_pending: "en attente"
+  state_allowed: "autorisé"
+  state_denied: "refusé"
+  allow: "Autoriser"
+  deny: "Refuser"
+  close: "Fermer"
+  header_badge: "Autorisations (%{count})"

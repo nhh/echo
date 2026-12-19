@@ -139,7 +139,8 @@ fn render_row(
         ),
         Row::Client { client, depth } => {
             let talking = view.client.talking(client.id, snapshot);
-            client_row(client, snapshot, *depth, talking, cx)
+            let locally_muted = view.client.is_client_muted_locally(client);
+            client_row(client, snapshot, *depth, talking, locally_muted, cx)
         }
     };
     let id = match row.selection() {
@@ -273,8 +274,10 @@ fn with_menu(
                 return line.into_any_element();
             }
             let info = (*client).clone();
-            line.context_menu(move |menu, _, _| person_menu::build(menu, &info, &rights, &owner))
-                .into_any_element()
+            line.context_menu(move |menu, _, cx| {
+                person_menu::build(menu, &info, &rights, &owner, cx)
+            })
+            .into_any_element()
         }
         Row::Channel { .. } | Row::DeepChannel { .. } => line.into_any_element(),
     }
@@ -620,6 +623,7 @@ fn client_row(
     snapshot: &ServerSnapshot,
     depth: usize,
     talking: bool,
+    locally_muted: bool,
     cx: &mut Context<ClientView>,
 ) -> AnyElement {
     let ring = if talking {
@@ -649,6 +653,13 @@ fn client_row(
                 .when(client.is_self, StyledExt::font_semibold)
                 .child(client.name.clone()),
         );
+    if locally_muted {
+        row = row.child(
+            Icon::new(IconName::VolumeX)
+                .xsmall()
+                .text_color(cx.theme().danger),
+        );
+    }
     for mark in marks(client, snapshot) {
         let (icon, color) = mark_look(mark, cx);
         row = row.child(Icon::new(icon).xsmall().text_color(color));

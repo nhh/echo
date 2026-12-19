@@ -4,6 +4,7 @@
 //! [`Client`]; was der Client meldet, zeigt sie, was der Nutzer tut, ruft
 //! sie dort auf. Gezeichnet wird nur, wenn die Session oder der Ton weckt.
 
+mod approvals_dialog;
 mod channel_dialog;
 mod chat;
 mod cinema;
@@ -24,6 +25,7 @@ pub(crate) mod palette;
 mod people_dialog;
 mod person_menu;
 mod posts;
+mod radio_dialog;
 mod reactions;
 mod timeline;
 mod viewer;
@@ -47,8 +49,8 @@ use gpui_kit::component::Icon;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::notification::{Notification, NotificationType};
 use gpui_kit::component::{
-    ActiveTheme as _, Theme, ThemeMode, WindowExt as _, h_flex, h_resizable, resizable_panel,
-    v_flex,
+    ActiveTheme as _, Sizable as _, Theme, ThemeMode, WindowExt as _, h_flex, h_resizable,
+    resizable_panel, v_flex,
 };
 use gpui_kit::{
     AppContext as _, AsyncWindowContext, Context, Entity, InteractiveElement as _, IntoElement,
@@ -649,9 +651,33 @@ impl ClientView {
         self.timeline_ui.sync_emojis(&self.client, cx);
         let narrow = crate::dock::is_narrow(f32::from(window.viewport_size().width));
         let streams = self.client.video_streams();
-        let buttons = (self.feature != Feature::Cinema)
+        let stream_btn = (self.feature != Feature::Cinema)
             .then(|| cinema::header_button(&streams, self.client.watched_stream(), narrow, cx))
             .flatten();
+        let pending = self.client.pending_approvals();
+        let approval_btn =
+            (pending > 0 && crate::people::may_manage_approvals(snapshot)).then(|| {
+                let owner = cx.entity();
+                let label = if narrow {
+                    pending.to_string()
+                } else {
+                    t!("ui_approvals.header_badge", count = pending).into_owned()
+                };
+                Button::new("header-approvals")
+                    .warning()
+                    .small()
+                    .icon(IconName::Bell)
+                    .label(label)
+                    .tooltip(t!("ui_approvals.title"))
+                    .on_click(move |_, window, cx| approvals_dialog::open(&owner, window, cx))
+                    .into_any_element()
+            });
+        let buttons = match (approval_btn, stream_btn) {
+            (None, None) => None,
+            (Some(a), None) => Some(a),
+            (None, Some(s)) => Some(s),
+            (Some(a), Some(s)) => Some(h_flex().gap_2().child(a).child(s).into_any_element()),
+        };
         // Die erste Seite holt, wer die Timeline sieht; `want_page`
         // verhindert, dass sie doppelt unterwegs ist.
         if self.feature == Feature::Timeline && !self.client.timeline().loaded() {
@@ -684,7 +710,8 @@ impl ClientView {
         let connected = self.client.connected();
         let has_live_stream = !self.client.video_streams().is_empty()
             || self.client.hosting_cinema()
-            || self.client.sharing();
+            || self.client.sharing()
+            || self.client.sharing_radio();
         let main = if connected {
             self.connected_main(&snapshot, window, cx)
         } else {

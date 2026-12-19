@@ -20,6 +20,9 @@ use super::inbox::{InboxReader, InboxWriter, inbox};
 /// Lautstaerke ohne Einstellung.
 pub(crate) const FULL_VOLUME: f32 = 1.0;
 
+/// Hoechste Lautstaerke je Quelle (200 %, fuer leise Mikrofone; echo-129).
+pub(crate) const MAX_VOLUME: f32 = 2.0;
+
 /// Ein `f32` zum Teilen zwischen Threads, ohne Lock.
 #[derive(Debug)]
 pub struct AtomicF32(AtomicU32);
@@ -164,9 +167,9 @@ impl<S> Feeds<S> {
         }
     }
 
-    /// 0..1; gilt auch fuer Quellen, die erst spaeter kommen.
+    /// 0..2; gilt auch fuer Quellen, die erst spaeter kommen.
     pub(crate) fn set_volume(&mut self, sender: u16, volume: f32) {
-        let volume = volume.clamp(0.0, FULL_VOLUME);
+        let volume = volume.clamp(0.0, MAX_VOLUME);
         self.volumes.insert(sender, volume);
         if let Some(feed) = self.by_sender.get(&sender) {
             feed.shared.volume.set(volume);
@@ -309,8 +312,8 @@ mod tests {
     #[test]
     fn volumes_apply_before_and_after_a_source_exists() {
         let (mut feeds, mut lives) = sources::<()>(4, 4);
-        feeds.set_volume(1, 2.0);
-        assert!((feeds.volume_of(1) - 1.0).abs() < f32::EPSILON);
+        feeds.set_volume(1, 3.0);
+        assert!((feeds.volume_of(1) - MAX_VOLUME).abs() < f32::EPSILON);
         feeds.set_volume(1, 0.25);
         feeds.live_or_new(1, || Ok::<_, ()>(())).unwrap();
         feeds.live_or_new(2, || Ok::<_, ()>(())).unwrap();

@@ -173,11 +173,18 @@ ui_people_dialog:
   reason: Reden
   duration: Duur
   ban_title: "%{name} verbannen"
+  volume_title: "Volume van %{name}"
+  volume_label: "Volume"
+  volume_reset: "Herstellen"
+  volume_done: "Klaar"
   ban: Verbannen
 ui_person_menu:
   fetch: Naar mijn kanaal halen
   message: Bericht sturen
   poke_menu: Porren …
+  mute_local: "Dempen voor mij"
+  unmute_local: "Weer horen voor mij"
+  volume_menu: "Volume voor mij (%{pct} %) …"
   poke_title: "%{name} porren"
   poke_label: Bericht
   poke: Porren
@@ -197,6 +204,7 @@ client:
   title_sound: Geluid
   title_screen: Scherm
   title_cinema: Bioscoop
+  title_radio: Systeemgeluid
   title_left: Verbinding verbroken
   title_connected: Verbonden
   connected_to: Verbonden met %{server}.
@@ -267,6 +275,8 @@ ui_sidebar:
   dock: Balk aan schermrand …
   create_channel: Kanaal aanmaken …
   emojis: Eigen emoji's …
+  approvals: "Goedkeuringen …"
+  approvals_pending: "Goedkeuringen (%{count}) …"
   disconnect: Verbreken
   offline: Niet verbonden
   away: Afwezig
@@ -485,6 +495,8 @@ commands:
   delete_board: "Bord verwijderen"
   join_board: "Meedoen"
   watch_board: "Alleen kijken"
+  approvals: "Goedkeuringen"
+  decide_approval: "Goedkeuring"
 session:
   not_connected: "Niet verbonden."
   too_large: "Bericht te groot."
@@ -527,3 +539,33 @@ transfer:
   not_an_image: "Dit is geen afbeelding (toegestaan zijn PNG, JPEG, GIF, WebP en BMP)."
 image:
   invalid_id: "Ongeldige afbeeldings-ID."
+ui_radio:
+  kind: Systeemgeluid
+  system_audio: "Alle systeemgeluid (zonder echo)"
+  share_audio: "Systeemgeluid delen …"
+  stop_sharing: "Delen stoppen"
+  picker_title: "Systeemgeluid delen"
+  picker_hint: "Kies een programma of alle systeemgeluid. Je eigen geluid wordt niet teruggestuurd."
+  unavailable: "Systeemgeluid delen is op dit systeem niet beschikbaar."
+  playing: "speelt"
+  refresh: "Vernieuwen"
+  listen: "Meeluisteren"
+  stop_listening: "Stoppen"
+  listening_badge: "Luistert mee"
+  change_program: "Programma wijzigen …"
+  own_hint: "Alleen het geluid van dit programma gaat naar het kanaal."
+  source_volume: "Volume van deze bron"
+  master_volume: "Systeemgeluid totaal"
+  background_hint: "Blijft doorspelen, ook als je teruggaat naar de chat."
+ui_approvals:
+  title: "Goedkeuringen"
+  loading: "Laden …"
+  empty: "Er klopt niemand aan."
+  hint: "Geweigerde sleutels blijven in de lijst zodat beslissingen later gewijzigd kunnen worden."
+  state_pending: "wachtend"
+  state_allowed: "toegestaan"
+  state_denied: "geweigerd"
+  allow: "Toestaan"
+  deny: "Weigeren"
+  close: "Sluiten"
+  header_badge: "Goedkeuringen (%{count})"

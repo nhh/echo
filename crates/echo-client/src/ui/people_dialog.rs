@@ -7,9 +7,11 @@ use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::form::{Field, Form};
 use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::component::radio::RadioGroup;
+use gpui_kit::component::slider::{Slider, SliderEvent, SliderState};
+use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::{
     App, AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render, SharedString,
-    Window, prelude::FluentBuilder as _,
+    Styled as _, Subscription, Window, div, prelude::FluentBuilder as _,
 };
 use rust_i18n::t;
 
@@ -160,5 +162,108 @@ pub(super) fn open_ban(
                     });
                 },
             ))
+    });
+}
+
+/// Persoenliche Lautstaerke fuer einen Nutzer (echo-129); wirkt sofort im Mixer
+/// und wird beim Schliessen gespeichert.
+pub(crate) struct VolumeForm {
+    slider: Entity<SliderState>,
+    volume: f32,
+    _sub: Subscription,
+}
+
+impl Render for VolumeForm {
+    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let pct = (self.volume * 100.0).round().clamp(0.0, 200.0) as u32;
+        v_flex()
+            .gap_3()
+            .child(
+                h_flex()
+                    .justify_between()
+                    .child(div().text_sm().child(t!("ui_people_dialog.volume_label")))
+                    .child(div().text_sm().child(format!("{pct} %"))),
+            )
+            .child(Slider::new(&self.slider))
+    }
+}
+
+pub(super) fn open_volume(
+    view: Entity<ClientView>,
+    client: u16,
+    name: String,
+    initial: f32,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let initial_pct = (initial * 100.0).round().clamp(0.0, 200.0);
+    let slider = cx.new(|_| {
+        SliderState::new()
+            .min(0.0)
+            .max(200.0)
+            .step(1.0)
+            .default_value(initial_pct)
+    });
+    let form = cx.new(|cx| {
+        let preview_view = view.clone();
+        let sub = cx.subscribe(
+            &slider,
+            move |this: &mut VolumeForm, _, ev: &SliderEvent, cx| {
+                if let SliderEvent::Change(v) = ev {
+                    let vol = (v.start() / 100.0).clamp(0.0, 2.0);
+                    this.volume = vol;
+                    preview_view.update(cx, |v, _| {
+                        v.client_mut().preview_person_volume(client, vol);
+                    });
+                    cx.notify();
+                }
+            },
+        );
+        VolumeForm {
+            slider: slider.clone(),
+            volume: initial.clamp(0.0, 2.0),
+            _sub: sub,
+        }
+    });
+    window.open_dialog(cx, move |dialog, window, cx| {
+        let reset_view = view.clone();
+        let reset_form = form.clone();
+        let save_view = view.clone();
+        let save_form = form.clone();
+        dialog
+            .title(t!("ui_people_dialog.volume_title", name = name))
+            .w(super::dialog_w(DIALOG_W, window))
+            .child(form.clone())
+            .footer(
+                layout::dialog_footer(cx)
+                    .child(
+                        Button::new("voice-vol-reset")
+                            .label(t!("ui_people_dialog.volume_reset"))
+                            .on_click(move |_, window, cx| {
+                                reset_form.update(cx, |f, cx| {
+                                    f.volume = 1.0;
+                                    f.slider.update(cx, |s, cx| s.set_value(100.0, window, cx));
+                                    cx.notify();
+                                });
+                                reset_view.update(cx, |v, _| {
+                                    v.client_mut().preview_person_volume(client, 1.0);
+                                });
+                            }),
+                    )
+                    .child(
+                        Button::new("voice-vol-done")
+                            .primary()
+                            .label(t!("ui_people_dialog.volume_done"))
+                            .on_click(move |_, window, cx| {
+                                let vol = save_form.read(cx).volume;
+                                save_view.update(cx, |v, cx| {
+                                    v.client_mut().set_person_volume(client, vol);
+                                    v.after_change(window, cx);
+                                });
+                                window.close_dialog(cx);
+                            }),
+                    ),
+            )
     });
 }

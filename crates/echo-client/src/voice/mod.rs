@@ -31,6 +31,12 @@ pub trait Voice {
     fn anyone_talking(&self) -> bool;
     /// Ein kurzer Ton zu einer Aktion (echo-65).
     fn play(&mut self, cue: Cue);
+    /// Lautstaerke einer einzelnen Person (0..2, 0 = fuer mich stumm, echo-128/129).
+    fn set_voice_volume(&mut self, _client: u16, _volume: f32) {}
+    /// Lautstaerke einer Musik-/Radio-Quelle (0..1, echo-218).
+    fn set_music_volume(&mut self, _stream_id: u16, _volume: f32) {}
+    /// Vergisst eine Musik-/Radio-Quelle sofort (beim Aufhoeren des Zuhoerens).
+    fn forget_music(&mut self, _stream_id: u16) {}
     /// Ein neuer Server oder keiner: Sprechanzeige und Musik fallen weg.
     fn reset(&mut self);
     /// Die Geraete fuer die Auswahl in den Einstellungen.

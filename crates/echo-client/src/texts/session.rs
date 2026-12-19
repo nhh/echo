@@ -60,6 +60,8 @@ pub fn command(command: Command) -> String {
         Command::DeleteBoard => t!("commands.delete_board"),
         Command::JoinBoard => t!("commands.join_board"),
         Command::WatchBoard => t!("commands.watch_board"),
+        Command::Approvals => t!("commands.approvals"),
+        Command::DecideApproval => t!("commands.decide_approval"),
     }
     .into_owned()
 }
