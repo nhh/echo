@@ -6,25 +6,27 @@
 use std::sync::Arc;
 use std::time::Instant;
 
-use echo_media::video::VideoQuality;
+use echo_media::video::FRAME_RATES;
 use echo_protocol::{CinemaCommand, CinemaStateDto};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::slider::{Slider, SliderEvent, SliderState};
-use gpui_kit::component::{ActiveTheme as _, Disableable as _, Icon, Sizable as _, h_flex, v_flex};
+use gpui_kit::component::{
+    ActiveTheme as _, Disableable as _, Icon, Selectable as _, Sizable as _, h_flex, v_flex,
+};
 use gpui_kit::{
     AnyElement, AnyWindowHandle, App, AppContext as _, Bounds, Context, Entity, FocusHandle,
     Focusable, InteractiveElement as _, IntoElement, KeyDownEvent, MouseButton, MouseMoveEvent,
     ParentElement as _, Render, RenderImage, StatefulInteractiveElement as _, Styled as _,
-    Subscription, TitlebarOptions, WeakEntity, Window, WindowBounds, WindowOptions, div, px, rgb,
-    size,
+    Subscription, TitlebarOptions, WeakEntity, Window, WindowBounds, WindowOptions, div,
+    prelude::FluentBuilder as _, px, rgb, size,
 };
 use rust_i18n::t;
 
 use super::cinema::{
     self, CHROME_OVERLAY_OPACITY, CONTROLS_HIDE_DELAY, ControlsHide, FullscreenSync, SEEK_SCALE,
-    SEEK_STEP_MS, STAGE_BAR_H, STREAM_DOT, StageRole, THEATER_BG, VOLUME_SLIDER_W,
+    SEEK_STEP_MS, STAGE_BAR_H, STREAM_DOT, StageRole, StreamSettings, THEATER_BG, VOLUME_SLIDER_W,
 };
 use super::screen::StageImage;
 use super::typography::Typography as _;
@@ -297,7 +299,7 @@ struct PopoutSnapshot {
     stream: Option<VideoStream>,
     state: Option<CinemaStateDto>,
     image: Option<Arc<RenderImage>>,
-    quality: VideoQuality,
+    stream_cfg: StreamSettings,
     volume: f32,
     muted: bool,
 }
@@ -313,7 +315,11 @@ impl Render for CinemaWindow {
             let stream = cinema::active_stream(&streams, role, watched).cloned();
             let picture = owner.client.stage_picture();
             let state = owner.client.cinema_state();
-            let quality = cinema::stage_quality(owner, role);
+            let stream_cfg = StreamSettings {
+                quality: cinema::stage_quality(owner, role),
+                fps: owner.client.screen_fps(),
+                share_audio: owner.client.screen_share_audio(),
+            };
             let volume = owner.client.cinema_volume();
             let muted = owner.client.cinema_muted();
             let image = self.stage.update(picture, window);
@@ -322,7 +328,7 @@ impl Render for CinemaWindow {
                 stream,
                 state,
                 image,
-                quality,
+                stream_cfg,
                 volume,
                 muted,
             })
@@ -377,10 +383,13 @@ impl Render for CinemaWindow {
                 .into_any_element();
         }
         let bar = self.stage_bar(&snap, false, narrow, cx);
-        let controls = snap
-            .role
-            .has_transport()
-            .then(|| self.transport_bar(&snap, false, narrow, cx));
+        let controls = if snap.role.has_transport() {
+            Some(self.transport_bar(&snap, false, narrow, cx))
+        } else if snap.role == StageRole::Screen && narrow {
+            Some(self.screen_audio_bar(&snap, cx))
+        } else {
+            None
+        };
         root.child(
             v_flex()
                 .size_full()
@@ -497,14 +506,16 @@ impl CinemaWindow {
         }
 
         match snap.role {
-            StageRole::Host => bar.children(self.host_buttons(snap.quality, cx)),
+            StageRole::Host => bar.children(self.host_buttons(snap.stream_cfg, cx)),
             StageRole::Viewer => bar.child(Self::leave_button(cx)),
             StageRole::Screen => bar
+                .when(!narrow, |b| b.child(self.volume_controls(snap, cx)))
                 .child(Self::dock_back_button(cx))
                 .child(Self::fullscreen_button(fullscreen, cx))
                 .child(Self::leave_button(cx)),
             StageRole::OwnScreen => bar
-                .child(self.quality_button(snap.role, snap.quality, cx))
+                .child(Self::share_audio_button(snap.stream_cfg.share_audio, cx))
+                .child(self.quality_button(snap.role, snap.stream_cfg, narrow, cx))
                 .child(Self::dock_back_button(cx))
                 .child(Self::fullscreen_button(fullscreen, cx))
                 .child(Self::stop_screen_button(cx)),
@@ -512,9 +523,9 @@ impl CinemaWindow {
         .into_any_element()
     }
 
-    fn host_buttons(&self, quality: VideoQuality, cx: &mut Context<Self>) -> [AnyElement; 3] {
+    fn host_buttons(&self, cfg: StreamSettings, cx: &mut Context<Self>) -> [AnyElement; 3] {
         [
-            self.quality_button(StageRole::Host, quality, cx),
+            self.quality_button(StageRole::Host, cfg, false, cx),
             Button::new("popout-change-file")
                 .ghost()
                 .small()
@@ -786,10 +797,83 @@ impl CinemaWindow {
             .into_any_element()
     }
 
+    fn screen_audio_bar(&self, snap: &PopoutSnapshot, cx: &mut Context<Self>) -> AnyElement {
+        h_flex()
+            .flex_none()
+            .h(px(STAGE_BAR_H))
+            .px(px(BAR_PAD_X))
+            .justify_end()
+            .items_center()
+            .border_t_1()
+            .border_color(cx.theme().border)
+            .bg(cx.theme().background)
+            .child(self.volume_controls(snap, cx))
+            .into_any_element()
+    }
+
+    fn volume_controls(&self, snap: &PopoutSnapshot, cx: &mut Context<Self>) -> AnyElement {
+        let icon = cinema::volume_icon(snap.volume, snap.muted);
+        let next_muted = !snap.muted;
+        h_flex()
+            .items_center()
+            .gap_1p5()
+            .child(
+                Button::new("popout-mute")
+                    .ghost()
+                    .small()
+                    .icon(icon)
+                    .tooltip(if snap.muted {
+                        t!("ui_cinema.unmute")
+                    } else {
+                        t!("ui_cinema.mute")
+                    })
+                    .on_click(cx.listener(move |v, _, _, cx| {
+                        let _ = v.owner.update(cx, |owner, cx| {
+                            owner.client.set_cinema_muted(next_muted);
+                            cx.notify();
+                        });
+                        cx.notify();
+                    })),
+            )
+            .child(
+                div()
+                    .w(px(VOLUME_SLIDER_W))
+                    .child(Slider::new(&self.volume_slider)),
+            )
+            .into_any_element()
+    }
+
+    fn share_audio_button(enabled: bool, cx: &mut Context<Self>) -> AnyElement {
+        let next = !enabled;
+        Button::new("popout-share-audio")
+            .ghost()
+            .small()
+            .icon(if enabled {
+                IconName::Volume2
+            } else {
+                IconName::VolumeX
+            })
+            .selected(enabled)
+            .tooltip(if enabled {
+                t!("ui_cinema.share_audio_on")
+            } else {
+                t!("ui_cinema.share_audio_off")
+            })
+            .on_click(cx.listener(move |v, _, _, cx| {
+                let _ = v.owner.update(cx, |owner, cx| {
+                    owner.client.set_screen_share_audio(next);
+                    cx.notify();
+                });
+                cx.notify();
+            }))
+            .into_any_element()
+    }
+
     fn quality_button(
         &self,
         role: StageRole,
-        current: VideoQuality,
+        cfg: StreamSettings,
+        narrow: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let owner = self.owner.clone();
@@ -798,7 +882,7 @@ impl CinemaWindow {
             .ghost()
             .small()
             .icon(IconName::SlidersHorizontal)
-            .label(current.label())
+            .label(cinema::quality_button_label(role, cfg, narrow))
             .tooltip(t!("ui_cinema.quality"))
             .dropdown_menu(move |mut menu, _, _| {
                 for &q in cinema::quality_choices(role) {
@@ -806,7 +890,7 @@ impl CinemaWindow {
                     let this = this.clone();
                     menu = menu.item(
                         PopupMenuItem::new(q.label())
-                            .checked(current == q)
+                            .checked(cfg.quality == q)
                             .on_click(move |_, _, cx| {
                                 let _ = owner.update(cx, |v, cx| {
                                     cinema::apply_stage_quality(v, role, q);
@@ -815,6 +899,24 @@ impl CinemaWindow {
                                 let _ = this.update(cx, |_, cx| cx.notify());
                             }),
                     );
+                }
+                if role == StageRole::OwnScreen {
+                    menu = menu.separator();
+                    for fps in FRAME_RATES {
+                        let owner = owner.clone();
+                        let this = this.clone();
+                        menu = menu.item(
+                            PopupMenuItem::new(format!("{fps} fps"))
+                                .checked(cfg.fps == fps)
+                                .on_click(move |_, _, cx| {
+                                    let _ = owner.update(cx, |v, cx| {
+                                        v.client.set_screen_fps(fps);
+                                        cx.notify();
+                                    });
+                                    let _ = this.update(cx, |_, cx| cx.notify());
+                                }),
+                        );
+                    }
                 }
                 menu
             })

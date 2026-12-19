@@ -332,6 +332,8 @@ ui_cinema:
   exit_fullscreen: Salir de pantalla completa (Esc)
   audio_track: Pista de audio
   quality: Calidad del stream
+  share_audio_on: "Compartiendo audio (clic para silenciar)"
+  share_audio_off: "Compartir audio del escritorio/juego"
   action_play: "%{by} reanudó"
   action_pause: "%{by} pausó"
   action_seek: "%{by} saltó a %{time}"

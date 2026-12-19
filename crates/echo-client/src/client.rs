@@ -402,7 +402,7 @@ impl Client {
         if self.connected() {
             self.cinema.watch(None);
             self.screen.watch(None);
-            self.screen.share(&choice.source);
+            self.screen.share(&choice.source, choice.audio_target);
             self.screen.set_preview_own(self.screen.sharing());
         }
     }
@@ -581,12 +581,32 @@ impl Client {
     }
 
     #[must_use]
+    pub fn screen_fps(&self) -> u32 {
+        self.screen.fps()
+    }
+
+    pub fn set_screen_fps(&mut self, fps: u32) {
+        self.screen.set_fps(fps);
+    }
+
+    #[must_use]
+    pub fn screen_share_audio(&self) -> bool {
+        self.screen.share_audio()
+    }
+
+    pub fn set_screen_share_audio(&mut self, on: bool) {
+        self.screen.set_share_audio(on);
+    }
+
+    #[must_use]
     pub fn cinema_volume(&self) -> f32 {
         self.cinema.volume()
     }
 
     pub fn set_cinema_volume(&mut self, volume: f32) {
         self.cinema.set_volume(volume);
+        self.screen
+            .set_playback_volume(self.cinema.volume(), self.cinema.muted());
     }
 
     #[must_use]
@@ -596,6 +616,8 @@ impl Client {
 
     pub fn set_cinema_muted(&mut self, muted: bool) {
         self.cinema.set_muted(muted);
+        self.screen
+            .set_playback_volume(self.cinema.volume(), self.cinema.muted());
     }
 
     fn forget_vanished_cinema(&mut self, snapshot: &ServerSnapshot) {

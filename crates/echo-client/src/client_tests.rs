@@ -554,15 +554,32 @@ fn status_line_and_connect_defaults() {
 }
 
 /// Was der Client vom Bildschirm will.
-#[derive(Default)]
 struct ScreenLog {
     shared: RefCell<Vec<crate::screen::ScreenSource>>,
     sharing: Cell<bool>,
     previewing_own: Cell<bool>,
     quality: Cell<echo_media::video::VideoQuality>,
+    fps: Cell<u32>,
+    share_audio: Cell<bool>,
     keyframes: RefCell<Vec<u16>>,
     watching: Cell<Option<u16>>,
     errors: RefCell<Vec<String>>,
+}
+
+impl Default for ScreenLog {
+    fn default() -> Self {
+        Self {
+            shared: RefCell::new(Vec::new()),
+            sharing: Cell::new(false),
+            previewing_own: Cell::new(false),
+            quality: Cell::new(echo_media::video::VideoQuality::default()),
+            fps: Cell::new(echo_media::video::STANDARD_FPS),
+            share_audio: Cell::new(true),
+            keyframes: RefCell::new(Vec::new()),
+            watching: Cell::new(None),
+            errors: RefCell::new(Vec::new()),
+        }
+    }
 }
 
 struct FakeScreen(Rc<ScreenLog>);
@@ -572,10 +589,15 @@ impl Screen for FakeScreen {
         vec![ScreenChoice {
             label: "Bildschirm 1".into(),
             source: crate::screen::ScreenSource::Primary,
+            audio_target: Some(crate::screen::LoopbackTarget::SystemWithoutEcho),
         }]
     }
 
-    fn share(&mut self, source: &crate::screen::ScreenSource) {
+    fn share(
+        &mut self,
+        source: &crate::screen::ScreenSource,
+        _audio_target: Option<crate::screen::LoopbackTarget>,
+    ) {
         self.0.shared.borrow_mut().push(source.clone());
         self.0.sharing.set(true);
     }
@@ -599,6 +621,22 @@ impl Screen for FakeScreen {
 
     fn set_quality(&mut self, quality: echo_media::video::VideoQuality) {
         self.0.quality.set(quality);
+    }
+
+    fn fps(&self) -> u32 {
+        self.0.fps.get()
+    }
+
+    fn set_fps(&mut self, fps: u32) {
+        self.0.fps.set(fps);
+    }
+
+    fn share_audio(&self) -> bool {
+        self.0.share_audio.get()
+    }
+
+    fn set_share_audio(&mut self, on: bool) {
+        self.0.share_audio.set(on);
     }
 
     fn watch(&mut self, stream: Option<u16>) {
@@ -700,6 +738,12 @@ fn own_screen_stream_can_be_previewed_on_stage() {
         h.client.screen_quality(),
         echo_media::video::VideoQuality::Source
     );
+    assert_eq!(h.client.screen_fps(), echo_media::video::STANDARD_FPS);
+    h.client.set_screen_fps(60);
+    assert_eq!(h.client.screen_fps(), 60);
+    assert!(h.client.screen_share_audio());
+    h.client.set_screen_share_audio(false);
+    assert!(!h.client.screen_share_audio());
     assert!(h.client.stage_picture().is_some());
     assert!(h.client.cinema_state().is_none());
 

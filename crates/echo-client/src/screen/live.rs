@@ -5,13 +5,15 @@ use std::sync::Arc;
 use std::sync::mpsc;
 
 use echo_core::Session;
+use echo_devices::audio::LoopbackTarget;
 use echo_devices::video::{ScreenSource, list_monitors, list_windows, screen_label};
-use echo_media::video::{DecodedPicture, VideoQuality};
+use echo_media::video::{DecodedPicture, STANDARD_FPS, VideoQuality};
 use echo_protocol::StreamKind;
 
-use super::sender::Sharing;
+use super::sender::{Sharing, StartConfig};
 use super::viewer::Viewer;
 use super::{Screen, ScreenChoice};
+use crate::cinema::CinemaAudioOut;
 use crate::voice::WakeCell;
 
 /// So lang darf ein Fenstertitel in der Auswahl sein.
@@ -20,12 +22,17 @@ const MAX_TITLE: usize = 60;
 pub struct LiveScreen {
     session: Session,
     runtime: tokio::runtime::Handle,
+    audio_out: Arc<dyn CinemaAudioOut>,
     wake: Arc<WakeCell>,
     sharing: Option<Sharing>,
     viewer: Viewer,
     watching: Option<u16>,
     previewing_own: bool,
     quality: VideoQuality,
+    fps: u32,
+    share_audio: bool,
+    playback_volume: f32,
+    playback_muted: bool,
     errors: mpsc::Sender<String>,
     error_inbox: mpsc::Receiver<String>,
 }
@@ -42,20 +49,38 @@ impl std::fmt::Debug for LiveScreen {
 impl LiveScreen {
     /// Haengt sich an die Session; aufgenommen wird erst mit `share`.
     #[must_use]
-    pub fn new(session: Session, runtime: tokio::runtime::Handle, wake: Arc<WakeCell>) -> Self {
+    pub fn new(
+        session: Session,
+        runtime: tokio::runtime::Handle,
+        audio_out: Arc<dyn CinemaAudioOut>,
+        wake: Arc<WakeCell>,
+    ) -> Self {
         let (errors, error_inbox) = mpsc::channel();
         let viewer = Viewer::new(&session, Arc::clone(&wake));
         Self {
             session,
             runtime,
+            audio_out,
             wake,
             sharing: None,
             viewer,
             watching: None,
             previewing_own: false,
             quality: VideoQuality::default(),
+            fps: STANDARD_FPS,
+            share_audio: true,
+            playback_volume: 1.0,
+            playback_muted: false,
             errors,
             error_inbox,
+        }
+    }
+
+    fn effective_volume(&self) -> f32 {
+        if self.playback_muted {
+            0.0
+        } else {
+            self.playback_volume
         }
     }
 }
@@ -77,20 +102,27 @@ impl Screen for LiveScreen {
         let screens = monitors.iter().enumerate().map(|(at, m)| ScreenChoice {
             label: screen_label(at, m),
             source: ScreenSource::Monitor(m.id.clone()),
+            audio_target: Some(LoopbackTarget::SystemWithoutEcho),
         });
         let windows = windows.into_iter().map(|w| ScreenChoice {
             label: short(&w.title),
             source: ScreenSource::Window(w.handle),
+            audio_target: Some(LoopbackTarget::Program(w.process_id)),
         });
         screens.chain(windows).collect()
     }
 
-    fn share(&mut self, source: &ScreenSource) {
+    fn share(&mut self, source: &ScreenSource, audio_target: Option<LoopbackTarget>) {
         self.sharing = None;
         self.previewing_own = false;
         match Sharing::start(
-            source,
-            self.quality,
+            StartConfig {
+                source,
+                audio_target,
+                quality: self.quality,
+                fps: self.fps,
+                share_audio: self.share_audio,
+            },
             &self.session,
             &self.runtime,
             self.errors.clone(),
@@ -129,6 +161,37 @@ impl Screen for LiveScreen {
         }
     }
 
+    fn fps(&self) -> u32 {
+        self.fps
+    }
+
+    fn set_fps(&mut self, fps: u32) {
+        let fps = fps.max(1);
+        self.fps = fps;
+        if let Some(sharing) = &mut self.sharing {
+            sharing.set_fps(fps);
+        }
+    }
+
+    fn share_audio(&self) -> bool {
+        self.share_audio
+    }
+
+    fn set_share_audio(&mut self, on: bool) {
+        self.share_audio = on;
+        if let Some(sharing) = &self.sharing {
+            sharing.set_share_audio(on);
+        }
+    }
+
+    fn set_playback_volume(&mut self, volume: f32, muted: bool) {
+        self.playback_volume = volume.clamp(0.0, 1.0);
+        self.playback_muted = muted;
+        if let Some(id) = self.watching {
+            self.audio_out.set_volume(id, self.effective_volume());
+        }
+    }
+
     fn watch(&mut self, stream: Option<u16>) {
         if stream.is_some() {
             self.set_preview_own(false);
@@ -136,7 +199,13 @@ impl Screen for LiveScreen {
         if self.watching == stream {
             return;
         }
+        if let Some(prev) = self.watching {
+            self.audio_out.forget(prev);
+        }
         self.watching = stream;
+        if let Some(id) = stream {
+            self.audio_out.set_volume(id, self.effective_volume());
+        }
         self.viewer.watch(stream);
         let watched = self.session.watch(StreamKind::Screen, stream.unwrap_or(0));
         let errors = self.errors.clone();

@@ -332,6 +332,8 @@ ui_cinema:
   exit_fullscreen: Volledig scherm sluiten (Esc)
   audio_track: Audiospoor
   quality: Streamkwaliteit
+  share_audio_on: "Geluid wordt gedeeld (klik om te dempen)"
+  share_audio_off: "Desktop-/gamegeluid delen"
   action_play: "%{by} hervatte"
   action_pause: "%{by} pauzeerde"
   action_seek: "%{by} sprong naar %{time}"

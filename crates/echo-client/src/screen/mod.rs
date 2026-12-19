@@ -9,8 +9,9 @@ mod viewer;
 
 use std::sync::Arc;
 
+pub use echo_devices::audio::LoopbackTarget;
 pub use echo_devices::video::ScreenSource;
-pub use echo_media::video::{DecodedPicture, VideoQuality};
+pub use echo_media::video::{DecodedPicture, STANDARD_FPS, VideoQuality};
 
 pub use self::live::LiveScreen;
 
@@ -19,6 +20,9 @@ pub use self::live::LiveScreen;
 pub struct ScreenChoice {
     pub label: String,
     pub source: ScreenSource,
+    /// Welcher Ton beim Teilen mitgenommen wird (System ohne echo bei einem
+    /// Monitor, Programm-Prozess bei einem Fenster).
+    pub audio_target: Option<LoopbackTarget>,
 }
 
 /// Was die Oberflaeche vom Bildschirm will und liest. Nichts davon wartet
@@ -27,7 +31,7 @@ pub trait Screen {
     /// Bildschirme und Fenster zur Wahl; leer, wo es keine Aufnahme gibt.
     fn sources(&self) -> Vec<ScreenChoice>;
     /// Beginnt zu teilen; ein laufendes Teilen endet vorher.
-    fn share(&mut self, source: &ScreenSource);
+    fn share(&mut self, source: &ScreenSource, audio_target: Option<LoopbackTarget>);
     fn stop_sharing(&mut self);
     fn sharing(&self) -> bool;
     /// Ein Zuschauer braucht ein ganzes Bild vom eigenen Stream.
@@ -38,6 +42,20 @@ pub trait Screen {
     }
     /// Stellt die Sendequalitaet des eigenen Bildschirms um (gilt sofort).
     fn set_quality(&mut self, _quality: VideoQuality) {}
+    /// Gewaehlte Bildrate fuer den eigenen Bildschirm (`15`, `30` oder `60`).
+    fn fps(&self) -> u32 {
+        STANDARD_FPS
+    }
+    /// Stellt die Bildrate des eigenen Bildschirms um (gilt sofort).
+    fn set_fps(&mut self, _fps: u32) {}
+    /// Ob beim Teilen des eigenen Bildschirms Ton mitgesendet wird.
+    fn share_audio(&self) -> bool {
+        true
+    }
+    /// Schaltet den mitgeteilten Desktop-/Spielton im laufenden Stream um.
+    fn set_share_audio(&mut self, _on: bool) {}
+    /// Stellt die Wiedergabelautstaerke fuer einen beobachteten Bildschirm-Stream ein.
+    fn set_playback_volume(&mut self, _volume: f32, _muted: bool) {}
     /// Schaut diesem Bildschirm-Stream zu, `None` = keinem.
     fn watch(&mut self, stream: Option<u16>);
     fn watching(&self) -> Option<u16>;
@@ -53,11 +71,25 @@ pub trait Screen {
 
 /// Ohne Bildschirm: nichts zu teilen, nichts zu sehen; gemerkt wird nur,
 /// wem man zuschaut.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct NoScreen {
     watching: Option<u16>,
     previewing_own: bool,
     quality: VideoQuality,
+    fps: u32,
+    share_audio: bool,
+}
+
+impl Default for NoScreen {
+    fn default() -> Self {
+        Self {
+            watching: None,
+            previewing_own: bool::default(),
+            quality: VideoQuality::default(),
+            fps: STANDARD_FPS,
+            share_audio: true,
+        }
+    }
 }
 
 impl Screen for NoScreen {
@@ -65,7 +97,7 @@ impl Screen for NoScreen {
         Vec::new()
     }
 
-    fn share(&mut self, _source: &ScreenSource) {}
+    fn share(&mut self, _source: &ScreenSource, _audio_target: Option<LoopbackTarget>) {}
 
     fn stop_sharing(&mut self) {}
 
@@ -81,6 +113,22 @@ impl Screen for NoScreen {
 
     fn set_quality(&mut self, quality: VideoQuality) {
         self.quality = quality;
+    }
+
+    fn fps(&self) -> u32 {
+        self.fps
+    }
+
+    fn set_fps(&mut self, fps: u32) {
+        self.fps = fps;
+    }
+
+    fn share_audio(&self) -> bool {
+        self.share_audio
+    }
+
+    fn set_share_audio(&mut self, on: bool) {
+        self.share_audio = on;
     }
 
     fn watch(&mut self, stream: Option<u16>) {
@@ -115,7 +163,10 @@ mod tests {
     #[test]
     fn no_screen_only_remembers_whom_it_watches() {
         let mut screen = NoScreen::default();
-        screen.share(&ScreenSource::Primary);
+        screen.share(
+            &ScreenSource::Primary,
+            Some(LoopbackTarget::SystemWithoutEcho),
+        );
         screen.keyframe_requested(3);
         assert!(!screen.sharing() && screen.sources().is_empty());
         screen.watch(Some(7));
@@ -127,6 +178,13 @@ mod tests {
         assert_eq!(screen.quality(), VideoQuality::P1080);
         screen.set_quality(VideoQuality::P720);
         assert_eq!(screen.quality(), VideoQuality::P720);
+        assert_eq!(screen.fps(), STANDARD_FPS);
+        screen.set_fps(60);
+        assert_eq!(screen.fps(), 60);
+        assert!(screen.share_audio());
+        screen.set_share_audio(false);
+        assert!(!screen.share_audio());
+        screen.set_playback_volume(0.5, false);
         screen.stop_sharing();
         assert!(screen.picture().is_none() && screen.poll().is_none());
     }

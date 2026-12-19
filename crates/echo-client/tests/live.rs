@@ -230,6 +230,7 @@ fn a_shared_screen_arrives_decoded_at_the_viewer() {
     let mut screen = LiveScreen::new(
         bob_start.session.clone(),
         setup.runtime.handle().clone(),
+        Arc::new(echo_client::cinema::NoCinemaAudio),
         WakeCell::new(),
     );
     let uplink = setup
@@ -286,9 +287,16 @@ fn the_own_screen_is_captured_encoded_and_seen() {
     until_present(&bob, "Alice");
 
     let handle = setup.runtime.handle().clone();
-    let mut sender = LiveScreen::new(alice_start.session.clone(), handle.clone(), WakeCell::new());
-    let mut viewer = LiveScreen::new(bob_start.session.clone(), handle, WakeCell::new());
-    sender.share(&ScreenSource::Primary);
+    let audio: Arc<dyn echo_client::cinema::CinemaAudioOut> =
+        Arc::new(echo_client::cinema::NoCinemaAudio);
+    let mut sender = LiveScreen::new(
+        alice_start.session.clone(),
+        handle.clone(),
+        Arc::clone(&audio),
+        WakeCell::new(),
+    );
+    let mut viewer = LiveScreen::new(bob_start.session.clone(), handle, audio, WakeCell::new());
+    sender.share(&ScreenSource::Primary, None);
     if let Some(error) = sender.poll() {
         eprintln!("kein Bildschirm, uebersprungen: {error}");
         return;

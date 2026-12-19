@@ -7,7 +7,7 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use echo_media::video::VideoQuality;
+use echo_media::video::{FRAME_RATES, VideoQuality};
 use echo_protocol::{CinemaActionDto, CinemaCommand, CinemaStateDto};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants};
@@ -535,13 +535,17 @@ fn render_stage(
     let muted = view.client.cinema_muted();
     let watched = view.client.watched_stream();
     let stream = active_stream(streams, role, watched);
-    let quality = stage_quality(view, role);
+    let stream_cfg = StreamSettings {
+        quality: stage_quality(view, role),
+        fps: view.client.screen_fps(),
+        share_audio: view.client.screen_share_audio(),
+    };
     if popped_out {
         return Some(popped_out_stage(
             stream,
             state.as_ref(),
             role,
-            quality,
+            stream_cfg,
             narrow,
             cx,
         ));
@@ -564,7 +568,7 @@ fn render_stage(
             state: state.as_ref(),
             image,
             role,
-            quality,
+            stream_cfg,
             volume,
             muted,
             layout,
@@ -618,12 +622,20 @@ impl StageLayout {
     }
 }
 
+/// Aktuelle Sende-Einstellungen fuer Film-Host oder eigenen Bildschirm/Spiel.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct StreamSettings {
+    pub(super) quality: VideoQuality,
+    pub(super) fps: u32,
+    pub(super) share_audio: bool,
+}
+
 struct StageProps<'a> {
     stream: Option<&'a VideoStream>,
     state: Option<&'a CinemaStateDto>,
     image: Option<Arc<RenderImage>>,
     role: StageRole,
-    quality: VideoQuality,
+    stream_cfg: StreamSettings,
     volume: f32,
     muted: bool,
     layout: StageLayout,
@@ -636,11 +648,23 @@ fn popped_out_stage(
     stream: Option<&VideoStream>,
     state: Option<&CinemaStateDto>,
     role: StageRole,
-    quality: VideoQuality,
+    stream_cfg: StreamSettings,
     narrow: bool,
     cx: &mut Context<ClientView>,
 ) -> AnyElement {
-    let header = stage_bar_content(stream, state, role, quality, false, narrow, false, cx);
+    let header = stage_bar_content(
+        &StageBarInput {
+            stream,
+            state,
+            role,
+            stream_cfg,
+            volume: None,
+            fullscreen: false,
+            narrow,
+            show_window_actions: false,
+        },
+        cx,
+    );
     let card = v_flex()
         .flex_1()
         .min_h_0()
@@ -698,7 +722,13 @@ fn stage(props: &StageProps<'_>, cx: &mut Context<ClientView>) -> AnyElement {
         return fullscreen_stage(props, canvas, cx);
     }
     let bar = stage_bar(props, cx);
-    let controls = props.role.has_transport().then(|| transport_bar(props, cx));
+    let controls = if props.role.has_transport() {
+        Some(transport_bar(props, cx))
+    } else if props.role == StageRole::Screen && props.layout.is_narrow() {
+        Some(screen_audio_bar(props, cx))
+    } else {
+        None
+    };
     v_flex()
         .id("cinema-stage")
         .flex_1()
@@ -766,30 +796,45 @@ fn fullscreen_stage(
         .into_any_element()
 }
 
+struct StageBarInput<'a> {
+    stream: Option<&'a VideoStream>,
+    state: Option<&'a CinemaStateDto>,
+    role: StageRole,
+    stream_cfg: StreamSettings,
+    volume: Option<(f32, bool, &'a Entity<SliderState>)>,
+    fullscreen: bool,
+    narrow: bool,
+    show_window_actions: bool,
+}
+
 fn stage_bar(props: &StageProps<'_>, cx: &mut Context<ClientView>) -> AnyElement {
+    let show_header_volume = props.role == StageRole::Screen && !props.layout.is_narrow();
     stage_bar_content(
-        props.stream,
-        props.state,
-        props.role,
-        props.quality,
-        props.layout.is_fullscreen(),
-        props.layout.is_narrow(),
-        true,
+        &StageBarInput {
+            stream: props.stream,
+            state: props.state,
+            role: props.role,
+            stream_cfg: props.stream_cfg,
+            volume: show_header_volume.then_some((props.volume, props.muted, props.volume_slider)),
+            fullscreen: props.layout.is_fullscreen(),
+            narrow: props.layout.is_narrow(),
+            show_window_actions: true,
+        },
         cx,
     )
 }
 
-#[allow(clippy::too_many_arguments)]
-fn stage_bar_content(
-    stream: Option<&VideoStream>,
-    state: Option<&CinemaStateDto>,
-    role: StageRole,
-    quality: VideoQuality,
-    fullscreen: bool,
-    narrow: bool,
-    show_window_actions: bool,
-    cx: &mut Context<ClientView>,
-) -> AnyElement {
+fn stage_bar_content(input: &StageBarInput<'_>, cx: &mut Context<ClientView>) -> AnyElement {
+    let StageBarInput {
+        stream,
+        state,
+        role,
+        stream_cfg,
+        volume,
+        fullscreen,
+        narrow,
+        show_window_actions,
+    } = *input;
     let paused = state.is_some_and(|s| s.paused);
     let title = stage_title(stream, state, role);
     let icon = stage_icon(stream, role);
@@ -841,17 +886,21 @@ fn stage_bar_content(
     }
 
     match role {
-        StageRole::Host => bar.children(host_buttons(quality, cx)),
+        StageRole::Host => bar.children(host_buttons(stream_cfg, cx)),
         StageRole::Viewer => bar.child(leave_button(cx)),
-        // Ohne Transportleiste stehen Pop-out und Vollbild hier oben.
+        // Ohne Transportleiste stehen Lautstaerke, Pop-out und Vollbild hier oben.
         StageRole::Screen => bar
+            .when_some(volume, |b, (vol, muted, slider)| {
+                b.child(volume_controls(vol, muted, slider, cx))
+            })
             .when(show_window_actions, |b| {
                 b.child(pop_out_button(cx))
                     .child(fullscreen_button(fullscreen, cx))
             })
             .child(leave_button(cx)),
         StageRole::OwnScreen => bar
-            .child(quality_button(role, quality, cx))
+            .child(share_audio_button(stream_cfg.share_audio, cx))
+            .child(quality_button(role, stream_cfg, narrow, cx))
             .child(own_screen_overview_button(cx))
             .when(show_window_actions, |b| {
                 b.child(pop_out_button(cx))
@@ -877,9 +926,9 @@ pub(super) fn action_pill(action: &CinemaActionDto, cx: &App) -> AnyElement {
 }
 
 /// Qualitaet, Uebersicht, anderer Film, beenden.
-fn host_buttons(quality: VideoQuality, cx: &mut Context<ClientView>) -> [AnyElement; 4] {
+fn host_buttons(stream_cfg: StreamSettings, cx: &mut Context<ClientView>) -> [AnyElement; 4] {
     [
-        quality_button(StageRole::Host, quality, cx),
+        quality_button(StageRole::Host, stream_cfg, false, cx),
         Button::new("cinema-overview")
             .ghost()
             .small()
@@ -1165,10 +1214,57 @@ fn playback_buttons(props: &StageProps<'_>, cx: &mut Context<ClientView>) -> Any
         .into_any_element()
 }
 
-fn right_transport_controls(props: &StageProps<'_>, cx: &mut Context<ClientView>) -> AnyElement {
-    let icon = volume_icon(props.volume, props.muted);
-    let next_muted = !props.muted;
+/// Schmale Lautstaerkeleiste fuer beobachtete Bildschirm-/Spielestreams auf Mobile.
+fn screen_audio_bar(props: &StageProps<'_>, cx: &mut Context<ClientView>) -> AnyElement {
+    h_flex()
+        .flex_none()
+        .h(px(STAGE_BAR_H))
+        .px(super::app_inset(true))
+        .justify_end()
+        .items_center()
+        .border_t_1()
+        .border_color(cx.theme().border)
+        .bg(cx.theme().background)
+        .child(volume_controls(
+            props.volume,
+            props.muted,
+            props.volume_slider,
+            cx,
+        ))
+        .into_any_element()
+}
 
+fn volume_controls(
+    volume: f32,
+    muted: bool,
+    slider: &Entity<SliderState>,
+    cx: &mut Context<ClientView>,
+) -> AnyElement {
+    let icon = volume_icon(volume, muted);
+    let next_muted = !muted;
+    h_flex()
+        .items_center()
+        .gap_1p5()
+        .child(
+            Button::new("cinema-mute")
+                .ghost()
+                .small()
+                .icon(icon)
+                .tooltip(if muted {
+                    t!("ui_cinema.unmute")
+                } else {
+                    t!("ui_cinema.mute")
+                })
+                .on_click(cx.listener(move |v, _, _, cx| {
+                    v.client.set_cinema_muted(next_muted);
+                    cx.notify();
+                })),
+        )
+        .child(div().w(px(VOLUME_SLIDER_W)).child(Slider::new(slider)))
+        .into_any_element()
+}
+
+fn right_transport_controls(props: &StageProps<'_>, cx: &mut Context<ClientView>) -> AnyElement {
     let mut right = h_flex().items_center().gap_2();
     if let Some(state) = props.state
         && !state.audio_tracks.is_empty()
@@ -1177,31 +1273,12 @@ fn right_transport_controls(props: &StageProps<'_>, cx: &mut Context<ClientView>
     }
 
     right
-        .child(
-            h_flex()
-                .items_center()
-                .gap_1p5()
-                .child(
-                    Button::new("cinema-mute")
-                        .ghost()
-                        .small()
-                        .icon(icon)
-                        .tooltip(if props.muted {
-                            t!("ui_cinema.unmute")
-                        } else {
-                            t!("ui_cinema.mute")
-                        })
-                        .on_click(cx.listener(move |v, _, _, cx| {
-                            v.client.set_cinema_muted(next_muted);
-                            cx.notify();
-                        })),
-                )
-                .child(
-                    div()
-                        .w(px(VOLUME_SLIDER_W))
-                        .child(Slider::new(props.volume_slider)),
-                ),
-        )
+        .child(volume_controls(
+            props.volume,
+            props.muted,
+            props.volume_slider,
+            cx,
+        ))
         .child(pop_out_button(cx))
         .child(fullscreen_button(props.layout.is_fullscreen(), cx))
         .into_any_element()
@@ -1314,12 +1391,48 @@ pub(super) fn apply_stage_quality(view: &mut ClientView, role: StageRole, qualit
     }
 }
 
+/// Beschriftung fuer den Qualitaets-/(FPS-)Knopf: beim eigenen Bildschirm
+/// zeigt er zusaetzlich die Bildrate (`1080p · 60 fps`).
+pub(super) fn quality_button_label(role: StageRole, cfg: StreamSettings, narrow: bool) -> String {
+    match role {
+        StageRole::OwnScreen if narrow => format!("{} · {}", cfg.quality.label(), cfg.fps),
+        StageRole::OwnScreen => format!("{} · {} fps", cfg.quality.label(), cfg.fps),
+        _ => cfg.quality.label().to_owned(),
+    }
+}
+
+/// Schaltet den mitgeteilten Desktop-/Spielton im eigenen Stream an oder aus.
+fn share_audio_button(enabled: bool, cx: &mut Context<ClientView>) -> AnyElement {
+    let next = !enabled;
+    Button::new("cinema-share-audio")
+        .ghost()
+        .small()
+        .icon(if enabled {
+            IconName::Volume2
+        } else {
+            IconName::VolumeX
+        })
+        .selected(enabled)
+        .tooltip(if enabled {
+            t!("ui_cinema.share_audio_on")
+        } else {
+            t!("ui_cinema.share_audio_off")
+        })
+        .on_click(cx.listener(move |v, _, _, cx| {
+            v.client.set_screen_share_audio(next);
+            v.notify_popout(cx);
+            cx.notify();
+        }))
+        .into_any_element()
+}
+
 fn quality_button(
     role: StageRole,
-    current: VideoQuality,
+    cfg: StreamSettings,
+    narrow: bool,
     cx: &mut Context<ClientView>,
 ) -> AnyElement {
-    let label = current.label();
+    let label = quality_button_label(role, cfg, narrow);
     let view = cx.entity();
     Button::new("cinema-quality")
         .ghost()
@@ -1332,7 +1445,7 @@ fn quality_button(
                 let view = view.clone();
                 menu = menu.item(
                     PopupMenuItem::new(q.label())
-                        .checked(current == q)
+                        .checked(cfg.quality == q)
                         .on_click(move |_, _, cx| {
                             view.update(cx, |v, cx| {
                                 apply_stage_quality(v, role, q);
@@ -1341,6 +1454,23 @@ fn quality_button(
                             });
                         }),
                 );
+            }
+            if role == StageRole::OwnScreen {
+                menu = menu.separator();
+                for fps in FRAME_RATES {
+                    let view = view.clone();
+                    menu = menu.item(
+                        PopupMenuItem::new(format!("{fps} fps"))
+                            .checked(cfg.fps == fps)
+                            .on_click(move |_, _, cx| {
+                                view.update(cx, |v, cx| {
+                                    v.client.set_screen_fps(fps);
+                                    v.notify_popout(cx);
+                                    cx.notify();
+                                });
+                            }),
+                    );
+                }
             }
             menu
         })

@@ -123,15 +123,16 @@ fn run(args: &Args) -> anyhow::Result<ExitCode> {
     })?;
     let session_wake = Arc::clone(&wake);
     started.session.on_change(move || session_wake.wake());
-    let screen = LiveScreen::new(
-        started.session.clone(),
-        runtime.handle().clone(),
-        Arc::clone(&wake),
-    );
     let audio_out = cinema_audio
         .lock()
         .take()
         .unwrap_or_else(|| Arc::new(echo_client::cinema::NoCinemaAudio));
+    let screen = LiveScreen::new(
+        started.session.clone(),
+        runtime.handle().clone(),
+        Arc::clone(&audio_out),
+        Arc::clone(&wake),
+    );
     let cinema = LiveCinema::new(
         started.session.clone(),
         runtime.handle().clone(),

@@ -332,6 +332,8 @@ ui_cinema:
   exit_fullscreen: Vollbild beenden (Esc)
   audio_track: Tonspur
   quality: Stream-Qualität
+  share_audio_on: "Ton wird geteilt (zum Stummschalten klicken)"
+  share_audio_off: "Desktop-/Spielton teilen"
   action_play: "%{by} spielt ab"
   action_pause: "%{by} hat pausiert"
   action_seek: "%{by} spult zu %{time}"

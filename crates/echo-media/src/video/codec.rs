@@ -1,7 +1,7 @@
 //! H.264 mit rusty_h264: Constrained Baseline, ohne Lookahead, ein Bild
 //! hinein, ein Paket heraus, ohne Verzoegerung (echo-234).
 
-use rusty_h264::{Decoder, Encoder, EncoderConfig, YuvPlanes};
+use rusty_h264::{Decoder, Encoder, EncoderConfig, YuvPlanes, set_turbo};
 
 use super::convert::{I420, i420_to_bgra};
 use super::quality::{KEYFRAME_INTERVAL, VideoSize, bitrate};
@@ -28,35 +28,45 @@ pub struct EncodedPicture {
 pub struct VideoEncoder {
     encoder: Encoder,
     size: VideoSize,
+    fps: u32,
 }
 
 impl std::fmt::Debug for VideoEncoder {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("VideoEncoder")
             .field("size", &self.size)
+            .field("fps", &self.fps)
             .finish_non_exhaustive()
     }
 }
 
 impl VideoEncoder {
     pub fn new(size: VideoSize, fps: u32) -> Result<Self, VideoError> {
+        let fps = fps.max(1);
+        // P16x16-Fast-Partition (~1,8x schnellerer Echtzeit-Encode fuer 60-fps-Spiele).
+        set_turbo(true);
         let (width, height) = (size.width as usize, size.height as usize);
         let mut config = EncoderConfig::baseline(width, height);
-        let keyint = u32::try_from(KEYFRAME_INTERVAL.as_secs()).unwrap_or(u32::MAX) * fps.max(1);
+        let keyint = u32::try_from(KEYFRAME_INTERVAL.as_secs()).unwrap_or(u32::MAX) * fps;
         config.gop_size = keyint;
         config.min_keyint = keyint;
         #[allow(clippy::cast_precision_loss)]
         {
-            config.framerate = fps.max(1) as f32;
+            config.framerate = fps as f32;
         }
         config.bitrate = bitrate(size, fps);
         let encoder = Encoder::new(config).map_err(|e| VideoError::Encode(e.to_string()))?;
-        Ok(Self { encoder, size })
+        Ok(Self { encoder, size, fps })
     }
 
     #[must_use]
     pub fn size(&self) -> VideoSize {
         self.size
+    }
+
+    #[must_use]
+    pub fn fps(&self) -> u32 {
+        self.fps
     }
 
     /// Das naechste Bild wird ein Keyframe; ein Zuschauer kam dazu oder hat

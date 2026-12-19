@@ -15,7 +15,7 @@ pub const FRAME_RATES: [u32; 3] = [15, 30, 60];
 pub const KEYFRAME_INTERVAL: Duration = Duration::from_secs(2);
 
 const MIN_BITRATE: u64 = 1_500_000;
-const MAX_BITRATE: u64 = 8_000_000;
+const MAX_BITRATE: u64 = 12_000_000;
 /// Bits je Pixel und Bild mal 100, wie `H264Encoder.SuggestBitrate` in C#.
 const BITS_PER_PIXEL_PERCENT: u64 = 12;
 
@@ -160,7 +160,7 @@ mod tests {
             height: 1080,
         };
         assert_eq!(bitrate(p1080, 30), 7_464_960);
-        assert_eq!(bitrate(p1080, 60), 8_000_000);
+        assert_eq!(bitrate(p1080, 60), 12_000_000);
         assert_eq!(
             bitrate(
                 VideoSize {

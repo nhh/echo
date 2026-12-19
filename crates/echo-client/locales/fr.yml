@@ -332,6 +332,8 @@ ui_cinema:
   exit_fullscreen: Quitter le plein écran (Échap)
   audio_track: Piste audio
   quality: Qualité du flux
+  share_audio_on: "Partage de l’audio actif (cliquer pour couper)"
+  share_audio_off: "Partager l’audio du bureau/jeu"
   action_play: "%{by} a repris"
   action_pause: "%{by} a mis en pause"
   action_seek: "%{by} a sauté à %{time}"

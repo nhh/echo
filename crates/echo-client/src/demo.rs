@@ -15,7 +15,7 @@ use time::macros::time;
 use time::{OffsetDateTime, Time};
 
 use crate::link::{Action, Link};
-use crate::screen::{DecodedPicture, Screen, ScreenChoice, ScreenSource};
+use crate::screen::{DecodedPicture, LoopbackTarget, Screen, ScreenChoice, ScreenSource};
 use crate::settings::Settings;
 use crate::voice::{AudioDevice, Cue, Direction, Voice};
 
@@ -909,7 +909,7 @@ impl Screen for DemoScreen {
         Vec::new()
     }
 
-    fn share(&mut self, _source: &ScreenSource) {}
+    fn share(&mut self, _source: &ScreenSource, _audio_target: Option<LoopbackTarget>) {}
 
     fn stop_sharing(&mut self) {}
 

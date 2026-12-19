@@ -332,6 +332,8 @@ ui_cinema:
   exit_fullscreen: Exit fullscreen (Esc)
   audio_track: Audio track
   quality: Stream quality
+  share_audio_on: "Sharing audio (click to mute)"
+  share_audio_off: "Share desktop/game audio"
   action_play: "%{by} resumed"
   action_pause: "%{by} paused"
   action_seek: "%{by} jumped to %{time}"
