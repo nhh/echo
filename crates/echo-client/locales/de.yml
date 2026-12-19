@@ -256,7 +256,6 @@ ui_settings:
   apply: Übernehmen
 ui_sidebar:
   channels: Kanäle
-  chat: Chat
   unpin: Nicht mehr anheften
   pin: "Anheften: bleibt offen"
   fold: Einklappen
@@ -300,8 +299,6 @@ ui_docking:
   tray_undock: "Leiste lösen"
   tray_quit: "Beenden"
 ui_screen:
-  stop: Teilen beenden
-  share: Bildschirm teilen
   unavailable: Auf diesem System nicht verfügbar
   screen_of: Bildschirm von %{owner}
   waiting: Warte auf das erste Bild …

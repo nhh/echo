@@ -1,14 +1,12 @@
-//! Bildschirm teilen in der Oberflaeche (echo-264): der Knopf in der
-//! Seitenleiste, die Auswahl der Quellen und das Bild eines Streams, wie
-//! GPUI es zeichnet. Angesehen wird im Kino-Tab (echo-172).
+//! Bildschirm teilen in der Oberflaeche (echo-264): die Auswahl der Quellen
+//! im Stream-Menue und das Bild eines Streams, wie GPUI es zeichnet.
+//! Angesehen wird im Kino-Tab (echo-172).
 
 use std::sync::Arc;
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants};
-use gpui_kit::component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
-use gpui_kit::component::{Disableable as _, Selectable as _};
-use gpui_kit::{AnyElement, App, Context, Entity, IntoElement, RenderImage, Window};
+use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
+use gpui_kit::{App, Entity, RenderImage, Window};
 use rust_i18n::t;
 
 use super::ClientView;
@@ -47,34 +45,6 @@ impl StageImage {
 fn render_image(picture: &DecodedPicture) -> Option<Arc<RenderImage>> {
     let buffer = image::RgbaImage::from_raw(picture.width, picture.height, picture.bgra.clone())?;
     Some(Arc::new(RenderImage::new([image::Frame::new(buffer)])))
-}
-
-/// Der Knopf in der Seitenleiste: teilen mit Auswahl, oder beenden.
-pub(super) fn share_button(
-    sharing: bool,
-    connected: bool,
-    cx: &mut Context<ClientView>,
-) -> AnyElement {
-    if sharing {
-        return Button::new("screen-stop")
-            .ghost()
-            .icon(IconName::MonitorStop)
-            .selected(true)
-            .tooltip(t!("ui_screen.stop"))
-            .on_click(cx.listener(|v, _, window, cx| {
-                v.client.stop_sharing();
-                v.after_change(window, cx);
-            }))
-            .into_any_element();
-    }
-    let view = cx.entity();
-    Button::new("screen-share")
-        .ghost()
-        .icon(IconName::MonitorUp)
-        .tooltip(t!("ui_screen.share"))
-        .disabled(!connected)
-        .dropdown_menu(move |menu, _, cx| source_items(menu, &view, cx))
-        .into_any_element()
 }
 
 /// Bildschirme und Fenster zum Teilen als Menuepunkte.

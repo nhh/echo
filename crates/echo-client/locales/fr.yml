@@ -256,7 +256,6 @@ ui_settings:
   apply: Appliquer
 ui_sidebar:
   channels: Salons
-  chat: Chat
   unpin: Ne plus épingler
   pin: "Épingler : reste ouvert"
   fold: Replier
@@ -300,8 +299,6 @@ ui_docking:
   tray_undock: "Détacher la barre"
   tray_quit: "Quitter"
 ui_screen:
-  stop: Arrêter le partage
-  share: Partager l’écran
   unavailable: Non disponible sur ce système
   screen_of: Écran de %{owner}
   waiting: En attente de la première image …

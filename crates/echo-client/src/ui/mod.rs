@@ -23,6 +23,7 @@ pub(crate) mod palette;
 mod people_dialog;
 mod person_menu;
 mod posts;
+mod reactions;
 mod timeline;
 mod viewer;
 
@@ -282,7 +283,7 @@ impl ClientView {
         };
         match scene {
             Scene::Thread => {
-                self.narrow_tab = sidebar::NarrowTab::Chat;
+                self.narrow_tab = sidebar::NarrowTab::App;
                 let first = self.client.timeline().posts().first().map(|p| p.id);
                 if let Some(post) = first {
                     Self::open_thread(post, window, cx);
@@ -291,15 +292,15 @@ impl ClientView {
             Scene::Live => {}
             Scene::Connect => self.open_connect(window, cx),
             Scene::Settings => self.open_settings(window, cx),
-            Scene::Timeline | Scene::NarrowChat => self.narrow_tab = sidebar::NarrowTab::Chat,
+            Scene::Timeline | Scene::NarrowChat => self.narrow_tab = sidebar::NarrowTab::App,
             Scene::Viewer => {
-                self.narrow_tab = sidebar::NarrowTab::Chat;
+                self.narrow_tab = sidebar::NarrowTab::App;
                 let images = self.client.ready_images();
                 self.open_viewer(images, 1, window, cx);
             }
             Scene::Emojis => emoji_dialog::open(&cx.entity(), window, cx),
             Scene::React => {
-                self.narrow_tab = sidebar::NarrowTab::Chat;
+                self.narrow_tab = sidebar::NarrowTab::App;
                 let last = self
                     .client
                     .chat()
@@ -312,11 +313,11 @@ impl ClientView {
                 }
             }
             Scene::Files => {
-                self.narrow_tab = sidebar::NarrowTab::Chat;
+                self.narrow_tab = sidebar::NarrowTab::App;
                 self.show_feature(Feature::Files, cx);
             }
             Scene::Screen | Scene::Cinema | Scene::CinemaEmpty => {
-                self.narrow_tab = sidebar::NarrowTab::Chat;
+                self.narrow_tab = sidebar::NarrowTab::App;
                 self.show_feature(Feature::Cinema, cx);
             }
             Scene::Dock => self.open_dock(window, cx),
@@ -437,6 +438,7 @@ impl ClientView {
 
     fn show_feature(&mut self, feature: Feature, cx: &mut Context<Self>) {
         self.feature = feature;
+        self.narrow_tab = sidebar::NarrowTab::App;
         match feature {
             Feature::Timeline | Feature::Chat | Feature::Cinema => {
                 self.client.hide_files();
@@ -455,12 +457,12 @@ impl ClientView {
         self.after_change(window, cx);
     }
 
-    /// Die Apps als Leiste: senkrecht zwischen Kanalbaum und Inhalt (wie
-    /// die Serverliste bei Discord), im schmalen Fenster als Zeile oben.
-    fn app_bar(
-        &self,
+    /// Ein Symbol-Knopf der App-Leiste (breit oder schmal), optional mit
+    /// gruenem Live-Punkt.
+    fn nav_button(
+        item: NavItem,
         narrow: bool,
-        has_live_stream: bool,
+        on_click: impl Fn(&mut Self, &gpui_kit::ClickEvent, &mut Window, &mut Context<Self>) + 'static,
         cx: &mut Context<Self>,
     ) -> gpui_kit::AnyElement {
         let (button_size, icon_size) = if narrow {
@@ -468,38 +470,18 @@ impl ClientView {
         } else {
             (layout::APP_BUTTON, layout::APP_ICON)
         };
-        let bar = if narrow {
-            h_flex()
-                .w_full()
-                .h(px(layout::APP_BAR_NARROW_H))
-                .px(app_inset(true))
-                .border_b_1()
-        } else {
-            v_flex()
-                .h_full()
-                .w(px(layout::APP_BAR_W))
-                .pt(px(layout::APP_BAR_TOP_PAD))
-                .pb_2()
-                .border_r_1()
-        };
-        let mut bar = bar
-            .flex_none()
-            .items_center()
-            .gap_1p5()
-            .border_color(cx.theme().border)
-            .bg(cx.theme().sidebar);
-        for (feature, icon, id) in APPS {
-            let selected = self.feature == feature;
-            let live = feature == Feature::Cinema && has_live_stream;
-            let button = Button::new(id)
-                .icon(Icon::new(icon).size(px(icon_size)))
-                .w(px(button_size))
-                .h(px(button_size))
-                .when(selected, ButtonVariants::primary)
-                .when(!selected, ButtonVariants::ghost)
-                .tooltip(feature_label(feature))
-                .on_click(cx.listener(move |this, _, _, cx| this.show_feature(feature, cx)));
-            bar = bar.child(div().relative().child(button).when(live, |slot| {
+        let button = Button::new(item.id)
+            .icon(Icon::new(item.icon).size(px(icon_size)))
+            .w(px(button_size))
+            .h(px(button_size))
+            .when(item.selected, ButtonVariants::primary)
+            .when(!item.selected, ButtonVariants::ghost)
+            .tooltip(item.tooltip)
+            .on_click(cx.listener(on_click));
+        div()
+            .relative()
+            .child(button)
+            .when(item.live, |slot| {
                 slot.child(
                     div()
                         .absolute()
@@ -511,7 +493,85 @@ impl ClientView {
                         .border_1()
                         .border_color(cx.theme().sidebar),
                 )
-            }));
+            })
+            .into_any_element()
+    }
+
+    /// Die Apps als senkrechte Leiste zwischen Kanalbaum und Inhalt (Desktop).
+    fn app_rail(&self, has_live_stream: bool, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+        let mut bar = v_flex()
+            .h_full()
+            .w(px(layout::APP_BAR_W))
+            .pt(px(layout::APP_BAR_TOP_PAD))
+            .pb_2()
+            .border_r_1()
+            .flex_none()
+            .items_center()
+            .gap_1p5()
+            .border_color(cx.theme().border)
+            .bg(cx.theme().sidebar);
+        for (feature, icon, id) in APPS {
+            bar = bar.child(Self::nav_button(
+                NavItem {
+                    id,
+                    icon,
+                    tooltip: feature_label(feature),
+                    selected: self.feature == feature,
+                    live: feature == Feature::Cinema && has_live_stream,
+                },
+                false,
+                move |this, _, _, cx| this.show_feature(feature, cx),
+                cx,
+            ));
+        }
+        bar.into_any_element()
+    }
+
+    /// Eine einzige waagerechte Icon-Leiste im schmalen Fenster: Kanaele
+    /// zusammen mit allen Apps (Timeline, Chat, Dateien, Kino).
+    fn narrow_nav_bar(
+        &self,
+        has_live_stream: bool,
+        cx: &mut Context<Self>,
+    ) -> gpui_kit::AnyElement {
+        let mut bar = h_flex()
+            .w_full()
+            .h(px(layout::APP_BAR_NARROW_H))
+            .px_3()
+            .border_b_1()
+            .flex_none()
+            .items_center()
+            .gap_1p5()
+            .border_color(cx.theme().sidebar_border)
+            .bg(cx.theme().sidebar)
+            .child(Self::nav_button(
+                NavItem {
+                    id: "nav-channels",
+                    icon: IconName::Hash,
+                    tooltip: t!("ui_sidebar.channels"),
+                    selected: self.narrow_tab == sidebar::NarrowTab::Channels,
+                    live: false,
+                },
+                true,
+                |this, _, _, cx| {
+                    this.narrow_tab = sidebar::NarrowTab::Channels;
+                    cx.notify();
+                },
+                cx,
+            ));
+        for (feature, icon, id) in APPS {
+            bar = bar.child(Self::nav_button(
+                NavItem {
+                    id,
+                    icon,
+                    tooltip: feature_label(feature),
+                    selected: self.narrow_tab == sidebar::NarrowTab::App && self.feature == feature,
+                    live: feature == Feature::Cinema && has_live_stream,
+                },
+                true,
+                move |this, _, _, cx| this.show_feature(feature, cx),
+                cx,
+            ));
         }
         bar.into_any_element()
     }
@@ -521,6 +581,14 @@ impl ClientView {
         self.apply_theme(window, cx);
         self.pump(window, cx);
     }
+}
+
+struct NavItem {
+    id: &'static str,
+    icon: IconName,
+    tooltip: Cow<'static, str>,
+    selected: bool,
+    live: bool,
 }
 
 fn pump(this: &WeakEntity<ClientView>, cx: &mut AsyncWindowContext) -> anyhow::Result<()> {
@@ -573,6 +641,7 @@ impl ClientView {
     ) -> gpui_kit::AnyElement {
         self.chat
             .update(cx, |pane, cx| pane.sync(&self.client, window, cx));
+        self.timeline_ui.sync_emojis(&self.client, cx);
         let narrow = crate::dock::is_narrow(f32::from(window.viewport_size().width));
         let streams = self.client.video_streams();
         let has_live_stream = !streams.is_empty() || self.client.hosting_cinema();
@@ -593,7 +662,6 @@ impl ClientView {
         for path in self.client.take_opened() {
             cx.open_with_system(&path);
         }
-        let apps = self.app_bar(narrow, has_live_stream, cx);
         let actions =
             (self.feature == Feature::Files).then(|| files::header_actions(self, narrow, cx));
         let header = welcome::channel_header(snapshot, buttons, actions, narrow, cx);
@@ -604,12 +672,9 @@ impl ClientView {
             .child(header)
             .child(body);
         if narrow {
-            v_flex()
-                .size_full()
-                .child(apps)
-                .child(content)
-                .into_any_element()
+            content.size_full().into_any_element()
         } else {
+            let apps = self.app_rail(has_live_stream, cx);
             h_flex()
                 .size_full()
                 .child(apps)
@@ -629,12 +694,24 @@ impl ClientView {
         };
         let width = window.viewport_size().width;
         if crate::dock::is_narrow(f32::from(width)) {
+            let has_live_stream =
+                !self.client.video_streams().is_empty() || self.client.hosting_cinema();
+            let tabs = self.narrow_nav_bar(has_live_stream, cx);
             return div()
                 .id("client")
                 .size_full()
                 .bg(cx.theme().background)
                 .text_color(cx.theme().foreground)
-                .child(sidebar::render(self, &snapshot, Some(main), window, cx))
+                .child(sidebar::render(
+                    self,
+                    &snapshot,
+                    Some(sidebar::NarrowMain {
+                        tabs,
+                        content: main,
+                    }),
+                    window,
+                    cx,
+                ))
                 .into_any_element();
         }
         let sidebar = sidebar::render(self, &snapshot, None, window, cx);

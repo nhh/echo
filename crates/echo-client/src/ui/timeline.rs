@@ -23,7 +23,9 @@ use super::ClientView;
 use super::emoji_picker::{EmojiPicker, Picked};
 use super::layout;
 use super::posts::{COLUMN_W, Look, PostActions, Target, comment, post_body};
+use super::reactions::CustomEmojis;
 use super::typography::Typography as _;
+use crate::client::Client;
 use crate::timeline::{ChannelFilter, SHOWN_COMMENTS};
 
 /// Breite des Drawers mit dem Thread; schmaler, wenn das Fenster es ist.
@@ -35,6 +37,7 @@ pub(super) struct TimelineUi {
     composer: Entity<TextareaState>,
     attached: Vec<PathBuf>,
     picker: Entity<EmojiPicker>,
+    emojis: CustomEmojis,
     picking: Option<Target>,
     /// Der Kanal, mit dem der naechste Post getaggt wird, 0 ohne (echo-295).
     tag: u64,
@@ -61,11 +64,17 @@ impl TimelineUi {
             composer,
             attached: Vec::new(),
             picker,
+            emojis: CustomEmojis::default(),
             picking: None,
             tag: 0,
             filter: None,
             _subscriptions: vec![on_pick],
         }
+    }
+
+    /// Haelt die eigenen Server-Emojis im Timeline-Picker aktuell.
+    pub(super) fn sync_emojis(&mut self, client: &Client, cx: &mut App) {
+        self.emojis.sync(client, &self.picker, cx);
     }
 }
 
@@ -465,6 +474,7 @@ pub(super) struct ThreadPane {
     /// Bilder fuer den naechsten Kommentar (echo-293).
     attached: Vec<PathBuf>,
     picker: Entity<EmojiPicker>,
+    emojis: CustomEmojis,
     picking: Option<Target>,
     focus: FocusHandle,
     _subscriptions: Vec<Subscription>,
@@ -504,6 +514,7 @@ impl ThreadPane {
             input,
             attached: Vec::new(),
             picker,
+            emojis: CustomEmojis::default(),
             picking: None,
             focus: cx.focus_handle(),
             _subscriptions: vec![observe, on_pick],
@@ -612,6 +623,15 @@ impl ThreadPane {
 
 impl Render for ThreadPane {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let emoji_update = {
+            let view = self.view.read(cx);
+            self.emojis
+                .needs_sync(&view.client)
+                .then(|| CustomEmojis::read(&view.client))
+        };
+        if let Some((revision, pending, list)) = emoji_update {
+            self.emojis.apply(revision, pending, list, &self.picker, cx);
+        }
         let actions = self.actions(cx);
         let view = self.view.read(cx);
         let Some(post) = view.client.timeline().post(self.post).cloned() else {

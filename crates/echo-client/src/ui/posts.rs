@@ -11,8 +11,6 @@ use echo_core::timeline::{Comment, Post};
 use echo_core::{ChatArchive, ChatImage, ChatImageState, Reaction};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::popover::Popover;
-use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::{
     AnyElement, App, ElementId, Entity, InteractiveElement as _, IntoElement, ObjectFit,
@@ -24,6 +22,7 @@ use time::{OffsetDateTime, UtcOffset};
 use super::chat::linked_text;
 use super::emoji_picker::EmojiPicker;
 use super::layout;
+use super::reactions::{self, PickerTrigger};
 use super::typography::Typography as _;
 use super::user_avatar::{self, user_avatar};
 use crate::client::Client;
@@ -254,8 +253,7 @@ pub(super) fn comment(
     let meta = h_flex()
         .items_center()
         .gap(px(NAME_GAP))
-        .meta(cx)
-        .child(look.when(comment.time))
+        .child(div().meta(cx).child(look.when(comment.time)))
         .when(comment.own || look.may_moderate, |row| {
             row.child(
                 Button::new(ElementId::Name(SharedString::from(format!(
@@ -602,74 +600,28 @@ fn reactions(
     cx: &App,
 ) -> AnyElement {
     let (post, comment) = target;
-    let mut row = h_flex()
-        .id(ElementId::Name(SharedString::from(format!(
-            "reactions-{post}-{comment}"
-        ))))
-        .gap_1()
-        .flex_wrap();
-    for (i, reaction) in all.iter().enumerate() {
-        let (emoji, mine) = (reaction.emoji.clone(), reaction.mine);
-        let names = reaction.by.join(", ");
-        let face = match look.custom(&reaction.emoji) {
-            Some(path) => img(path)
-                // Mit Id spielt GPUI animierte GIF-Emojis ab.
-                .id(ElementId::Name(SharedString::from(format!(
-                    "post-reaction-img-{post}-{comment}-{i}"
-                ))))
-                .size(px(layout::REACTION_IMAGE))
-                .object_fit(ObjectFit::Contain)
-                .into_any_element(),
-            None => div().child(reaction.emoji.clone()).into_any_element(),
-        };
-        let (border, fill) = if mine {
-            (
-                cx.theme().primary,
-                cx.theme().primary.opacity(layout::OWN_TINT),
-            )
-        } else {
-            (cx.theme().border, cx.theme().background)
-        };
-        let react = Rc::clone(&actions.react);
-        row = row.child(
-            h_flex()
-                .id(("reaction", i))
-                .h(px(layout::REACTION_H))
-                .px_2()
-                .gap_1()
-                .rounded_full()
-                .border_1()
-                .border_color(border)
-                .bg(fill)
-                .text_sm()
-                .cursor_pointer()
-                .hover(|s| s.bg(cx.theme().accent))
-                .tooltip(move |window, cx| Tooltip::new(names.clone()).build(window, cx))
-                .child(face)
-                .child(reaction.by.len().to_string())
-                .on_click(move |_, window, cx| react(target, emoji.clone(), !mine, window, cx)),
-        );
-    }
+    let react = Rc::clone(&actions.react);
     let pick = Rc::clone(&actions.pick);
-    let picker = look.picker.clone();
-    let popover = Popover::new(ElementId::Name(SharedString::from(format!(
-        "react-{post}-{comment}"
-    ))))
-    .open(look.picking == Some(target))
-    .on_open_change(move |open, window, cx| pick(target, *open, window, cx))
-    .trigger(
-        Button::new(ElementId::Name(SharedString::from(format!(
-            "react-button-{post}-{comment}"
-        ))))
-        .ghost()
-        .small()
-        .h(px(layout::REACTION_H))
-        .rounded_full()
-        .label("🙂")
-        .tooltip(t!("ui_posts.react")),
+    let on_toggle: Rc<reactions::ToggleFn> =
+        Rc::new(move |emoji, on, window, cx| react(target, emoji, on, window, cx));
+    reactions::bar(
+        ElementId::Name(SharedString::from(format!("reactions-{post}-{comment}"))),
+        &format!("post-reaction-img-{post}-{comment}"),
+        all,
+        |emoji| look.custom(emoji),
+        &on_toggle,
+        PickerTrigger {
+            popover_id: ElementId::Name(SharedString::from(format!("react-{post}-{comment}"))),
+            button_id: ElementId::Name(SharedString::from(format!(
+                "react-button-{post}-{comment}"
+            ))),
+            open: look.picking == Some(target),
+            tooltip: t!("ui_posts.react"),
+            picker: look.picker.clone(),
+            on_open_change: Rc::new(move |open, window, cx| pick(target, open, window, cx)),
+        },
+        cx,
     )
-    .content(move |_, _, _| picker.clone());
-    row.child(popover).into_any_element()
 }
 
 #[cfg(test)]

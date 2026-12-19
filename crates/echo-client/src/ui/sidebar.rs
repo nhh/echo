@@ -1,6 +1,7 @@
 //! Die Seitenleiste: oben der Server mit Status und Menue, direkt darunter
-//! die Knoepfe fuer Mikrofon, Ton, Bildschirm, Abwesend und Einstellungen
-//! (echo-321), dann der Baum und ganz unten, wer man ist, mit Pegel.
+//! die Knoepfe fuer Mikrofon, Ton, Abwesend und Einstellungen samt
+//! Sprachaktivierungspegel (echo-321), dann der Baum und ganz unten, wer man
+//! ist.
 
 use echo_core::{ConnectionState, ServerSnapshot};
 use gpui_kit::assets::IconName;
@@ -9,7 +10,6 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::progress::Progress;
 use gpui_kit::component::spinner::Spinner;
-use gpui_kit::component::tab::{Tab, TabBar};
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Selectable as _, Sizable as _, StyledExt as _,
 };
@@ -32,13 +32,19 @@ use crate::people::may_manage_emojis;
 const METER_H: f32 = 4.0;
 const PERCENT: f32 = 100.0;
 
-/// Die Seitenleiste. Mit `narrow` (das schmale Fenster, echo-269) steht
-/// unter der Eigenleiste statt des Baums ein Reiter "Kanäle" oder
-/// "Chat" mit `narrow` als Inhalt des zweiten.
+/// Was im schmalen Fenster unter den Aktionsknoepfen steckt: die gemeinsame
+/// Icon-Tableiste (Kanaele + Apps) und der Inhalt der gewaehlten App.
+pub(super) struct NarrowMain {
+    pub(super) tabs: AnyElement,
+    pub(super) content: AnyElement,
+}
+
+/// Die Seitenleiste. Mit `narrow` (das schmale Fenster, echo-269) steht unter
+/// den Aktionsknoepfen eine einzige Icon-Leiste fuer Kanaele und alle Apps.
 pub(super) fn render(
     view: &mut ClientView,
     snapshot: &ServerSnapshot,
-    narrow: Option<AnyElement>,
+    narrow: Option<NarrowMain>,
     window: &mut Window,
     cx: &mut Context<ClientView>,
 ) -> AnyElement {
@@ -47,11 +53,17 @@ pub(super) fn render(
     // Ohne Verbindung gibt es keinen Baum; dann gleich die Favoriten.
     let connected = view.client.connected();
     let is_narrow = narrow.is_some();
-    let narrow_tabs =
-        (is_narrow && connected).then(|| tabs(view.narrow_tab, cx).into_any_element());
-    let middle = match narrow {
-        Some(main) if view.narrow_tab == NarrowTab::Chat || !connected => main,
-        _ => super::tree::render(view, snapshot, window, cx).into_any_element(),
+    let (narrow_tabs, middle) = match narrow {
+        Some(narrow) => {
+            let tabs = connected.then_some(narrow.tabs);
+            let middle = if view.narrow_tab == NarrowTab::App || !connected {
+                narrow.content
+            } else {
+                super::tree::render(view, snapshot, window, cx)
+            };
+            (tabs, middle)
+        }
+        None => (None, super::tree::render(view, snapshot, window, cx)),
     };
     v_flex()
         .size_full()
@@ -68,37 +80,19 @@ pub(super) fn render(
             is_narrow,
             cx,
         ))
-        .child(action_bar(&me, view.client.sharing(), cx))
+        .child(action_bar(&me, cx))
         .children(narrow_tabs)
         .child(div().flex_1().min_h_0().child(middle))
         .child(self_bar(&me, cx))
         .into_any_element()
 }
 
-/// Was im schmalen Fenster zwischen Kopf und Eigenleiste steht.
+/// Ob im schmalen Fenster der Kanalbaum oder die aktive App zu sehen ist.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(super) enum NarrowTab {
     #[default]
     Channels,
-    Chat,
-}
-
-fn tabs(active: NarrowTab, cx: &mut Context<ClientView>) -> impl IntoElement {
-    TabBar::new("narrow")
-        .underline()
-        .bg(cx.theme().sidebar)
-        .px_3()
-        .selected_index(usize::from(active == NarrowTab::Chat))
-        .on_click(cx.listener(|this, index: &usize, _, cx| {
-            this.narrow_tab = if *index == 0 {
-                NarrowTab::Channels
-            } else {
-                NarrowTab::Chat
-            };
-            cx.notify();
-        }))
-        .child(Tab::new().label(t!("ui_sidebar.channels")))
-        .child(Tab::new().label(t!("ui_sidebar.chat")))
+    App,
 }
 
 /// Was der Kopf vom Andocken wissen muss.
@@ -240,7 +234,9 @@ fn header(
         .h(layout::bar_header_h(narrow))
         .flex_none()
         .px_3()
+        .py_1p5()
         .gap_3()
+        .items_center()
         .border_b_1()
         .border_color(cx.theme().sidebar_border)
         .child(Avatar::new().name(name.clone()))
@@ -264,17 +260,12 @@ fn header(
         .child(menu)
 }
 
-/// Name, Zustand und Pegel in der Eigenleiste.
+/// Name und Zustand in der Eigenleiste unter dem Kanalbaum.
 fn identity(me: &Me, cx: &mut Context<ClientView>) -> impl IntoElement {
     let presence = match me.presence {
         Presence::Offline => t!("ui_sidebar.offline"),
         Presence::Online => me.mode.clone(),
         Presence::Away => t!("ui_sidebar.away"),
-    };
-    let meter_color = if me.transmitting {
-        cx.theme().success
-    } else {
-        cx.theme().muted_foreground
     };
     v_flex()
         .flex_1()
@@ -288,9 +279,86 @@ fn identity(me: &Me, cx: &mut Context<ClientView>) -> impl IntoElement {
                 .truncate()
                 .child(presence),
         )
+}
+
+/// Die Knoepfe direkt unter dem Server-Kopf (echo-321), linksbuendig ohne
+/// Luecken, mit dem Sprachaktivierungspegel ohne Beschriftung direkt darunter.
+fn action_bar(me: &Me, cx: &mut Context<ClientView>) -> impl IntoElement {
+    let meter_color = if me.transmitting {
+        cx.theme().success
+    } else {
+        cx.theme().muted_foreground
+    };
+    v_flex()
+        .px_3()
+        .py_1p5()
+        .gap_1p5()
+        .border_b_1()
+        .border_color(cx.theme().sidebar_border)
+        .child(
+            h_flex()
+                .gap_1()
+                .child(
+                    Button::new("mic")
+                        .ghost()
+                        .icon(if me.mic_muted {
+                            IconName::MicOff
+                        } else {
+                            IconName::Mic
+                        })
+                        .selected(me.mic_muted)
+                        .tooltip(if me.mic_muted {
+                            t!("ui_sidebar.mic_on")
+                        } else {
+                            t!("ui_sidebar.mic_off")
+                        })
+                        .on_click(cx.listener(|v, _, window, cx| {
+                            v.client.toggle_mic();
+                            v.after_change(window, cx);
+                        })),
+                )
+                .child(
+                    Button::new("speaker")
+                        .ghost()
+                        .icon(if me.speaker_muted {
+                            IconName::HeadphoneOff
+                        } else {
+                            IconName::Headphones
+                        })
+                        .selected(me.speaker_muted)
+                        .tooltip(if me.speaker_muted {
+                            t!("ui_sidebar.sound_on")
+                        } else {
+                            t!("ui_sidebar.sound_off")
+                        })
+                        .on_click(cx.listener(|v, _, window, cx| {
+                            v.client.toggle_speaker();
+                            v.after_change(window, cx);
+                        })),
+                )
+                .child(
+                    Button::new("away")
+                        .ghost()
+                        .icon(IconName::Moon)
+                        .selected(me.presence == Presence::Away)
+                        .disabled(me.presence == Presence::Offline)
+                        .tooltip(t!("ui_sidebar.away"))
+                        .on_click(cx.listener(|v, _, window, cx| {
+                            v.client.toggle_away();
+                            v.after_change(window, cx);
+                        })),
+                )
+                .child(
+                    Button::new("settings")
+                        .ghost()
+                        .icon(IconName::Settings)
+                        .tooltip(t!("ui_sidebar.settings"))
+                        .on_click(cx.listener(|v, _, window, cx| v.open_settings(window, cx))),
+                ),
+        )
         .when(me.presence != Presence::Offline, |col| {
             col.child(
-                div().w_full().mt_0p5().child(
+                div().w_full().py_0p5().child(
                     Progress::new("level")
                         .with_size(px(METER_H))
                         .value(me.level * PERCENT)
@@ -298,80 +366,6 @@ fn identity(me: &Me, cx: &mut Context<ClientView>) -> impl IntoElement {
                 ),
             )
         })
-}
-
-/// Die Knoepfe direkt unter dem Server-Kopf (echo-321): griffbereit oben,
-/// waehrend unten nur steht, wer man ist. Eigene Zeile, damit Name und
-/// Sendemodus bei schmaler Seitenleiste nicht abgeschnitten werden.
-fn action_bar(me: &Me, sharing: bool, cx: &mut Context<ClientView>) -> impl IntoElement {
-    h_flex()
-        .px_3()
-        .py_1p5()
-        .justify_between()
-        .border_b_1()
-        .border_color(cx.theme().sidebar_border)
-        .child(
-            Button::new("mic")
-                .ghost()
-                .icon(if me.mic_muted {
-                    IconName::MicOff
-                } else {
-                    IconName::Mic
-                })
-                .selected(me.mic_muted)
-                .tooltip(if me.mic_muted {
-                    t!("ui_sidebar.mic_on")
-                } else {
-                    t!("ui_sidebar.mic_off")
-                })
-                .on_click(cx.listener(|v, _, window, cx| {
-                    v.client.toggle_mic();
-                    v.after_change(window, cx);
-                })),
-        )
-        .child(
-            Button::new("speaker")
-                .ghost()
-                .icon(if me.speaker_muted {
-                    IconName::HeadphoneOff
-                } else {
-                    IconName::Headphones
-                })
-                .selected(me.speaker_muted)
-                .tooltip(if me.speaker_muted {
-                    t!("ui_sidebar.sound_on")
-                } else {
-                    t!("ui_sidebar.sound_off")
-                })
-                .on_click(cx.listener(|v, _, window, cx| {
-                    v.client.toggle_speaker();
-                    v.after_change(window, cx);
-                })),
-        )
-        .child(super::screen::share_button(
-            sharing,
-            me.presence != Presence::Offline,
-            cx,
-        ))
-        .child(
-            Button::new("away")
-                .ghost()
-                .icon(IconName::Moon)
-                .selected(me.presence == Presence::Away)
-                .disabled(me.presence == Presence::Offline)
-                .tooltip(t!("ui_sidebar.away"))
-                .on_click(cx.listener(|v, _, window, cx| {
-                    v.client.toggle_away();
-                    v.after_change(window, cx);
-                })),
-        )
-        .child(
-            Button::new("settings")
-                .ghost()
-                .icon(IconName::Settings)
-                .tooltip(t!("ui_sidebar.settings"))
-                .on_click(cx.listener(|v, _, window, cx| v.open_settings(window, cx))),
-        )
 }
 
 /// Unten unter dem Baum, wie man es aus Sprachchats kennt: wer man ist,

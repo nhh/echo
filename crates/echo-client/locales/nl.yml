@@ -256,7 +256,6 @@ ui_settings:
   apply: Toepassen
 ui_sidebar:
   channels: Kanalen
-  chat: Chat
   unpin: Losmaken
   pin: "Vastzetten: blijft open"
   fold: Inklappen
@@ -300,8 +299,6 @@ ui_docking:
   tray_undock: "Balk losmaken"
   tray_quit: "Afsluiten"
 ui_screen:
-  stop: Delen stoppen
-  share: Scherm delen
   unavailable: Niet beschikbaar op dit systeem
   screen_of: "Scherm van %{owner}"
   waiting: Wachten op het eerste beeld …

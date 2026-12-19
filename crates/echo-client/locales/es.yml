@@ -256,7 +256,6 @@ ui_settings:
   apply: Aplicar
 ui_sidebar:
   channels: Canales
-  chat: Chat
   unpin: Dejar de fijar
   pin: "Fijar: se queda abierto"
   fold: Plegar
@@ -300,8 +299,6 @@ ui_docking:
   tray_undock: "Desacoplar barra"
   tray_quit: "Salir"
 ui_screen:
-  stop: Dejar de compartir
-  share: Compartir pantalla
   unavailable: No disponible en este sistema
   screen_of: Pantalla de %{owner}
   waiting: Esperando la primera imagen …

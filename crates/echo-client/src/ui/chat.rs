@@ -8,13 +8,14 @@
 
 use rust_i18n::t;
 use std::path::PathBuf;
+use std::rc::Rc;
 
 use echo_core::text::{day_label, find_links};
 use echo_core::{ChatArchive, ChatImageState, ChatLine, ChatScope, SystemKind, starts_group};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::badge::Badge;
 use gpui_kit::component::button::{Button, ButtonVariants};
-use gpui_kit::component::input::{Input, InputEvent, InputState, Paste};
+use gpui_kit::component::input::{InputEvent, Paste, Textarea, TextareaState};
 use gpui_kit::component::menu::ContextMenuExt as _;
 use gpui_kit::component::menu::PopupMenuItem;
 use gpui_kit::component::popover::Popover;
@@ -22,22 +23,25 @@ use gpui_kit::component::tab::{Tab, TabBar};
 use gpui_kit::component::{ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _};
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::{
-    AnyElement, App, AppContext as _, ClipboardEntry, ClipboardItem, Context, ElementId, Entity,
-    EventEmitter, ExternalPaths, HighlightStyle, Hsla, ImageFormat, InteractiveElement as _,
-    InteractiveText, IntoElement, ObjectFit, ParentElement as _, PathPromptOptions, Pixels, Render,
-    ScrollHandle, SharedString, StatefulInteractiveElement as _, Styled as _, StyledImage as _,
-    StyledText, Subscription, UnderlineStyle, Window, div, img, point, prelude::FluentBuilder as _,
-    px,
+    AnyElement, App, AppContext as _, ClipboardEntry, ClipboardItem, Context, Entity, EventEmitter,
+    ExternalPaths, HighlightStyle, Hsla, ImageFormat, InteractiveElement as _, InteractiveText,
+    IntoElement, ObjectFit, ParentElement as _, PathPromptOptions, Pixels, Render, ScrollHandle,
+    StatefulInteractiveElement as _, Styled as _, StyledImage as _, StyledText, Subscription,
+    UnderlineStyle, Window, div, img, point, prelude::FluentBuilder as _, px,
 };
 use time::{Date, OffsetDateTime, UtcOffset};
 
 use super::emoji_picker::{EmojiPicker, Picked};
 use super::layout;
+use super::reactions::{self, CustomEmojis, PickerTrigger};
 use super::typography::Typography as _;
 use super::user_avatar::{self, user_avatar};
 use crate::chat::ChatModel;
 use crate::chat_images::viewable_copy;
 use crate::client::Client;
+
+/// Ein- bis sechszeilige Chateingabe; waechst mit Umbruechen und langen Texten.
+const INPUT_ROWS: (usize, usize) = (1, 6);
 
 /// Breite des kleinen Avatars; Text und Systemzeilen fluchten mit dem Namen.
 const AVATAR_W: f32 = 24.0;
@@ -240,18 +244,8 @@ struct ConversationTab {
 }
 
 /// Der Chat mit Eingabe und Scrollstand.
-/// Die eigenen Emojis des Servers, wie der Chat sie zeigt.
-#[derive(Debug, Default)]
-struct OwnEmojis {
-    /// `:name:` mit Bild, sobald es geladen ist.
-    list: Vec<(String, Option<PathBuf>)>,
-    revision: Option<u64>,
-    /// Ein Bild laedt noch: der naechste Abgleich fragt wieder nach.
-    pending: bool,
-}
-
 pub(crate) struct ChatPane {
-    input: Entity<InputState>,
+    input: Entity<TextareaState>,
     scroll: ScrollHandle,
     tabs: Vec<ConversationTab>,
     active: usize,
@@ -269,7 +263,7 @@ pub(crate) struct ChatPane {
     has_older: bool,
     placeholder: String,
     picker: Entity<EmojiPicker>,
-    emojis: OwnEmojis,
+    emojis: CustomEmojis,
     /// Fuer welche Nachricht der Picker offen ist.
     picking: Option<(ChatArchive, i64)>,
     _subscriptions: Vec<Subscription>,
@@ -279,7 +273,13 @@ impl EventEmitter<ChatEvent> for ChatPane {}
 
 impl ChatPane {
     pub(crate) fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let input = cx.new(|cx| InputState::new(window, cx).placeholder(t!("ui_chat.write")));
+        let input = cx.new(|cx| {
+            TextareaState::new(window, cx)
+                .auto_grow(INPUT_ROWS.0, INPUT_ROWS.1)
+                .soft_wrap(true)
+                .submit_on_enter(true)
+                .placeholder(t!("ui_chat.write"))
+        });
         let enter = cx.subscribe_in(&input, window, |this, _, event: &InputEvent, window, cx| {
             if matches!(event, InputEvent::PressEnter { shift: false, .. }) {
                 this.send(window, cx);
@@ -312,50 +312,24 @@ impl ChatPane {
             has_older: false,
             placeholder: String::new(),
             picker,
-            emojis: OwnEmojis::default(),
+            emojis: CustomEmojis::default(),
             picking: None,
             _subscriptions: vec![enter, on_pick],
         }
     }
 
-    /// Uebernimmt den Stand des Chats, wenn er sich geaendert hat oder ein
-    /// Bild noch laedt.
     /// Die eigenen Emojis mit ihren Bildern, fuer Reaktionen und Picker;
     /// fragt nach, solange eins laedt.
     fn sync_emojis(&mut self, client: &Client, cx: &mut Context<Self>) {
-        let revision = client.emoji_revision();
-        if self.emojis.revision == Some(revision) && !self.emojis.pending {
-            return;
+        if self.emojis.sync(client, &self.picker, cx) {
+            // Die Reaktionen zeigen die Bilder; der Verlauf zeichnet neu.
+            self.revision = None;
         }
-        self.emojis.revision = Some(revision);
-        let states: Vec<_> = client
-            .emojis()
-            .iter()
-            .map(|e| (e.code(), client.emoji_image(&e.code())))
-            .collect();
-        self.emojis.pending = states
-            .iter()
-            .any(|(_, s)| matches!(s, Some(ChatImageState::Loading)));
-        self.emojis.list = states
-            .into_iter()
-            .map(|(code, s)| match s {
-                Some(ChatImageState::Ready(path)) => (code, Some(path)),
-                _ => (code, None),
-            })
-            .collect();
-        let custom = self.emojis.list.clone();
-        self.picker.update(cx, |p, cx| p.set_custom(custom, cx));
-        // Die Reaktionen zeigen die Bilder; der Verlauf zeichnet neu.
-        self.revision = None;
     }
 
     /// Das Bild eines eigenen Emojis, wenn es geladen ist.
     fn custom_image(&self, emoji: &str) -> Option<PathBuf> {
-        self.emojis
-            .list
-            .iter()
-            .find(|(code, _)| code == emoji)
-            .and_then(|(_, path)| path.clone())
+        self.emojis.image(emoji)
     }
 
     pub(crate) fn sync(&mut self, client: &Client, window: &mut Window, cx: &mut Context<Self>) {
@@ -467,10 +441,9 @@ impl ChatPane {
     }
 
     fn send(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let text = self.input.read(cx).value().trim().to_owned();
-        if text.is_empty() {
+        let Some(text) = normalize_message(&self.input.read(cx).value()) else {
             return;
-        }
+        };
         self.input.update(cx, |s, cx| s.set_value("", window, cx));
         self.jump_to_end(cx);
         cx.emit(ChatEvent::Send(text));
@@ -616,71 +589,28 @@ impl ChatPane {
         if line.reactions.is_empty() || line.seq <= 0 {
             return None;
         }
-        let mut row = h_flex()
-            .id(("reactions", line.seq.unsigned_abs()))
-            .mt_1()
-            .gap_1()
-            .flex_wrap();
-        for (i, reaction) in line.reactions.iter().enumerate() {
-            let (archive, seq, emoji, mine) = (
-                line.archive.clone(),
-                line.seq,
-                reaction.emoji.clone(),
-                reaction.mine,
-            );
-            let count = reaction.by.len();
-            let names = reaction.by.join(", ");
-            let face = match self.custom_image(&reaction.emoji) {
-                Some(path) => img(path)
-                    // Mit Id spielt GPUI animierte GIF-Emojis ab.
-                    .id(ElementId::Name(SharedString::from(format!(
-                        "chat-reaction-img-{}-{i}",
-                        line.seq
-                    ))))
-                    .size(px(layout::REACTION_IMAGE))
-                    .object_fit(ObjectFit::Contain)
-                    .into_any_element(),
-                None => div().child(reaction.emoji.clone()).into_any_element(),
-            };
-            let (border, fill) = if mine {
-                (
-                    cx.theme().primary,
-                    cx.theme().primary.opacity(layout::OWN_TINT),
-                )
-            } else {
-                (cx.theme().border, cx.theme().background)
-            };
-            let pill = h_flex()
-                .id(("reaction", i))
-                .h(px(layout::REACTION_H))
-                .px_2()
-                .gap_1()
-                .rounded_full()
-                .border_1()
-                .border_color(border)
-                .bg(fill)
-                .text_sm()
-                .cursor_pointer()
-                .hover(|s| s.bg(cx.theme().accent))
-                .tooltip(move |window, cx| {
-                    gpui_kit::component::tooltip::Tooltip::new(names.clone()).build(window, cx)
-                })
-                .child(face)
-                .child(count.to_string())
-                .on_click(cx.listener(move |_, _, _, cx| {
-                    cx.emit(ChatEvent::React {
-                        archive: archive.clone(),
-                        seq,
-                        emoji: emoji.clone(),
-                        on: !mine,
-                    });
-                }));
-            row = row.child(pill);
-        }
-        Some(
-            row.child(self.react_button(line, "react-more", cx))
-                .into_any_element(),
-        )
+        let pane = cx.entity().downgrade();
+        let (archive, seq) = (line.archive.clone(), line.seq);
+        let on_toggle: Rc<reactions::ToggleFn> = Rc::new(move |emoji, on, _, cx| {
+            let _ = pane.update(cx, |_, cx| {
+                cx.emit(ChatEvent::React {
+                    archive: archive.clone(),
+                    seq,
+                    emoji,
+                    on,
+                });
+            });
+        });
+        let bar = reactions::bar(
+            ("reactions", line.seq.unsigned_abs()).into(),
+            &format!("chat-reaction-img-{}", line.seq),
+            &line.reactions,
+            |emoji| self.custom_image(emoji),
+            &on_toggle,
+            self.picker_trigger(line, "react-more", cx),
+            cx,
+        );
+        Some(div().mt_1().child(bar).into_any_element())
     }
 
     /// Haengt den Knopf zum Reagieren direkt rechts neben die Blase (echo-304),
@@ -731,37 +661,38 @@ impl ChatPane {
             .is_some_and(|(a, s)| *a == line.archive && *s == line.seq)
     }
 
-    fn react_button(&self, line: &ChatLine, id: &'static str, cx: &Context<Self>) -> Popover {
+    fn picker_trigger(
+        &self,
+        line: &ChatLine,
+        id: &'static str,
+        cx: &Context<Self>,
+    ) -> PickerTrigger {
         let key = (line.archive.clone(), line.seq);
         let pane = cx.entity().downgrade();
         let picker = self.picker.clone();
-        Popover::new((id, line.seq.unsigned_abs()))
-            .open(self.is_picking(line))
-            .on_open_change(move |open, window, cx| {
+        PickerTrigger {
+            popover_id: (id, line.seq.unsigned_abs()).into(),
+            button_id: id.into(),
+            open: self.is_picking(line),
+            tooltip: t!("ui_chat.react"),
+            picker: self.picker.clone(),
+            on_open_change: Rc::new(move |open, window, cx| {
                 let key = key.clone();
                 let picker = picker.clone();
                 // Die Ansicht kann schon weg sein; dann gibt es nichts zu tun.
                 let _ = pane.update(cx, |this, cx| {
                     this.picking = open.then_some(key);
-                    if *open {
+                    if open {
                         picker.update(cx, |p, cx| p.reset(window, cx));
                     }
                     cx.notify();
                 });
-            })
-            .trigger(
-                Button::new(id)
-                    .ghost()
-                    .small()
-                    .h(px(layout::REACTION_H))
-                    .rounded_full()
-                    .label("🙂")
-                    .tooltip(t!("ui_chat.react")),
-            )
-            .content({
-                let picker = self.picker.clone();
-                move |_, _, _| picker.clone()
-            })
+            }),
+        }
+    }
+
+    fn react_button(&self, line: &ChatLine, id: &'static str, cx: &Context<Self>) -> Popover {
+        reactions::trigger(self.picker_trigger(line, id, cx))
     }
 
     /// Kreis, Name und Zeit ueber dem Inhalt, wenn er eine Gruppe beginnt.
@@ -924,11 +855,13 @@ fn message_text(index: usize, text: &str, cx: &Context<ChatPane>) -> AnyElement 
     linked_text(("text", index).into(), text, cx)
 }
 
-/// Text, in dem Links blau, unterstrichen und klickbar sind.
+/// Text, in dem Links blau, unterstrichen und klickbar sind. Normiert
+/// Zeilenumbrueche, damit eingefuegte Windows-Texte sauber umbrechen.
 pub(super) fn linked_text(id: gpui_kit::ElementId, text: &str, cx: &App) -> AnyElement {
-    let links = find_links(text);
+    let normalized = text.replace("\r\n", "\n").replace('\r', "\n");
+    let links = find_links(&normalized);
     if links.is_empty() {
-        return div().child(text.to_owned()).into_any_element();
+        return div().child(normalized).into_any_element();
     }
     let style = HighlightStyle {
         color: Some(cx.theme().blue),
@@ -939,12 +872,24 @@ pub(super) fn linked_text(id: gpui_kit::ElementId, text: &str, cx: &App) -> AnyE
         ..HighlightStyle::default()
     };
     let ranges: Vec<_> = links.iter().map(echo_core::text::LinkSpan::range).collect();
-    let urls: Vec<String> = ranges.iter().map(|r| text[r.clone()].to_owned()).collect();
+    let urls: Vec<String> = ranges
+        .iter()
+        .map(|r| normalized[r.clone()].to_owned())
+        .collect();
     let styled =
-        StyledText::new(text.to_owned()).with_highlights(ranges.iter().map(|r| (r.clone(), style)));
+        StyledText::new(normalized).with_highlights(ranges.iter().map(|r| (r.clone(), style)));
     InteractiveText::new(id, styled)
         .on_click(ranges, move |link, _, cx| cx.open_url(&urls[link]))
         .into_any_element()
+}
+
+/// Bereinigt eine Chateingabe vor dem Senden: vereinheitlicht Zeilenumbrueche
+/// (`\r\n` / `\r` -> `\n`), entfernt Leerraum aussen und behaelt innere
+/// Umbrueche bei.
+fn normalize_message(raw: &str) -> Option<String> {
+    let normalized = raw.replace("\r\n", "\n").replace('\r', "\n");
+    let trimmed = normalized.trim();
+    (!trimmed.is_empty()).then(|| trimmed.to_owned())
 }
 
 /// Ein Bild im Verlauf: Platz nach den Massen des Absenders, damit nichts
@@ -1178,15 +1123,18 @@ impl Render for ChatPane {
             .child(history)
             .child(
                 h_flex()
-                    .h(px(layout::BAR_FOOTER_H))
+                    .min_h(px(layout::BAR_FOOTER_H))
                     .flex_none()
+                    .items_end()
                     .px(inset)
+                    .py_3()
                     .gap_2()
                     .border_t_1()
                     .border_color(cx.theme().border)
                     .child(
                         Button::new("image")
                             .ghost()
+                            .mb_0p5()
                             .icon(IconName::ImagePlus)
                             .tooltip(t!("ui_chat.send_image"))
                             .on_click(cx.listener(|_, _, _, cx| Self::pick_images(cx))),
@@ -1194,12 +1142,14 @@ impl Render for ChatPane {
                     .child(
                         div()
                             .flex_1()
+                            .min_w_0()
                             .capture_action(cx.listener(|_, _: &Paste, _, cx| Self::paste(cx)))
-                            .child(Input::new(&self.input)),
+                            .child(Textarea::new(&self.input)),
                     )
                     .child(
                         Button::new("send")
                             .primary()
+                            .mb_0p5()
                             .icon(IconName::SendHorizontal)
                             .tooltip(t!("ui_chat.send"))
                             .disabled(!has_text)
@@ -1292,6 +1242,15 @@ mod tests {
         assert_eq!(pasted_extension(ImageFormat::Png), Some("png"));
         assert_eq!(pasted_extension(ImageFormat::Jpeg), Some("jpg"));
         assert_eq!(pasted_extension(ImageFormat::Svg), None);
+    }
+
+    #[test]
+    fn normalize_message_keeps_inner_newlines_and_normalizes_crlf() {
+        assert_eq!(normalize_message("   \r\n\t "), None);
+        assert_eq!(
+            normalize_message("  Zeile 1\r\n\r\nZeile 2\rZeile 3  \n"),
+            Some("Zeile 1\n\nZeile 2\nZeile 3".into())
+        );
     }
 
     #[test]

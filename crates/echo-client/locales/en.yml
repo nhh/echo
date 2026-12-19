@@ -256,7 +256,6 @@ ui_settings:
   apply: Apply
 ui_sidebar:
   channels: Channels
-  chat: Chat
   unpin: Unpin
   pin: "Pin: stays open"
   fold: Collapse
@@ -300,8 +299,6 @@ ui_docking:
   tray_undock: "Undock bar"
   tray_quit: "Quit"
 ui_screen:
-  stop: Stop sharing
-  share: Share screen
   unavailable: Not available on this system
   screen_of: "%{owner}'s screen"
   waiting: Waiting for the first frame …

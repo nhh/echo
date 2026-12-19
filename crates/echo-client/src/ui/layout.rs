@@ -10,9 +10,9 @@ use gpui_kit::{App, Div, ParentElement as _, Pixels, Styled as _, div, px};
 /// Hoehe der oberen Leisten (Serverkopf und Kanalkopf), damit ihre
 /// Trennlinien buendig durchlaufen.
 pub(super) const BAR_HEADER_H: f32 = 64.0;
-/// Kompaktere Kopfleiste im schmalen Fenster, damit mehr Platz fuer den
-/// Inhalt bleibt.
-pub(super) const BAR_HEADER_NARROW_H: f32 = 52.0;
+/// Kompaktere Kopfleiste im schmalen Fenster, mit genug Luft ueber und unter
+/// dem Server-Avatar.
+pub(super) const BAR_HEADER_NARROW_H: f32 = 56.0;
 /// Hoehe der unteren Leisten (Eigenleiste, Chat-Eingabe, Dateifuss),
 /// damit auch unten eine durchgehende Linie entsteht.
 pub(super) const BAR_FOOTER_H: f32 = 64.0;
