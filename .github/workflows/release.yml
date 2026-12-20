@@ -55,7 +55,7 @@ jobs:
           shared-key: "windows-release"
           add-job-id-key: false
       - run: cargo build --release --locked -p echo-client
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: 8.0.x
       - name: MSI bauen
