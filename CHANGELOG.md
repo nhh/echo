@@ -2,15 +2,16 @@
 
 All notable changes to **echo** are documented in this file.
 
-## Unreleased
+## v0.5.0 — 2026-12-20
 
-Moves screen and game streaming onto the GPU's video engine: hardware H.265/H.264 encode and decode via Vulkan Video (Windows/Linux) and VideoToolbox (macOS), with a CPU fallback for H.264. Adds a stream info overlay and routes your own stream preview through the server. **Wire version `33` → `34`: update server and clients together.** Details: [docs/hardware-video.md](docs/hardware-video.md).
+Moves screen and game streaming onto the GPU's video engine: hardware H.265/H.264 encode and decode via Vulkan Video (Windows/Linux) and VideoToolbox (macOS), with a CPU fallback for H.264. Adds a stream info overlay, routes your own stream preview through the server, lets moderators move people into any channel, and brings per-person volume, radio streams in the cinema tab, 5 fps sharing and server approvals. **Wire version `32` → `34`: update server and clients together.** Details: [docs/hardware-video.md](docs/hardware-video.md).
 
 ### TL;DR
 
 - **Encode `gpu265 → gpu264 → cpu264`**, decode H.265 `gpu265` and H.264 `gpu264 → cpu264`. Everything stays in Rust: no FFmpeg, no Media Foundation, no DLL.
 - **Measured** on an RTX 4090 at 1080p60 with a local server: ~56 fps, 1.7 ms encode, 2.6 ms decode, ~1.75 Mbit/s.
 - **Stream info overlay** (`i` or the info button): codec, GPU/CPU per side, resolution, FPS, RX/TX bitrate, RFC 3550 jitter, loss, drops, keyframe requests, encode/decode time and cinema buffer.
+- **Move people** by dragging them onto a channel in the tree, or via "Move to" in the person menu.
 
 ### Summary of Changes
 
@@ -18,13 +19,30 @@ Moves screen and game streaming onto the GPU's video engine: hardware H.265/H.26
   - Hardware H.264 and H.265 encoding through `gpu-video`, falling back mid-stream to the next stage if the hardware encoder fails.
   - Hardware H.264 and H.265 decoding with automatic codec switching per packet; H.264 falls back to `rusty_h264` on the CPU.
   - The GPU device and its capabilities are probed once per process, so quality, FPS and stream changes do not reinitialize Vulkan.
+  - After packet loss the CPU decoder now starts fresh, so viewers without a video engine recover at the next keyframe instead of staying broken.
 - **Codec Signaling (`protocol`)**
   - Every `VideoFrame` carries its codec (byte 11, bit 1). `WIRE_VERSION` is now `34`.
 - **Own Preview Over the Network (`client`, `server`)**
   - Your own screen and cinema preview now go through the server and the regular viewer decoder, so you see exactly what viewers see.
   - The server no longer sends your own screen audio back to you (no echo); cinema hosts still get picture and film audio in sync.
+- **Move People Into Any Channel (`ui`)**
+  - Moderators drag a person onto any channel row, or pick a channel from the new "Move to" submenu (for touch and the narrow window). Dragging yourself joins the channel; passwords are still asked.
+- **Voice, Radio & Sharing (`client`, `audio`)**
+  - Per-person voice volume (0–200 %) and local mute, remembered across sessions.
+  - System and program audio ("Radio") streams live in the cinema tab, with a listen toggle and per-source and master volume.
+  - New 5 fps option for screen sharing.
+- **Server Approvals (`server`, `protocol`)**
+  - Servers can require approval for unknown keys (`--require-approval`); moderators approve or reject waiting keys in a dialog. This raised `WIRE_VERSION` to `33`.
 - **Dependencies (`deps`)**
   - `gpu-video` comes from the fork `nhh/smelter` until H.265 decoding ([software-mansion/smelter#2395](https://github.com/software-mansion/smelter/pull/2395)) is merged upstream.
+
+### Stream Info Overlay
+
+Live end-to-end run on Windows with an RTX 4090: `gpu265` on both sides at 1080p.
+
+| Sender (own preview over the network) | Viewer |
+| :---: | :---: |
+| ![Sender overlay: H.265, encode and decode on the GPU, 1920x1080 at 56 fps](docs/changelog/v0.5.0/stream-stats-sender.png) | ![Viewer overlay: H.265 decoded on the GPU, 1920x1080 at 55 fps](docs/changelog/v0.5.0/stream-stats-viewer.png) |
 
 ### Known Limitations
 
