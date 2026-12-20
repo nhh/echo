@@ -30,6 +30,7 @@ pub mod settings;
 pub mod shot;
 pub mod start;
 pub mod stream_stats;
+pub mod stream_subscription;
 pub mod texts;
 pub mod timeline;
 pub mod tree;

@@ -19,11 +19,11 @@ mod unsupported;
 #[cfg(windows)]
 mod win;
 
-pub use decode::{DecoderBackend, HardwareVideoDecoder, ScreenDecoder};
-pub use encode::{EncodedChunk, EncoderBackend, HardwareVideoEncoder, ScreenEncoder};
+pub use decode::{HardwareVideoDecoder, ScreenDecoder};
+pub use encode::{EncodedChunk, HardwareVideoEncoder, ScreenEncoder};
 pub use frame::{BYTES_PER_PIXEL, BgraFrame, FrameSink, pack_rows};
 pub use gpu::{
-    hardware_h264_available, hardware_h264_decode_available, hardware_h265_available,
+    VideoBackend, hardware_h264_available, hardware_h264_decode_available, hardware_h265_available,
     hardware_h265_decode_available,
 };
 pub use pacing::{FramePacer, ticks_to_duration};

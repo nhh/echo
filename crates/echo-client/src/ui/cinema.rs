@@ -32,7 +32,7 @@ use super::radio_dialog;
 use super::screen::StageImage;
 use super::typography::Typography as _;
 use crate::client::{Client, StreamSource, VideoStream};
-use crate::stream_stats::{StreamStats, codec_label, decoder_label, encoder_label, format_bitrate};
+use crate::stream_stats::{StreamStats, backend_label, codec_label, format_bitrate};
 
 pub(super) const STAGE_BAR_H: f32 = 44.0;
 /// So viele Zeichen des Titels passen auf den Knopf im Kanalkopf.
@@ -43,6 +43,16 @@ pub(super) const SEEK_SCALE: f32 = 1_000.0;
 pub(super) const VOLUME_SLIDER_W: f32 = 88.0;
 pub(super) const SEEK_STEP_MS: u64 = 10_000;
 const CLOCK_W: f32 = 54.0;
+/// Abstand des Stream-Info-Overlays zum Buehnenrand.
+const STATS_INSET: f32 = 12.0;
+const STATS_MIN_W: f32 = 220.0;
+const STATS_BORDER: u32 = 0x00ff_ffff;
+const STATS_BORDER_ALPHA: f32 = 0.14;
+const STATS_BG: u32 = 0x000b_0d12;
+const STATS_BG_ALPHA: f32 = 0.84;
+const STATS_LABEL: u32 = 0x00a1_a1aa;
+const STATS_VALUE: u32 = 0x00f4_f4f5;
+const STATS_WARN: u32 = 0x00fb_bf24;
 pub(super) const THEATER_BG: u32 = 0x000b_0c10;
 /// Nach so langer Mausruhe blenden sich die Leisten im Vollbild aus.
 pub(super) const CONTROLS_HIDE_DELAY: Duration = Duration::from_millis(2_500);
@@ -1514,39 +1524,38 @@ pub(super) fn stage_canvas_frame(
                     .child(t!("ui_cinema.paused_badge")),
             )
         })
-        .when_some(
-            match stats_overlay {
-                StatsOverlay::Hidden => None,
-                StatsOverlay::Waiting => Some(None),
-                StatsOverlay::Ready(s) => Some(Some(s)),
-            },
-            |d, stats| d.child(stream_stats_overlay(stats, shift_top_overlay)),
-        )
+        .when(!matches!(stats_overlay, StatsOverlay::Hidden), |d| {
+            d.child(stream_stats_overlay(&stats_overlay, shift_top_overlay))
+        })
 }
 
 /// Kompaktes Diagnose-Overlay fuer Codec, GPU/CPU-Pfad, Aufloesung, FPS,
 /// Bitrate, Jitter, Paketverlust und Latenz.
-fn stream_stats_overlay(stats: Option<&StreamStats>, shift_top: bool) -> AnyElement {
-    let top_px = if shift_top { STAGE_BAR_H + 12.0 } else { 12.0 };
+fn stream_stats_overlay(overlay: &StatsOverlay<'_>, shift_top: bool) -> AnyElement {
+    let top_px = if shift_top {
+        STAGE_BAR_H + STATS_INSET
+    } else {
+        STATS_INSET
+    };
     let mut panel = v_flex()
         .absolute()
         .top(px(top_px))
         .right_3()
-        .min_w(px(220.0))
+        .min_w(px(STATS_MIN_W))
         .px_3()
         .py_2()
         .gap_1()
         .rounded_md()
         .border_1()
-        .border_color(rgb(0x00ff_ffff).opacity(0.14))
-        .bg(rgb(0x000b_0d12).opacity(0.84))
+        .border_color(rgb(STATS_BORDER).opacity(STATS_BORDER_ALPHA))
+        .bg(rgb(STATS_BG).opacity(STATS_BG_ALPHA))
         .text_xs();
 
-    let Some(s) = stats else {
+    let StatsOverlay::Ready(s) = overlay else {
         return panel
             .child(
                 div()
-                    .text_color(rgb(0x00a1_a1aa))
+                    .text_color(rgb(STATS_LABEL))
                     .child(t!("ui_cinema.stats_waiting")),
             )
             .into_any_element();
@@ -1556,11 +1565,11 @@ fn stream_stats_overlay(stats: Option<&StreamStats>, shift_top: bool) -> AnyElem
         (Some(enc), Some(dec)) => format!(
             "{} · Enc {} / Dec {}",
             codec_label(s.codec),
-            encoder_label(enc),
-            decoder_label(dec),
+            backend_label(enc),
+            backend_label(dec),
         ),
-        (None, Some(dec)) => format!("{} · {}", codec_label(s.codec), decoder_label(dec)),
-        (Some(enc), None) => format!("{} · Enc {}", codec_label(s.codec), encoder_label(enc)),
+        (None, Some(dec)) => format!("{} · {}", codec_label(s.codec), backend_label(dec)),
+        (Some(enc), None) => format!("{} · Enc {}", codec_label(s.codec), backend_label(enc)),
         (None, None) => codec_label(s.codec).to_owned(),
     };
     panel = panel.child(stats_row(t!("ui_cinema.stats_codec"), codec_val, false));
@@ -1592,10 +1601,10 @@ fn stream_stats_overlay(stats: Option<&StreamStats>, shift_top: bool) -> AnyElem
     panel = panel.child(stats_row(
         t!("ui_cinema.stats_jitter"),
         format!("{:.1} ms", s.jitter_ms),
-        s.jitter_ms > 25.0,
+        s.jitter_high(),
     ));
 
-    let loss_warn = s.loss_percent > 1.0 || s.frames_lost > 0 || s.frames_dropped > 0;
+    let loss_warn = s.has_losses();
     let loss_val = format!(
         "{:.1}% ({}) · Drops {} · KF {}",
         s.loss_percent, s.frames_lost, s.frames_dropped, s.keyframe_requests
@@ -1620,15 +1629,11 @@ fn stream_stats_overlay(stats: Option<&StreamStats>, shift_top: bool) -> AnyElem
 }
 
 fn stats_row(label: impl Into<SharedString>, value: String, warn: bool) -> AnyElement {
-    let val_color = if warn {
-        rgb(0x00fb_bf24)
-    } else {
-        rgb(0x00f4_f4f5)
-    };
+    let val_color = rgb(if warn { STATS_WARN } else { STATS_VALUE });
     h_flex()
         .justify_between()
         .gap_4()
-        .child(div().text_color(rgb(0x00a1_a1aa)).child(label.into()))
+        .child(div().text_color(rgb(STATS_LABEL)).child(label.into()))
         .child(div().text_color(val_color).strong().child(value))
         .into_any_element()
 }

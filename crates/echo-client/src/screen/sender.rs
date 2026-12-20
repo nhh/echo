@@ -26,8 +26,7 @@ use std::time::{Duration, Instant};
 use echo_core::{Queued, Session, VideoUplink};
 use echo_devices::audio::{LoopbackCapture, LoopbackTarget};
 use echo_devices::video::{
-    BgraFrame, CaptureOptions, EncoderBackend, FrameSink, ScreenCapture, ScreenEncoder,
-    ScreenSource,
+    BgraFrame, CaptureOptions, FrameSink, ScreenCapture, ScreenEncoder, ScreenSource, VideoBackend,
 };
 use echo_media::video::{Bgra, I420, KeyframeCooldown, VideoQuality, VideoSize, bgra_to_i420};
 use echo_media::voice::{
@@ -198,7 +197,7 @@ impl Encoding {
         self.encoder.as_ref().map(ScreenEncoder::fps)
     }
 
-    pub(super) fn backend(&self) -> Option<EncoderBackend> {
+    pub(super) fn backend(&self) -> Option<VideoBackend> {
         self.encoder.as_ref().map(ScreenEncoder::backend)
     }
 }

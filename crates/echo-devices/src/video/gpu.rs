@@ -36,26 +36,65 @@ pub(super) fn shared_video_device() -> Result<Arc<VideoDevice>, String> {
         .clone()
 }
 
+/// Welcher Pfad einen Stream kodiert oder dekodiert.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VideoBackend {
+    /// GPU-ASIC ueber Vulkan Video (Windows/Linux) oder VideoToolbox (macOS).
+    Hardware,
+    /// Software in reinem Rust (`rusty_h264`, CPU).
+    Software,
+}
+
+/// Was der ASIC kann; einmal abgefragt, weil sich das zur Laufzeit nicht
+/// aendert und die Abfrage im Decode-Pfad je Paket anfiele.
+#[derive(Debug, Clone, Copy, Default)]
+#[allow(clippy::struct_excessive_bools)]
+struct Capabilities {
+    encode_h265: bool,
+    encode_h264: bool,
+    decode_h265: bool,
+    decode_h264: bool,
+}
+
+fn capabilities() -> Capabilities {
+    static CAPS: OnceLock<Capabilities> = OnceLock::new();
+    *CAPS.get_or_init(|| {
+        shared_video_device().map_or_else(
+            |_| Capabilities::default(),
+            |device| {
+                let encode = device.encode_capabilities();
+                let decode = device.decode_capabilities();
+                Capabilities {
+                    encode_h265: encode.h265.is_some(),
+                    encode_h264: encode.h264.is_some(),
+                    decode_h265: decode.h265.is_some(),
+                    decode_h264: decode.h264.is_some(),
+                }
+            },
+        )
+    })
+}
+
 /// Ob diese Maschine ein Hardware-H.265-Encode-Geraet bereitstellt.
 #[must_use]
 pub fn hardware_h265_available() -> bool {
-    shared_video_device().is_ok_and(|device| device.encode_capabilities().h265.is_some())
+    capabilities().encode_h265
 }
 
 /// Ob diese Maschine ein Hardware-H.265-Decode-Geraet bereitstellt.
 #[must_use]
 pub fn hardware_h265_decode_available() -> bool {
-    shared_video_device().is_ok_and(|device| device.decode_capabilities().h265.is_some())
+    capabilities().decode_h265
 }
 
 /// Ob diese Maschine ein Hardware-H.264-Encode-Geraet bereitstellt.
 #[must_use]
 pub fn hardware_h264_available() -> bool {
-    shared_video_device().is_ok_and(|device| device.encode_capabilities().h264.is_some())
+    capabilities().encode_h264
 }
 
 /// Ob diese Maschine ein Hardware-H.264-Decode-Geraet bereitstellt.
 #[must_use]
 pub fn hardware_h264_decode_available() -> bool {
-    shared_video_device().is_ok_and(|device| device.decode_capabilities().h264.is_some())
+    capabilities().decode_h264
 }

@@ -16,6 +16,7 @@ use super::viewer::Viewer;
 use super::{Screen, ScreenChoice};
 use crate::cinema::CinemaAudioOut;
 use crate::stream_stats::StreamStats;
+use crate::stream_subscription::StreamSubscription;
 use crate::voice::WakeCell;
 
 /// So lang darf ein Fenstertitel in der Auswahl sein.
@@ -30,9 +31,8 @@ pub struct LiveScreen {
     viewer: Viewer,
     watching: Option<u16>,
     previewing_own: bool,
-    /// Welcher Stream (fremd oder eigene Netz-Vorschau) gerade ueber den
-    /// Server abonniert ist.
-    active_viewer_stream: Option<u16>,
+    /// Fremder Stream oder eigene Netz-Vorschau beim Server.
+    subscription: StreamSubscription,
     quality: VideoQuality,
     fps: u32,
     share_audio: bool,
@@ -62,6 +62,14 @@ impl LiveScreen {
     ) -> Self {
         let (errors, error_inbox) = mpsc::channel();
         let viewer = Viewer::new(&session, Arc::clone(&wake));
+        let subscription = StreamSubscription::new(
+            StreamKind::Screen,
+            session.clone(),
+            runtime.clone(),
+            Arc::clone(&audio_out),
+            errors.clone(),
+            Arc::clone(&wake),
+        );
         Self {
             session,
             runtime,
@@ -71,7 +79,7 @@ impl LiveScreen {
             viewer,
             watching: None,
             previewing_own: false,
-            active_viewer_stream: None,
+            subscription,
             quality: VideoQuality::default(),
             fps: STANDARD_FPS,
             share_audio: true,
@@ -101,35 +109,14 @@ impl LiveScreen {
     }
 
     /// Synchronisiert Zuschauer-Decoder und Server-Abo fuer fremde Streams
-    /// sowie die Netz-Vorschau des eigenen Streams.
+    /// sowie die Netz-Vorschau des eigenen Streams. Den eigenen Ton schickt
+    /// der Server gar nicht zurueck (kein Echo), die Lautstaerke gilt also
+    /// nur fremden Streams.
     fn sync_viewer(&mut self) {
         let target = self.desired_viewer_stream();
-        if self.active_viewer_stream == target {
-            return;
+        if self.subscription.switch_to(target, self.effective_volume()) {
+            self.viewer.watch(target);
         }
-        if let Some(prev) = self.active_viewer_stream {
-            self.audio_out.forget(prev);
-        }
-        self.active_viewer_stream = target;
-        if let Some(id) = target {
-            // Eigener Bildschirm-Ton laeuft beim Sender bereits lokal (kein Echo).
-            let vol = if self.watching == Some(id) {
-                self.effective_volume()
-            } else {
-                0.0
-            };
-            self.audio_out.set_volume(id, vol);
-        }
-        self.viewer.watch(target);
-        let watched = self.session.watch(StreamKind::Screen, target.unwrap_or(0));
-        let errors = self.errors.clone();
-        let wake = Arc::clone(&self.wake);
-        self.runtime.spawn(async move {
-            if let Err(error) = watched.await {
-                let _ = errors.send(crate::texts::request_error(&error));
-                wake.wake();
-            }
-        });
     }
 }
 

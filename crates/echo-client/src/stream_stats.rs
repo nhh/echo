@@ -5,7 +5,7 @@
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
-use echo_devices::video::{DecoderBackend, EncoderBackend};
+use echo_devices::video::VideoBackend;
 use echo_protocol::VideoCodec;
 
 /// Gleitendes Zeitfenster fuer FPS, Bitrate und prozentualen Paketverlust.
@@ -21,10 +21,27 @@ const MAX_LOSS_GAP: u32 = 1_000;
 /// Glaettungsfaktor fuer die Decode-/Encode-Zeit-EMA.
 const TIME_EMA_ALPHA: f32 = 0.15;
 
+/// Glaettung des Interarrival-Jitters nach RFC 3550, Abschnitt 6.4.1.
+const RFC3550_JITTER_GAIN: f32 = 1.0 / 16.0;
+
+/// Groessere Spruenge in Ankunft oder Zeitstempel (Seek, Pause) gehen nicht
+/// in den Jitter ein.
+const JITTER_RESET_GAP: Duration = Duration::from_millis(1_500);
+
+/// Kuerzeste Fensterlaenge fuer Raten, damit die ersten Pakete nach dem Start
+/// keine Fantasiewerte liefern.
+const MIN_RATE_SPAN: Duration = Duration::from_millis(250);
+
+/// Ab diesem Jitter ist Ruckeln wahrscheinlich; das Overlay hebt ihn hervor.
+const JITTER_WARN_MS: f32 = 25.0;
+
+/// Ab diesem Paketverlust im Fenster hebt das Overlay die Verluste hervor.
+const LOSS_WARN_PERCENT: f32 = 1.0;
+
 /// Gesendete Werte eines eigenen Streams, zum Einblenden in die Netz-Vorschau.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct TxStats {
-    pub encoder_backend: EncoderBackend,
+    pub encoder_backend: VideoBackend,
     pub codec: VideoCodec,
     pub tx_kbps: f32,
     pub tx_fps: f32,
@@ -36,8 +53,8 @@ pub struct TxStats {
 #[derive(Debug, Clone, PartialEq)]
 pub struct StreamStats {
     pub codec: VideoCodec,
-    pub decoder_backend: Option<DecoderBackend>,
-    pub encoder_backend: Option<EncoderBackend>,
+    pub decoder_backend: Option<VideoBackend>,
+    pub encoder_backend: Option<VideoBackend>,
     pub width: u32,
     pub height: u32,
     pub fps: f32,
@@ -56,6 +73,18 @@ pub struct StreamStats {
 }
 
 impl StreamStats {
+    /// Ob der Jitter so hoch ist, dass Bilder spuerbar ungleichmaessig kommen.
+    #[must_use]
+    pub fn jitter_high(&self) -> bool {
+        self.jitter_ms > JITTER_WARN_MS
+    }
+
+    /// Ob seit dem Start Bilder verloren oder verworfen wurden.
+    #[must_use]
+    pub fn has_losses(&self) -> bool {
+        self.loss_percent > LOSS_WARN_PERCENT || self.frames_lost > 0 || self.frames_dropped > 0
+    }
+
     /// Mischt die eigenen Sender-Werte (Encoder-Backend, TX-Bitrate/-FPS,
     /// Encode-Zeit) in die empfangenen Netz-Werte ein.
     #[must_use]
@@ -113,21 +142,12 @@ pub const fn codec_label(codec: VideoCodec) -> &'static str {
     }
 }
 
-/// Kurze Bezeichnung eines Decoder-Backends.
+/// Kurze Bezeichnung eines Encoder- oder Decoder-Backends.
 #[must_use]
-pub const fn decoder_label(backend: DecoderBackend) -> &'static str {
+pub const fn backend_label(backend: VideoBackend) -> &'static str {
     match backend {
-        DecoderBackend::Hardware => "GPU",
-        DecoderBackend::Software => "CPU",
-    }
-}
-
-/// Kurze Bezeichnung eines Encoder-Backends.
-#[must_use]
-pub const fn encoder_label(backend: EncoderBackend) -> &'static str {
-    match backend {
-        EncoderBackend::Hardware => "GPU",
-        EncoderBackend::Software => "CPU",
+        VideoBackend::Hardware => "GPU",
+        VideoBackend::Software => "CPU",
     }
 }
 
@@ -144,7 +164,7 @@ struct RxSample {
 pub struct RxStatsTracker {
     samples: VecDeque<RxSample>,
     codec: VideoCodec,
-    decoder_backend: Option<DecoderBackend>,
+    decoder_backend: Option<VideoBackend>,
     width: u32,
     height: u32,
     last_seq: Option<u32>,
@@ -192,7 +212,7 @@ impl RxStatsTracker {
         &mut self,
         now: Instant,
         pkt: RxPacketSample,
-        decoder_backend: DecoderBackend,
+        decoder_backend: VideoBackend,
         decode_duration: Option<Duration>,
     ) {
         self.codec = pkt.codec;
@@ -215,26 +235,21 @@ impl RxStatsTracker {
         self.last_seq = Some(pkt.sequence);
 
         // RFC-3550-Interarrival-Jitter: Abweichung zwischen Ankunfts- und
-        // Stream-Zeitstempel-Differenz, geglaettet mit 1/16.
+        // Stream-Zeitstempel-Differenz.
         if let Some((prev_at, prev_ts)) = self.last_arrival {
-            let arrival_ms = now.saturating_duration_since(prev_at).as_secs_f32() * 1_000.0;
+            let arrival_ms = duration_ms(now.saturating_duration_since(prev_at));
             #[allow(clippy::cast_possible_wrap, clippy::cast_precision_loss)]
             let ts_delta_ms = pkt.timestamp_ms.wrapping_sub(prev_ts) as i32 as f32;
-            // Spruenge durch Seek/Pause (> 1,5 s) verfaelschen den Jitter nicht.
-            if ts_delta_ms.abs() < 1_500.0 && arrival_ms < 1_500.0 {
+            let reset_ms = duration_ms(JITTER_RESET_GAP);
+            if ts_delta_ms.abs() < reset_ms && arrival_ms < reset_ms {
                 let d = (arrival_ms - ts_delta_ms).abs();
-                self.jitter_ms += (d - self.jitter_ms) / 16.0;
+                self.jitter_ms += (d - self.jitter_ms) * RFC3550_JITTER_GAIN;
             }
         }
         self.last_arrival = Some((now, pkt.timestamp_ms));
 
         if let Some(dur) = decode_duration {
-            let ms = dur.as_secs_f32() * 1_000.0;
-            if self.decode_ms == 0.0 {
-                self.decode_ms = ms;
-            } else {
-                self.decode_ms += (ms - self.decode_ms) * TIME_EMA_ALPHA;
-            }
+            smooth(&mut self.decode_ms, duration_ms(dur));
         }
 
         self.samples.push_back(RxSample {
@@ -327,7 +342,7 @@ struct TxSample {
 #[derive(Debug, Default)]
 pub struct TxStatsTracker {
     samples: VecDeque<TxSample>,
-    encoder_backend: Option<EncoderBackend>,
+    encoder_backend: Option<VideoBackend>,
     codec: VideoCodec,
     encode_ms: f32,
     tx_dropped: u64,
@@ -342,19 +357,14 @@ impl TxStatsTracker {
     pub fn record_frame(
         &mut self,
         now: Instant,
-        backend: EncoderBackend,
+        backend: VideoBackend,
         codec: VideoCodec,
         bytes: usize,
         encode_duration: Duration,
     ) {
         self.encoder_backend = Some(backend);
         self.codec = codec;
-        let ms = encode_duration.as_secs_f32() * 1_000.0;
-        if self.encode_ms == 0.0 {
-            self.encode_ms = ms;
-        } else {
-            self.encode_ms += (ms - self.encode_ms) * TIME_EMA_ALPHA;
-        }
+        smooth(&mut self.encode_ms, duration_ms(encode_duration));
         self.samples.push_back(TxSample { at: now, bytes });
         self.prune(now);
     }
@@ -396,13 +406,27 @@ impl TxStatsTracker {
     }
 }
 
+fn duration_ms(d: Duration) -> f32 {
+    d.as_secs_f32() * 1_000.0
+}
+
+/// EMA mit `TIME_EMA_ALPHA`; der erste Wert (noch `0.0`) wird uebernommen,
+/// damit die Anzeige nicht von null hochkriecht.
+fn smooth(avg: &mut f32, sample: f32) {
+    if *avg == 0.0 {
+        *avg = sample;
+    } else {
+        *avg += (sample - *avg) * TIME_EMA_ALPHA;
+    }
+}
+
 fn window_secs(oldest: Option<Instant>, now: Instant) -> f32 {
     let Some(first) = oldest else {
-        return 1.0;
+        return RATE_WINDOW.as_secs_f32();
     };
     now.saturating_duration_since(first)
         .as_secs_f32()
-        .clamp(0.25, RATE_WINDOW.as_secs_f32())
+        .clamp(MIN_RATE_SPAN.as_secs_f32(), RATE_WINDOW.as_secs_f32())
 }
 
 #[cfg(test)]
@@ -427,7 +451,7 @@ mod tests {
                     width: 1920,
                     height: 1080,
                 },
-                DecoderBackend::Hardware,
+                VideoBackend::Hardware,
                 Some(Duration::from_millis(2)),
             );
         }
@@ -437,7 +461,7 @@ mod tests {
 
         let snap = tracker.snapshot(t0 + Duration::from_millis(950));
         assert_eq!(snap.codec, VideoCodec::H264);
-        assert_eq!(snap.decoder_backend, Some(DecoderBackend::Hardware));
+        assert_eq!(snap.decoder_backend, Some(VideoBackend::Hardware));
         assert_eq!((snap.width, snap.height), (1920, 1080));
         assert_eq!(snap.frames_received, 10);
         assert_eq!(snap.frames_lost, 1);
@@ -458,7 +482,7 @@ mod tests {
         for i in 0..4u64 {
             tx.record_frame(
                 t0 + Duration::from_millis(i * 100),
-                EncoderBackend::Hardware,
+                VideoBackend::Hardware,
                 VideoCodec::H264,
                 25_000,
                 Duration::from_millis(3),
@@ -468,18 +492,16 @@ mod tests {
         let snap = tx
             .maybe_snapshot(t0 + Duration::from_millis(300))
             .expect("erstes Snapshot sofort faellig");
-        assert_eq!(snap.encoder_backend, EncoderBackend::Hardware);
+        assert_eq!(snap.encoder_backend, VideoBackend::Hardware);
         assert_eq!(snap.tx_dropped, 1);
         assert!((snap.encode_ms - 3.0).abs() < 0.01);
 
         let merged = StreamStats::from_tx(snap).with_tx(snap);
-        assert_eq!(merged.encoder_backend, Some(EncoderBackend::Hardware));
+        assert_eq!(merged.encoder_backend, Some(VideoBackend::Hardware));
         assert_eq!(codec_label(VideoCodec::H264), "H.264");
         assert_eq!(codec_label(VideoCodec::H265), "H.265");
-        assert_eq!(decoder_label(DecoderBackend::Hardware), "GPU");
-        assert_eq!(decoder_label(DecoderBackend::Software), "CPU");
-        assert_eq!(encoder_label(EncoderBackend::Hardware), "GPU");
-        assert_eq!(encoder_label(EncoderBackend::Software), "CPU");
+        assert_eq!(backend_label(VideoBackend::Hardware), "GPU");
+        assert_eq!(backend_label(VideoBackend::Software), "CPU");
         assert_eq!(format_bitrate(650.0), "650 kbit/s");
         assert_eq!(format_bitrate(4_250.0), "4.25 Mbit/s");
     }

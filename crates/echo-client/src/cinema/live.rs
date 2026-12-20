@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::sync::mpsc;
 
 use echo_core::Session;
-use echo_devices::video::EncoderBackend;
+use echo_devices::video::VideoBackend;
 use echo_media::video::VideoQuality;
 use echo_protocol::{CinemaCommand, CinemaStateDto, StreamKind};
 use gpui_kit::RenderImage;
@@ -17,6 +17,7 @@ use super::sender::{CinemaHost, HostArgs, HostCommand};
 use super::viewer::CinemaViewer;
 use super::{Cinema, CinemaAudioOut, CinemaPictureClock};
 use crate::stream_stats::StreamStats;
+use crate::stream_subscription::StreamSubscription;
 use crate::voice::WakeCell;
 
 pub struct LiveCinema {
@@ -28,9 +29,8 @@ pub struct LiveCinema {
     host: Option<CinemaHost>,
     viewer: CinemaViewer,
     watching: Option<u16>,
-    /// Welcher Kinostream (fremd oder eigene Netz-Vorschau) gerade ueber den
-    /// Server abonniert ist.
-    active_viewer_stream: Option<u16>,
+    /// Fremder Film oder eigene Netz-Vorschau beim Server.
+    subscription: StreamSubscription,
     /// Zustand je fremdem Film im Kanal, nach Stream-ID (echo-172).
     remote_states: HashMap<u16, CinemaStateDto>,
     quality: VideoQuality,
@@ -61,6 +61,14 @@ impl LiveCinema {
     ) -> Self {
         let (errors, error_inbox) = mpsc::channel();
         let viewer = CinemaViewer::new(&session, Arc::clone(&clock), Arc::clone(&wake));
+        let subscription = StreamSubscription::new(
+            StreamKind::Kino,
+            session.clone(),
+            runtime.clone(),
+            Arc::clone(&audio_out),
+            errors.clone(),
+            Arc::clone(&wake),
+        );
         Self {
             session,
             runtime,
@@ -70,7 +78,7 @@ impl LiveCinema {
             host: None,
             viewer,
             watching: None,
-            active_viewer_stream: None,
+            subscription,
             remote_states: HashMap::new(),
             quality: VideoQuality::P720,
             volume: 0.85,
@@ -86,7 +94,7 @@ impl LiveCinema {
 
     fn apply_volume(&self) {
         let vol = self.effective_volume();
-        if let Some(id) = self.active_viewer_stream {
+        if let Some(id) = self.subscription.active() {
             self.audio_out.set_volume(id, vol);
         }
         if let Some(id) = self.hosted_stream() {
@@ -105,29 +113,13 @@ impl LiveCinema {
     /// die Netz-Vorschau des eigenen Kinostreams.
     fn sync_viewer(&mut self) {
         let target = self.desired_viewer_stream();
-        if self.active_viewer_stream == target {
+        if !self.subscription.switch_to(target, self.effective_volume()) {
             return;
-        }
-        if let Some(prev) = self.active_viewer_stream {
-            self.audio_out.forget(prev);
-        }
-        self.active_viewer_stream = target;
-        if let Some(id) = target {
-            self.audio_out.set_volume(id, self.effective_volume());
         }
         self.viewer.watch(target);
         if let Some(state) = target.and_then(|id| self.state_of(id)) {
             self.viewer.set_paused(state.paused);
         }
-        let watched = self.session.watch(StreamKind::Kino, target.unwrap_or(0));
-        let errors = self.errors.clone();
-        let wake = Arc::clone(&self.wake);
-        self.runtime.spawn(async move {
-            if let Err(error) = watched.await {
-                let _ = errors.send(crate::texts::request_error(&error));
-                wake.wake();
-            }
-        });
     }
 }
 
@@ -183,7 +175,7 @@ impl Cinema for LiveCinema {
     fn stats(&self) -> Option<StreamStats> {
         let mut stats = self.viewer.stats()?;
         if self.watching.is_none() && self.hosting() {
-            stats.encoder_backend = Some(EncoderBackend::Software);
+            stats.encoder_backend = Some(VideoBackend::Software);
         }
         Some(stats)
     }
@@ -207,7 +199,7 @@ impl Cinema for LiveCinema {
     }
 
     fn apply_remote_state(&mut self, state: CinemaStateDto) {
-        if self.active_viewer_stream == Some(state.stream_id) {
+        if self.subscription.active() == Some(state.stream_id) {
             self.viewer.set_paused(state.paused);
         }
         if self.hosted_stream() == Some(state.stream_id) {
@@ -288,7 +280,7 @@ impl Cinema for LiveCinema {
         }
         self.sync_viewer();
         if let Some(id) = self.hosted_stream()
-            && self.active_viewer_stream == Some(id)
+            && self.subscription.active() == Some(id)
             && let Some(state) = self.host.as_ref().and_then(CinemaHost::state)
         {
             self.viewer.set_paused(state.paused);

@@ -22,22 +22,13 @@ use gpu_video::parameters::{
 };
 use gpu_video::{BytesEncoderH264, BytesEncoderH265, EncodedOutputChunk, InputFrame, RawFrameRef};
 
-use super::gpu::shared_video_device;
+use super::gpu::{VideoBackend, shared_video_device};
 
 /// Maximale Wartezeit auf einen synchron eingereichten Hardware-Encode-Chunk.
 const CHUNK_TIMEOUT: Duration = Duration::from_secs(2);
 
 /// Pufferfenster fuer die Hardware-Bitratensteuerung (kurz fuer niedrige Latenz).
 const RATE_CONTROL_WINDOW: Duration = Duration::from_secs(1);
-
-/// Welcher Encoder-Pfad aktiv ist (`gpu265 -> gpu264 -> cpu264`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum EncoderBackend {
-    /// GPU-ASIC ueber Vulkan Video (Windows/Linux) oder VideoToolbox (macOS).
-    Hardware,
-    /// Software-Fallback ueber `rusty_h264` (CPU).
-    Software,
-}
 
 enum HardwareCodecEncoder {
     H265(BytesEncoderH265),
@@ -388,10 +379,10 @@ impl ScreenEncoder {
     }
 
     #[must_use]
-    pub fn backend(&self) -> EncoderBackend {
+    pub fn backend(&self) -> VideoBackend {
         match self.active {
-            ActiveEncoder::Hardware { .. } => EncoderBackend::Hardware,
-            ActiveEncoder::Software(_) => EncoderBackend::Software,
+            ActiveEncoder::Hardware { .. } => VideoBackend::Hardware,
+            ActiveEncoder::Software(_) => VideoBackend::Software,
         }
     }
 
@@ -509,13 +500,13 @@ mod tests {
         };
         let mut encoder = ScreenEncoder::new(size, 60).expect("Encoder startet");
         if hardware_h265_available() {
-            assert_eq!(encoder.backend(), EncoderBackend::Hardware);
+            assert_eq!(encoder.backend(), VideoBackend::Hardware);
             assert_eq!(encoder.codec(), VideoCodec::H265);
         } else if hardware_h264_available() {
-            assert_eq!(encoder.backend(), EncoderBackend::Hardware);
+            assert_eq!(encoder.backend(), VideoBackend::Hardware);
             assert_eq!(encoder.codec(), VideoCodec::H264);
         } else {
-            assert_eq!(encoder.backend(), EncoderBackend::Software);
+            assert_eq!(encoder.backend(), VideoBackend::Software);
             assert_eq!(encoder.codec(), VideoCodec::H264);
         }
 
@@ -548,7 +539,7 @@ mod tests {
         };
         let mut encoder = ScreenEncoder::new_h264(size, 60).expect("H.264-Encoder startet");
         assert_eq!(
-            encoder.backend() == EncoderBackend::Hardware,
+            encoder.backend() == VideoBackend::Hardware,
             hardware_h264_available()
         );
         assert_eq!(encoder.codec(), VideoCodec::H264);
@@ -580,7 +571,7 @@ mod tests {
             height: 180,
         };
         let mut encoder = ScreenEncoder::new_software(size, 30).expect("Software-Encoder");
-        assert_eq!(encoder.backend(), EncoderBackend::Software);
+        assert_eq!(encoder.backend(), VideoBackend::Software);
         let frame = test_picture(size.width, size.height, 42);
         let chunk = encoder.encode_i420(&frame).expect("Encode");
         assert_ne!(chunk.data, b"");
