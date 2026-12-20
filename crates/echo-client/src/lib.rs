@@ -36,6 +36,7 @@ pub mod texts;
 pub mod timeline;
 pub mod tree;
 pub mod ui;
+pub mod update;
 pub mod upload_batch;
 pub mod voice;
 

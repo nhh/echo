@@ -821,6 +821,32 @@ impl Voice for DemoVoice {
     }
 }
 
+/// Die Version, die der erfundene Server in `--shot` verlangt (echo-358).
+pub const DEMO_UPDATE: crate::update::Version = crate::update::Version::new(0, 7, 0);
+
+/// Steht fuer `--shot` mitten im Download.
+#[derive(Debug, Default)]
+pub struct DemoUpdater {
+    pending: Option<crate::update::UpdateEvent>,
+}
+
+/// So weit ist der erfundene Download.
+const DEMO_UPDATE_PERCENT: f32 = 42.0;
+
+impl crate::update::Updater for DemoUpdater {
+    fn start(&mut self, _: crate::update::Version) {
+        self.pending = Some(crate::update::UpdateEvent::Progress(DEMO_UPDATE_PERCENT));
+    }
+
+    fn poll(&mut self) -> Option<crate::update::UpdateEvent> {
+        self.pending.take()
+    }
+
+    fn restart(&self) -> Result<(), crate::update::UpdateError> {
+        Ok(())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

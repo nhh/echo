@@ -16,7 +16,9 @@ use gpui_kit::{
 
 use crate::cinema::DemoCinema;
 use crate::client::{Client, HostKeyPrompt, Prompt};
-use crate::demo::{DEMO_CINEMA, DEMO_SCREEN, DemoLink, DemoScreen, DemoVoice};
+use crate::demo::{
+    DEMO_CINEMA, DEMO_SCREEN, DEMO_UPDATE, DemoLink, DemoScreen, DemoUpdater, DemoVoice,
+};
 use crate::settings::Appearance;
 use crate::ui::setup::{SETUP_WINDOW, SetupStep, SetupView};
 use crate::ui::{ClientView, EdgeBar, Scene};
@@ -130,13 +132,17 @@ pub enum View {
     SetupUpdating,
     /// `--uninstall`.
     SetupUninstall,
+    /// Ein neuerer Server lehnt die Version ab: Angebot zum Update (echo-358).
+    Update,
+    /// Das Update laeuft.
+    UpdateDownloading,
 }
 
 /// Lang genug, dass die Aufnahme sicher vor dem Ende der Mindestladezeit faellt.
 const SHOT_LOADING_MS: u64 = 60_000;
 
 impl View {
-    pub const ALL: [View; 35] = [
+    pub const ALL: [View; 37] = [
         View::Chat,
         View::Disconnected,
         View::Connect,
@@ -172,6 +178,8 @@ impl View {
         View::SetupInstalled,
         View::SetupUpdating,
         View::SetupUninstall,
+        View::Update,
+        View::UpdateDownloading,
     ];
 
     #[must_use]
@@ -212,6 +220,8 @@ impl View {
             View::SetupInstalled => "installiert",
             View::SetupUpdating => "aktualisieren",
             View::SetupUninstall => "entfernen",
+            View::Update => "update",
+            View::UpdateDownloading => "update-laden",
         }
     }
 
@@ -280,7 +290,9 @@ impl View {
             | View::SetupDone
             | View::SetupInstalled
             | View::SetupUpdating
-            | View::SetupUninstall => Scene::Live,
+            | View::SetupUninstall
+            | View::Update
+            | View::UpdateDownloading => Scene::Live,
             View::Screen => Scene::Screen,
             View::Cinema | View::CinemaGallery => Scene::Cinema,
             View::CinemaEmpty => Scene::CinemaEmpty,
@@ -328,6 +340,11 @@ impl View {
         if self == View::Sending {
             client = client.with_demo_upload();
         }
+        if self == View::UpdateDownloading {
+            client = client.with_updater(Box::new(DemoUpdater::default()));
+            client.start_update(DEMO_UPDATE);
+            client.pump();
+        }
         if self == View::PhotoTimeline {
             crate::demo::write_photos();
             client = client.with_posts(crate::demo::photo_posts());
@@ -371,6 +388,9 @@ impl View {
     }
 
     fn prompt(self) -> Option<Prompt> {
+        if matches!(self, View::Update | View::UpdateDownloading) {
+            return Some(Prompt::Update(DEMO_UPDATE));
+        }
         (self == View::HostKey).then(|| {
             Prompt::HostKey(Box::new(HostKeyPrompt {
                 host: "voice.azeroth.example:9988".into(),
@@ -613,6 +633,16 @@ mod tests {
         assert_eq!(View::DragChannel.drag(true), Some(CHANNEL_DRAG_NARROW));
         assert_eq!(View::DragFiles.drag(false), Some(FILE_DRAG_WIDE));
         assert!(View::Chat.drag(false).is_none());
+    }
+
+    #[test]
+    fn update_views_offer_the_demo_version() {
+        assert!(matches!(View::Update.prompt(), Some(Prompt::Update(_))));
+        let client = View::UpdateDownloading.client(false);
+        assert!(matches!(
+            client.update_state(),
+            crate::update::UpdateState::Downloading { .. }
+        ));
     }
 
     #[test]

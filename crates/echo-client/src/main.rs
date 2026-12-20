@@ -20,6 +20,7 @@ use echo_client::radio::LiveRadio;
 use echo_client::screen::LiveScreen;
 use echo_client::shot::{self, Shot, View};
 use echo_client::ui::ClientView;
+use echo_client::update::LiveUpdater;
 use echo_client::voice::{LiveVoice, WakeCell};
 use echo_client::{locale, selftest, start};
 use echo_core::{ChatImageCache, ChatImageLoader};
@@ -64,6 +65,10 @@ struct Args {
     /// Mikrofon, Lautsprecher und Bildschirmaufnahme pruefen und beenden.
     #[arg(long)]
     selftest: bool,
+
+    /// Nach dem Start mit der letzten Adresse verbinden; so startet ein Update neu.
+    #[arg(long)]
+    reconnect: bool,
 }
 
 fn main() -> ExitCode {
@@ -154,12 +159,23 @@ fn run(args: &Args) -> anyhow::Result<ExitCode> {
     );
     let images_wake = Arc::clone(&wake);
     images.on_change(move || images_wake.wake());
-    let client = started
+    let mut client = started
         .client
+        .with_updater(Box::new(LiveUpdater::new(Arc::clone(&wake))))
         .with_screen(Box::new(screen))
         .with_cinema(Box::new(cinema))
         .with_radio(Box::new(radio))
         .with_images(images);
+    if args.reconnect {
+        client.reconnect_last();
+    }
+    show_window(client, notify);
+    drop(runtime);
+    Ok(ExitCode::SUCCESS)
+}
+
+/// Oeffnet das Hauptfenster und laeuft, bis es geschlossen wird.
+fn show_window(client: echo_client::client::Client, notify: Arc<Notify>) {
     gpui_kit::application()
         .with_assets(gpui_kit::assets::AllAssets)
         .run(move |cx: &mut App| {
@@ -182,6 +198,4 @@ fn run(args: &Args) -> anyhow::Result<ExitCode> {
             })
             .detach_and_log_err(cx);
         });
-    drop(runtime);
-    Ok(ExitCode::SUCCESS)
 }

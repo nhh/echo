@@ -277,6 +277,7 @@ pub(super) fn open_prompt(
         Prompt::ChannelPassword { channel, name } => {
             open_password(channel, name, view, window, cx);
         }
+        Prompt::Update(to) => super::update_dialog::open(to, view, window, cx),
     }
 }
 

@@ -58,6 +58,9 @@ x25519-dalek = { version = "3", features = ["getrandom"] }
 getrandom = "0.4"
 x509-cert = { version = "0.3", features = ["builder"] }
 tempfile = "3"
+# Tauscht die laufende Client-Datei beim Update aus (echo-358); unter
+# Windows geht das nur ueber Umbenennen, das die Crate sauber kapselt.
+self-replace = "1.5"
 thiserror = "2"
 # Texte der Oberflaeche aus locales/*.yml (echo-320); gpui-kit nutzt dieselbe
 # Crate, der Baum waechst dadurch nicht.

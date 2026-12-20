@@ -12,8 +12,8 @@ use std::time::{Duration, Instant};
 
 use echo_core::{
     ChannelDraft, ChatArchive, ChatImage, ChatImageLoader, ChatImageState, ChatLine, ChatScope,
-    Command, ConnectOptions, ConnectionState, CustomEmoji, EventKind, Failure, ServerSnapshot,
-    SystemKind, custom_name,
+    Command, ConnectOptions, ConnectionState, CustomEmoji, DisconnectReason, EventKind, Failure,
+    ServerSnapshot, SystemKind, custom_name,
 };
 use echo_protocol::{ApprovalDto, ApprovalState, CinemaCommand, CinemaStateDto, Role, StreamKind};
 use echo_storage::{ClientDatabase, Favorite};
@@ -31,6 +31,7 @@ use crate::screen::{NoScreen, RenderImage, Screen, ScreenChoice};
 use crate::settings::Settings;
 use crate::timeline::TimelineModel;
 use crate::tree::{avatar_key, occupancy};
+use crate::update::{Offer, UpdateModel, UpdateState, Updater, Version};
 use crate::upload_batch::{BatchProgress, UploadBatch, UploadTarget};
 use crate::voice::{AudioDevice, ChannelCues, Cue, Direction, Voice};
 
@@ -124,6 +125,8 @@ pub enum Prompt {
         channel: u64,
         name: String,
     },
+    /// Der Server ist neuer und lehnt die eigene Version ab (echo-358).
+    Update(Version),
 }
 
 /// Was der Kopf der Seitenleiste zeigt.
@@ -278,6 +281,7 @@ pub struct Client {
     opened: Vec<PathBuf>,
     /// Freigabeliste und Zaehler fuer Moderatoren (echo-39).
     approvals: ApprovalsState,
+    update: UpdateModel,
 }
 
 impl std::fmt::Debug for Client {
@@ -326,6 +330,7 @@ impl Client {
             to_view: Vec::new(),
             opened: Vec::new(),
             approvals: ApprovalsState::default(),
+            update: UpdateModel::default(),
         };
         client.load_store();
         client.voice.apply(&client.settings);
@@ -358,6 +363,13 @@ impl Client {
     pub fn with_posts(mut self, posts: Vec<echo_core::timeline::Post>) -> Self {
         self.timeline.clear();
         self.timeline.received(0, posts, false);
+        self
+    }
+
+    /// Mit Update auf die Version des Servers (echo-358).
+    #[must_use]
+    pub fn with_updater(mut self, updater: Box<dyn Updater>) -> Self {
+        self.update = UpdateModel::new(updater);
         self
     }
 
@@ -998,6 +1010,7 @@ impl Client {
         while let Some(event) = self.link.next_event() {
             self.handle(event);
         }
+        self.update.pump();
         // Eine geparkte Dateiliste wird frei, sobald ihre Mindestzeit um
         // ist; `transferring` haelt den Takt der UI so lange am Laufen.
         self.files.release(Instant::now());
@@ -1127,6 +1140,7 @@ impl Client {
         match event {
             EventKind::Connected { server_name } => self.on_connected(&server_name),
             EventKind::Disconnected { reason, was_error } => {
+                self.offer_update(&reason);
                 self.disconnected(&crate::texts::disconnect_reason(&reason), was_error);
             }
             EventKind::HostKeyChanged {
@@ -1245,6 +1259,56 @@ impl Client {
         let message = crate::texts::failure(failure);
         self.chat.system(SystemKind::Error, &message);
         self.error(&t!("client.title_error"), &message);
+    }
+
+    /// Fragt nach dem Update, wenn ein neuerer Server die Version ablehnt.
+    fn offer_update(&mut self, reason: &DisconnectReason) {
+        let DisconnectReason::VersionMismatch { app_version, .. } = reason else {
+            return;
+        };
+        if let Offer::Update(to) = crate::update::offer(crate::app_status::VERSION, app_version) {
+            self.prompts.push(Prompt::Update(to));
+        }
+    }
+
+    /// Laedt und installiert `to` im Hintergrund; ein laufendes Update
+    /// wird nicht doppelt gestartet.
+    pub fn start_update(&mut self, to: Version) {
+        self.update.start(to);
+    }
+
+    #[must_use]
+    pub fn update_state(&self) -> &UpdateState {
+        self.update.state()
+    }
+
+    /// Wahr genau einmal, wenn die neue Version bereitsteht.
+    pub fn take_restart_due(&mut self) -> bool {
+        self.update.take_restart_due()
+    }
+
+    /// Startet die neue Version; wahr, wenn die UI sich beenden soll.
+    pub fn restart_after_update(&mut self) -> bool {
+        match self.update.restart() {
+            Ok(()) => true,
+            Err(error) => {
+                self.error(&t!("update.title"), &error.to_string());
+                false
+            }
+        }
+    }
+
+    /// Nach dem Neustart durch ein Update: mit der letzten Adresse verbinden,
+    /// wenn sie ein Favorit ist.
+    pub fn reconnect_last(&mut self) {
+        let last = self
+            .favorites
+            .iter()
+            .find(|f| f.address == self.settings.last_address)
+            .cloned();
+        if let Some(favorite) = last {
+            self.connect(&favorite);
+        }
     }
 
     pub(crate) fn error(&mut self, title: &str, body: &str) {

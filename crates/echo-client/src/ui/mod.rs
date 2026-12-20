@@ -38,6 +38,7 @@ pub mod setup;
 mod sidebar;
 mod tree;
 mod typography;
+mod update_dialog;
 mod upload_progress;
 mod user_avatar;
 mod welcome;
@@ -271,6 +272,11 @@ impl ClientView {
     /// Leert die Session und zeigt, was dabei herauskam.
     pub fn pump(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.client.pump();
+        // Die neue Version liegt bereit (echo-358): sie startet, diese endet.
+        if self.client.take_restart_due() && self.client.restart_after_update() {
+            cx.quit();
+            return;
+        }
         self.show_notices(window, cx);
         for prompt in self.client.take_prompts() {
             dialogs::open_prompt(prompt, cx.entity(), window, cx);
