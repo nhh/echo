@@ -277,8 +277,12 @@ impl ScreenDecoder {
 
     /// Meldet dem Decoder Paketverlust im Datenstrom.
     pub fn signal_data_loss(&mut self) {
-        if let ActiveDecoder::Hardware(decoder) = &mut self.active {
-            decoder.signal_data_loss();
+        match &mut self.active {
+            ActiveDecoder::Hardware(decoder) => decoder.signal_data_loss(),
+            // `rusty_h264` kennt kein Verlustsignal; angefangene NAL-Reste aus
+            // abgeschnittenen Paketen wuerden das naechste IDR verderben.
+            ActiveDecoder::Software(decoder) => **decoder = VideoDecoder::default(),
+            ActiveDecoder::Uninitialized => {}
         }
     }
 
@@ -524,5 +528,34 @@ mod tests {
             .expect("Recovery nach Paketverlust + Muell muss klappen")
             .expect("1080p-Bild erwartet");
         assert_eq!((recovered.width, recovered.height), (1920, 1080));
+    }
+
+    /// Derselbe Ablauf ueber `cpu264`, damit der Software-Pfad (CI ohne GPU,
+    /// Zuschauer ohne Video-ASIC) auch auf Maschinen mit GPU geprueft wird.
+    #[test]
+    fn software_decoder_recovers_after_truncated_packets_and_data_loss() {
+        let size = VideoSize {
+            width: 640,
+            height: 360,
+        };
+        let mut encoder = ScreenEncoder::new_software(size, 30).expect("Software-Encoder");
+        let chunk = encoder
+            .encode_i420(&test_picture(size.width, size.height, 42))
+            .expect("Encode");
+        let idr = chunk.data.to_vec();
+        let mut decoder = ScreenDecoder::new_software();
+
+        let _ = decoder.decode(VideoCodec::H264, &idr[..idr.len() / 3]);
+        let _ = decoder.decode(VideoCodec::H264, &[0, 0, 0, 1, 0x65, 0xff, 0x00]);
+        decoder.signal_data_loss();
+
+        let recovered = decoder
+            .decode(VideoCodec::H264, &idr)
+            .expect("Recovery nach Verlust")
+            .expect("Bild nach Recovery");
+        assert_eq!(
+            (recovered.width, recovered.height),
+            (size.width, size.height)
+        );
     }
 }
