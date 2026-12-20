@@ -34,6 +34,7 @@ mod viewer;
 pub use edge::EdgeBar;
 mod screen;
 mod settings;
+pub mod setup;
 mod sidebar;
 mod tree;
 mod typography;

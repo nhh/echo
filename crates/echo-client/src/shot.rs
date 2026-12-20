@@ -18,6 +18,7 @@ use crate::cinema::DemoCinema;
 use crate::client::{Client, HostKeyPrompt, Prompt};
 use crate::demo::{DEMO_CINEMA, DEMO_SCREEN, DemoLink, DemoScreen, DemoVoice};
 use crate::settings::Appearance;
+use crate::ui::setup::{SETUP_WINDOW, SetupStep, SetupView};
 use crate::ui::{ClientView, EdgeBar, Scene};
 use crate::voice::{Silent, Voice};
 
@@ -115,13 +116,27 @@ pub enum View {
     DeepInside,
     /// Der Chat, waehrend 40 Bilder als eine Nachricht hochgehen (echo-346).
     Sending,
+    /// Einrichtung beim ersten Start: Willkommen mit Installieren (echo-357).
+    SetupWelcome,
+    /// Einrichtung: Name und Identitaet.
+    SetupYou,
+    /// Einrichtung: Mikrofon und Lautsprecher.
+    SetupAudio,
+    /// Einrichtung: Verknuepfung und Autostart.
+    SetupDone,
+    /// Die gestartete Datei trifft auf eine installierte Version.
+    SetupInstalled,
+    /// Update auf die Version des Servers.
+    SetupUpdating,
+    /// `--uninstall`.
+    SetupUninstall,
 }
 
 /// Lang genug, dass die Aufnahme sicher vor dem Ende der Mindestladezeit faellt.
 const SHOT_LOADING_MS: u64 = 60_000;
 
 impl View {
-    pub const ALL: [View; 28] = [
+    pub const ALL: [View; 35] = [
         View::Chat,
         View::Disconnected,
         View::Connect,
@@ -150,6 +165,13 @@ impl View {
         View::Deep,
         View::DeepInside,
         View::Sending,
+        View::SetupWelcome,
+        View::SetupYou,
+        View::SetupAudio,
+        View::SetupDone,
+        View::SetupInstalled,
+        View::SetupUpdating,
+        View::SetupUninstall,
     ];
 
     #[must_use]
@@ -183,12 +205,33 @@ impl View {
             View::Deep => "deep",
             View::DeepInside => "deep-innen",
             View::Sending => "senden",
+            View::SetupWelcome => "einrichten",
+            View::SetupYou => "einrichten-du",
+            View::SetupAudio => "einrichten-audio",
+            View::SetupDone => "einrichten-fertig",
+            View::SetupInstalled => "installiert",
+            View::SetupUpdating => "aktualisieren",
+            View::SetupUninstall => "entfernen",
         }
     }
 
     #[must_use]
     pub fn parse(name: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|v| v.name() == name)
+    }
+
+    /// Die Ansichten des Einrichtungsfensters; es hat keinen Client.
+    fn setup_step(self) -> Option<SetupStep> {
+        match self {
+            View::SetupWelcome => Some(SetupStep::Welcome),
+            View::SetupYou => Some(SetupStep::You),
+            View::SetupAudio => Some(SetupStep::Audio),
+            View::SetupDone => Some(SetupStep::Done),
+            View::SetupInstalled => Some(SetupStep::Installed),
+            View::SetupUpdating => Some(SetupStep::Updating),
+            View::SetupUninstall => Some(SetupStep::Uninstall),
+            _ => None,
+        }
     }
 
     fn connected(self) -> bool {
@@ -229,7 +272,15 @@ impl View {
             | View::EdgeBar
             | View::DragChannel
             | View::Deep
-            | View::DeepInside => Scene::Live,
+            | View::DeepInside
+            // Das Einrichtungsfenster hat keine Szene; nur der Vollstaendigkeit.
+            | View::SetupWelcome
+            | View::SetupYou
+            | View::SetupAudio
+            | View::SetupDone
+            | View::SetupInstalled
+            | View::SetupUpdating
+            | View::SetupUninstall => Scene::Live,
             View::Screen => Scene::Screen,
             View::Cinema | View::CinemaGallery => Scene::Cinema,
             View::CinemaEmpty => Scene::CinemaEmpty,
@@ -375,6 +426,9 @@ pub fn run(shot: Shot) -> Result<(), ShotError> {
 
 async fn capture(shot: &Shot, cx: &mut AsyncApp) -> Result<(), ShotError> {
     let view = shot.view;
+    if let Some(step) = view.setup_step() {
+        return capture_setup(shot, step, cx).await;
+    }
     let client = view.client(shot.dark);
     if view == View::EdgeBar {
         return capture_bar(shot, &client, cx).await;
@@ -483,6 +537,39 @@ async fn capture_bar(shot: &Shot, client: &Client, cx: &mut AsyncApp) -> Result<
     cx.background_executor().timer(SETTLE).await;
     let image = cx
         .update_window(handle.into(), |_, window, cx| {
+            window.refresh();
+            window.draw(cx).clear(cx);
+            window.render_to_image()
+        })
+        .map_err(window_error)?
+        .map_err(window_error)?;
+    write_png(&shot.path, image.width(), image.height(), image.as_raw())
+}
+
+/// Das Einrichtungsfenster in seiner festen Groesse; ein ausdrueckliches
+/// `--size` (etwa 400x800) gewinnt.
+async fn capture_setup(shot: &Shot, step: SetupStep, cx: &mut AsyncApp) -> Result<(), ShotError> {
+    let (width, height) = if shot.size == SIZE {
+        SETUP_WINDOW
+    } else {
+        shot.size
+    };
+    let dark = shot.dark;
+    let opened = cx.update(|cx| {
+        let bounds = Bounds::centered(None, size(px(width), px(height)), cx);
+        let options = WindowOptions {
+            window_bounds: Some(WindowBounds::Windowed(bounds)),
+            focus: false,
+            ..WindowOptions::default()
+        };
+        gpui_kit::open_window(options, cx, move |window, cx| {
+            cx.new(|cx| SetupView::new(step, dark, window, cx))
+        })
+    });
+    let (handle, _) = opened.await.map_err(window_error)?;
+    cx.background_executor().timer(SETTLE).await;
+    let image = cx
+        .update_window(handle, |_, window, cx| {
             window.refresh();
             window.draw(cx).clear(cx);
             window.render_to_image()
