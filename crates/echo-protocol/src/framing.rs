@@ -89,6 +89,7 @@ mod tests {
                 scope: ChatScope::Channel,
                 target: 0,
                 text: text.to_owned(),
+                images: Vec::new(),
             },
         }
     }

@@ -13,6 +13,7 @@ mod client;
 mod clients;
 mod connection;
 mod files;
+mod held_images;
 mod media;
 mod paths;
 mod rate_limit;

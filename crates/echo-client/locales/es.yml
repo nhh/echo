@@ -14,8 +14,6 @@ welcome:
 chat:
   channel: Canal
   not_connected: Sin conexión
-  sending_one: Enviando imagen …
-  sending_many: "Enviando %{n} imágenes …"
   to_channel: Mensaje al canal
   to_person: Mensaje a %{name}
 ui_chat:
@@ -580,3 +578,7 @@ ui_approvals:
   deny: "Rechazar"
   close: "Cerrar"
   header_badge: "Aprobaciones (%{count})"
+ui_upload:
+  sending_one: "Enviando imagen …"
+  sending_many: "Enviando imagen %{current} de %{total} …"
+  failed: "%{n} fallidas"

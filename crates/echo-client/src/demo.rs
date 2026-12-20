@@ -151,7 +151,7 @@ fn line(archive: ChatArchive, from: &str, text: &str, seq: i64, time: SystemTime
         own: from == "Thrall",
         peer_name: String::new(),
         kind: None,
-        image: None,
+        images: Vec::new(),
         seq,
         reactions: Vec::new(),
     }
@@ -530,32 +530,24 @@ pub fn unread() -> Vec<ChatLine> {
                 evening(0, 7),
             )
         },
+        // Ein Album (echo-345): Text und sechs Bilder in einer Nachricht.
         ChatLine {
-            image: Some(ChatImage {
-                id: DEMO_IMAGE.into(),
-                width: 640,
-                height: 360,
-                size: 0,
-            }),
-            ..line(ChatArchive::channel(5), "Jaina", "", 6, evening(0, 8))
-        },
-        ChatLine {
-            image: Some(ChatImage {
-                id: DEMO_IMAGE.into(),
-                width: 640,
-                height: 360,
-                size: 0,
-            }),
-            ..line(ChatArchive::channel(5), "Jaina", "", 7, evening(0, 8))
-        },
-        ChatLine {
-            image: Some(ChatImage {
-                id: DEMO_IMAGE.into(),
-                width: 640,
-                height: 360,
-                size: 0,
-            }),
-            ..line(ChatArchive::channel(5), "Jaina", "", 8, evening(0, 8))
+            images: vec![
+                ChatImage {
+                    id: DEMO_IMAGE.into(),
+                    width: 640,
+                    height: 360,
+                    size: 0,
+                };
+                6
+            ],
+            ..line(
+                ChatArchive::channel(5),
+                "Jaina",
+                "Screens vom Raid",
+                6,
+                evening(0, 8),
+            )
         },
         system(
             SystemKind::Away,

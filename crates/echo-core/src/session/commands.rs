@@ -128,8 +128,14 @@ impl Session {
         .await
     }
 
-    pub async fn send_channel_message(&self, text: &str) -> Result<(), RequestError> {
-        self.send_chat(ChatScope::Channel, 0, text).await
+    /// `images` sind Kennungen aus [`Session::send_image`] (echo-345): sie
+    /// erscheinen alle zusammen in dieser einen Nachricht.
+    pub async fn send_channel_message(
+        &self,
+        text: &str,
+        images: &[String],
+    ) -> Result<(), RequestError> {
+        self.send_chat(ChatScope::Channel, 0, text, images).await
     }
 
     /// Die eigene Zeile kommt als `Chat` vom Server zurueck, mit ihrer Nummer.
@@ -137,8 +143,10 @@ impl Session {
         &self,
         client_id: u16,
         text: &str,
+        images: &[String],
     ) -> Result<(), RequestError> {
-        self.send_chat(ChatScope::Private, client_id, text).await
+        self.send_chat(ChatScope::Private, client_id, text, images)
+            .await
     }
 
     async fn send_chat(
@@ -146,11 +154,13 @@ impl Session {
         scope: ChatScope,
         target: u16,
         text: &str,
+        images: &[String],
     ) -> Result<(), RequestError> {
         let message = Message::SendChat {
             scope,
             target,
             text: text.to_owned(),
+            images: images.to_vec(),
         };
         self.run(message, Command::SendMessage).await
     }

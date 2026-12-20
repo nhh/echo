@@ -4,14 +4,14 @@
 
 use std::path::Path;
 
-use echo_protocol::{ChatImageDto, CommentDto, Message, PostDto, Rights, Wire};
+use echo_protocol::{CommentDto, Message, PostDto, Rights, Wire};
 use echo_storage::{
     ArchivedComment, ArchivedImage, ArchivedPost, ArchivedReaction, Byline, ChannelArchive,
     ChannelTag,
 };
 
 use super::files::{MEGABYTE, issue, sniff, ticket};
-use super::{Inner, Refusal, ServerState, broadcast, reaction_dtos, storage_refusal};
+use super::{Inner, Refusal, ServerState, broadcast, image_dtos, reaction_dtos, storage_refusal};
 use crate::client::Client;
 use crate::files::new_id;
 use crate::ticks;
@@ -330,18 +330,6 @@ fn announce(inner: &Inner, post: &ArchivedPost) {
     let fresh = store.post(post.id).ok().flatten();
     let dto = post_dto(store, fresh.as_ref().unwrap_or(post));
     broadcast(inner, &Message::PostChanged { post: dto }, None);
-}
-
-fn image_dtos(store: &ChannelArchive, ids: &[String]) -> Vec<ChatImageDto> {
-    ids.iter()
-        .filter_map(|id| store.image(id).ok().flatten())
-        .map(|i| ChatImageDto {
-            id: i.id,
-            width: u32::try_from(i.width).unwrap_or(0),
-            height: u32::try_from(i.height).unwrap_or(0),
-            size: i.size,
-        })
-        .collect()
 }
 
 fn post_dto(store: &ChannelArchive, post: &ArchivedPost) -> PostDto {

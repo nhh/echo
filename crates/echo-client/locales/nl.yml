@@ -14,8 +14,6 @@ welcome:
 chat:
   channel: Kanaal
   not_connected: Niet verbonden
-  sending_one: Afbeelding wordt verstuurd …
-  sending_many: "%{n} afbeeldingen worden verstuurd …"
   to_channel: Bericht aan het kanaal
   to_person: Bericht aan %{name}
 ui_chat:
@@ -580,3 +578,7 @@ ui_approvals:
   deny: "Weigeren"
   close: "Sluiten"
   header_badge: "Goedkeuringen (%{count})"
+ui_upload:
+  sending_one: "Afbeelding wordt verstuurd …"
+  sending_many: "Afbeelding %{current} van %{total} wordt verstuurd …"
+  failed: "%{n} mislukt"

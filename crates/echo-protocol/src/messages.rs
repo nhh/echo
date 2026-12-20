@@ -187,8 +187,8 @@ pub struct ArchiveRef {
 }
 
 /// Eine gespeicherte Nachricht. `seq` ist lueckenlos je Archiv, `time`
-/// Serverzeit in Unix-Millisekunden, `author` der Fingerabdruck. Mit
-/// `image` ist `text` leer.
+/// Serverzeit in Unix-Millisekunden, `author` der Fingerabdruck. Text und
+/// Bilder duerfen zusammen stehen (echo-345).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ChatMessageDto {
     pub seq: i64,
@@ -196,7 +196,7 @@ pub struct ChatMessageDto {
     pub author: String,
     pub author_name: String,
     pub text: String,
-    pub image: Option<ChatImageDto>,
+    pub images: Vec<ChatImageDto>,
     /// Je Emoji, wer reagiert hat, in der Reihenfolge des ersten Mals.
     pub reactions: Vec<ReactionDto>,
 }
@@ -347,11 +347,15 @@ pub enum Message {
         password: Option<String>,
     },
     /// Eine Chatzeile schicken. `ChatScope::Server` nimmt der Server nicht
-    /// mehr an, den Serverchat ersetzt die Timeline (echo-287).
+    /// mehr an, den Serverchat ersetzt die Timeline (echo-287). `images` sind
+    /// Kennungen schon hochgeladener Bilder (`RequestChatImage`, echo-345):
+    /// alle erscheinen zusammen in dieser einen Nachricht, `text` darf dann
+    /// leer sein.
     SendChat {
         scope: ChatScope,
         target: u16,
         text: String,
+        images: Vec<String>,
     },
     SetState {
         input_muted: Option<bool>,
@@ -468,8 +472,9 @@ pub enum Message {
         offset: u64,
         stream: bool,
     },
-    /// Ein Bild in den Chat schicken (echo-166); die Antwort ist ein
-    /// `TransferTicket`, dessen `name` die Kennung des Bildes ist.
+    /// Ein Bild fuer den Chat hochladen (echo-166); die Antwort ist ein
+    /// `TransferTicket`, dessen `name` die Kennung des Bildes ist. Sichtbar
+    /// wird es erst mit dem `SendChat`, das diese Kennung nennt (echo-345).
     /// `ChatScope::Server` lehnt der Server ab (echo-287).
     RequestChatImage {
         scope: ChatScope,

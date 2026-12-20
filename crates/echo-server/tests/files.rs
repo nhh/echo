@@ -5,11 +5,32 @@
 
 mod common;
 
-use common::{Login, TestServer, connect, download, settings, token, upload};
-use echo_protocol::{ArchiveRef, ChatScope, Message, Role};
+use std::time::Duration;
+
+use common::{Login, TIMEOUT, TestClient, TestServer, connect, download, settings, token, upload};
+use echo_protocol::{ArchiveRef, ChatMessageDto, ChatScope, Message, Role};
 use echo_server::ServerSettings;
 
 /// Ein PNG von einem Pixel.
+/// So lange bleibt es still, wenn nichts kommen soll.
+const QUIET: Duration = Duration::from_millis(300);
+
+/// Die naechste Chatnachricht samt Archiv, wenn sie binnen `within` kommt.
+async fn chat_event(
+    client: &mut TestClient,
+    within: Duration,
+) -> Option<(ArchiveRef, ChatMessageDto)> {
+    match client
+        .event_within(within, |m| matches!(m, Message::ChatEvent { .. }))
+        .await?
+    {
+        Message::ChatEvent {
+            archive, message, ..
+        } => Some((archive, message)),
+        _ => None,
+    }
+}
+
 const PNG: &[u8] = &[
     0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52,
     0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1F, 0x15, 0xC4,
@@ -466,27 +487,72 @@ async fn chat_images_arrive_as_messages_and_download_from_the_archive() {
         Err("Den Serverchat gibt es nicht mehr, nutze die Timeline.".into())
     );
 
-    let fake = alice.request(image(4)).await;
+    let Message::TransferTicket {
+        token: fake,
+        name: fake_id,
+        ..
+    } = alice.request(image(4)).await
+    else {
+        unreachable!()
+    };
     assert!(
-        upload(server.address(), &token(fake), b"PK\x03\x04")
+        upload(server.address(), &fake, b"PK\x03\x04")
             .await
             .unwrap_err()
             .contains("kein Bild")
     );
 
-    let ticket = alice.request(image(PNG.len() as u64)).await;
-    upload(server.address(), &token(ticket), PNG).await.unwrap();
-    let Message::ChatEvent {
-        archive, message, ..
-    } = bob.event(|m| matches!(m, Message::ChatEvent { .. })).await
-    else {
-        unreachable!()
-    };
-    let shown = message.image.expect("Bild im Verlauf");
+    // Hochgeladen ist noch nicht gezeigt: die Bilder warten auf ihre
+    // Nachricht (echo-345). Drei Bilder und Text werden eine Nachricht, in
+    // der Reihenfolge des `SendChat`, nicht des Hochladens.
+    let mut ids = Vec::new();
+    for _ in 0..3 {
+        let Message::TransferTicket { token, name, .. } =
+            alice.request(image(PNG.len() as u64)).await
+        else {
+            unreachable!()
+        };
+        upload(server.address(), &token, PNG).await.unwrap();
+        ids.push(name);
+    }
+    assert_eq!(chat_event(&mut bob, QUIET).await, None);
+    ids.reverse();
+    let mut wanted = ids.clone();
+    wanted.push(fake_id.clone());
+    alice
+        .tell(Message::SendChat {
+            scope: ChatScope::Channel,
+            target: 0,
+            text: " Screens ".into(),
+            images: wanted,
+        })
+        .await;
+    let (archive, message) = chat_event(&mut bob, TIMEOUT).await.expect("Album");
+    assert_eq!(message.text, "Screens");
     assert_eq!(
-        (shown.width, shown.height, shown.size, message.text.as_str()),
-        (1, 1, PNG.len() as u64, "")
+        message
+            .images
+            .iter()
+            .map(|i| i.id.clone())
+            .collect::<Vec<_>>(),
+        ids,
+        "das abgelehnte Bild fehlt, der Rest steht in der gewuenschten Reihenfolge"
     );
+    let shown = message.images[0].clone();
+    assert_eq!(
+        (shown.width, shown.height, shown.size),
+        (1, 1, PNG.len() as u64)
+    );
+    // Schon verbrauchte Kennungen ergeben keine zweite Nachricht.
+    alice
+        .tell(Message::SendChat {
+            scope: ChatScope::Channel,
+            target: 0,
+            text: String::new(),
+            images: ids.clone(),
+        })
+        .await;
+    assert_eq!(chat_event(&mut bob, QUIET).await, None);
 
     let back = bob
         .request(Message::RequestImageDownload {

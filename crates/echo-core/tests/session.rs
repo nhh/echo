@@ -170,7 +170,7 @@ async fn chat_reaches_everyone_with_numbers_and_names() {
 
     alice
         .session
-        .send_channel_message("Hallo Kanal")
+        .send_channel_message("Hallo Kanal", &[])
         .await
         .unwrap();
     let mine = chat(&alice.session, "Hallo Kanal").await;
@@ -183,7 +183,7 @@ async fn chat_reaches_everyone_with_numbers_and_names() {
     let bob_id = bob.session.snapshot().own_client_id;
     alice
         .session
-        .send_private_message(bob_id, "Psst")
+        .send_private_message(bob_id, "Psst", &[])
         .await
         .unwrap();
     let private = chat(&bob.session, "Psst").await;
@@ -220,7 +220,7 @@ async fn the_mirror_keeps_history_across_restarts() {
     for i in 0..3 {
         alice
             .session
-            .send_channel_message(&format!("n{i}"))
+            .send_channel_message(&format!("n{i}"), &[])
             .await
             .unwrap();
         chat(&alice.session, &format!("n{i}")).await;
@@ -230,7 +230,10 @@ async fn the_mirror_keeps_history_across_restarts() {
 
     // Waehrend Alice weg ist, schreibt Bob weiter.
     let bob = TestClient::connect(&server, "Bob").await;
-    bob.session.send_channel_message("verpasst").await.unwrap();
+    bob.session
+        .send_channel_message("verpasst", &[])
+        .await
+        .unwrap();
     chat(&bob.session, "verpasst").await;
 
     // Ein Spiegel aus der Zeit vor echo-287 hat noch Serverzeilen; die
@@ -242,7 +245,7 @@ async fn the_mirror_keeps_history_across_restarts() {
         author: String::new(),
         author_name: "Anduin".into(),
         text: "alter Serverchat".into(),
-        image: None,
+        images: Vec::new(),
     }])
     .unwrap();
     drop(old);
@@ -289,7 +292,7 @@ async fn private_conversations_are_fetched_after_reconnect() {
     until(&bob.session, |s| s.clients.len() == 2).await;
     let alice_id = alice.session.snapshot().own_client_id;
     bob.session
-        .send_private_message(alice_id, "Bist du da?")
+        .send_private_message(alice_id, "Bist du da?", &[])
         .await
         .unwrap();
     chat(&alice.session, "Bist du da?").await;
@@ -776,7 +779,7 @@ async fn reactions_reach_everyone_and_survive_a_restart() {
     let server = TestServer::start(settings());
     let alice = TestClient::connect(&server, "Alice").await;
     let bob = TestClient::connect(&server, "Bob").await;
-    bob.session.send_channel_message("gg").await.unwrap();
+    bob.session.send_channel_message("gg", &[]).await.unwrap();
     let line = chat(&alice.session, "gg").await;
     chat(&bob.session, "gg").await;
 

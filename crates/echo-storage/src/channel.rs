@@ -29,7 +29,7 @@ const IMAGE_PREFIX: &str = "images/";
 const FILE_PREFIX: &str = "files/";
 const MAX_ID_LENGTH: usize = 64;
 
-const SCHEMA: [&str; 7] = [
+const SCHEMA: [&str; 8] = [
     "CREATE TABLE IF NOT EXISTS messages(
         seq INTEGER PRIMARY KEY,
         time INTEGER NOT NULL,
@@ -78,13 +78,21 @@ const SCHEMA: [&str; 7] = [
         image TEXT NOT NULL,
         created_by TEXT NOT NULL,
         created_at INTEGER NOT NULL)",
+    // Weitere Bilder einer Nachricht (echo-345). Das erste bleibt in
+    // `messages.image`, so lesen sich alte Archive ohne Umbau; hier stehen
+    // nur die folgenden, ab `position` 1.
+    "CREATE TABLE IF NOT EXISTS message_images(
+        seq INTEGER NOT NULL,
+        position INTEGER NOT NULL,
+        image TEXT NOT NULL,
+        PRIMARY KEY(seq, position))",
 ];
 
 const MESSAGE_COLUMNS: &str = "seq, time, author, author_name, text, image";
 const FILE_COLUMNS: &str = "id, folder, name, is_folder, size, uploaded_by, uploaded_by_name, uploaded_at, content_channel";
 
 /// Eine gespeicherte Nachricht; `time` in Unix-Millisekunden, `author` der
-/// Fingerabdruck. Mit `image` ist `text` leer.
+/// Fingerabdruck. Text und Bilder duerfen zusammen stehen (echo-345).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ArchivedMessage {
     pub seq: i64,
@@ -92,7 +100,8 @@ pub struct ArchivedMessage {
     pub author: String,
     pub author_name: String,
     pub text: String,
-    pub image: Option<String>,
+    /// Kennungen der Bilder in Anzeigereihenfolge.
+    pub images: Vec<String>,
 }
 
 /// Ein Bild aus dem Chat; der Inhalt liegt als sqlar-Eintrag `images/<id>`.
@@ -202,20 +211,24 @@ impl ChannelArchive {
         author: &str,
         author_name: &str,
         text: &str,
-        image: Option<&str>,
+        images: &[String],
     ) -> Result<ArchivedMessage, StorageError> {
+        for image in images {
+            check_id(image)?;
+        }
         let seq = self.archive.write(|c| {
             let seq = scalar(c, "SELECT coalesce(max(seq), 0) + 1 FROM messages")?;
-            c.execute(
-                &format!("INSERT INTO messages({MESSAGE_COLUMNS}) VALUES(?1, ?2, ?3, ?4, ?5, ?6)"),
-                &[
-                    param::int(seq),
-                    param::int(time),
-                    param::text(author),
-                    param::text(author_name),
-                    param::text(text),
-                    param::opt_text(image),
-                ],
+            insert_message(
+                c,
+                "INSERT",
+                &ArchivedMessage {
+                    seq,
+                    time,
+                    author: author.to_owned(),
+                    author_name: author_name.to_owned(),
+                    text: text.to_owned(),
+                    images: images.to_vec(),
+                },
             )?;
             Ok(seq)
         })?;
@@ -225,7 +238,7 @@ impl ChannelArchive {
             author: author.to_owned(),
             author_name: author_name.to_owned(),
             text: text.to_owned(),
-            image: image.map(str::to_owned),
+            images: images.to_vec(),
         })
     }
 
@@ -234,19 +247,7 @@ impl ChannelArchive {
     pub fn store(&self, messages: &[ArchivedMessage]) -> Result<(), StorageError> {
         self.archive.write(|c| {
             for m in messages {
-                c.execute(
-                    &format!(
-                        "INSERT OR IGNORE INTO messages({MESSAGE_COLUMNS}) VALUES(?1, ?2, ?3, ?4, ?5, ?6)"
-                    ),
-                    &[
-                        param::int(m.seq),
-                        param::int(m.time),
-                        param::text(&m.author),
-                        param::text(&m.author_name),
-                        param::text(&m.text),
-                        param::opt_text(m.image.as_deref()),
-                    ],
-                )?;
+                insert_message(c, "INSERT OR IGNORE", m)?;
             }
             Ok(())
         })
@@ -286,10 +287,10 @@ impl ChannelArchive {
         seq: i64,
         limit: u32,
     ) -> Result<Vec<ArchivedMessage>, StorageError> {
-        let rows = self
-            .archive
-            .read(|c| c.query(sql, &[param::int(seq), param::int(i64::from(limit))]))?;
-        rows.iter().map(message).collect()
+        self.archive.read(|c| {
+            let rows = c.query(sql, &[param::int(seq), param::int(i64::from(limit))])?;
+            rows.iter().map(|row| message(c, row)).collect()
+        })
     }
 
     // --- Bilder ---------------------------------------------------------------
@@ -703,14 +704,53 @@ fn save_image(c: &Connection, image: &ArchivedImage) -> Result<(), StorageError>
     )
 }
 
-fn message(row: &Row) -> Result<ArchivedMessage, StorageError> {
+/// Schreibt die Nachricht samt Bildern; `verb` ist `INSERT` oder, beim
+/// Spiegeln, `INSERT OR IGNORE`. Die Folgebilder folgen demselben Verb, damit
+/// eine schon bekannte Nachricht auch ihre Bilder behaelt.
+fn insert_message(c: &Connection, verb: &str, m: &ArchivedMessage) -> Result<(), StorageError> {
+    let (first, rest) = match m.images.split_first() {
+        Some((first, rest)) => (Some(first.as_str()), rest),
+        None => (None, &[][..]),
+    };
+    c.execute(
+        &format!("{verb} INTO messages({MESSAGE_COLUMNS}) VALUES(?1, ?2, ?3, ?4, ?5, ?6)"),
+        &[
+            param::int(m.seq),
+            param::int(m.time),
+            param::text(&m.author),
+            param::text(&m.author_name),
+            param::text(&m.text),
+            param::opt_text(first),
+        ],
+    )?;
+    for (position, image) in (1_i64..).zip(rest) {
+        c.execute(
+            &format!("{verb} INTO message_images(seq, position, image) VALUES(?1, ?2, ?3)"),
+            &[param::int(m.seq), param::int(position), param::text(image)],
+        )?;
+    }
+    Ok(())
+}
+
+fn message(c: &Connection, row: &Row) -> Result<ArchivedMessage, StorageError> {
+    let seq = row.int(0)?;
+    let mut images: Vec<String> = row.opt_text(5)?.map(str::to_owned).into_iter().collect();
+    if !images.is_empty() {
+        let rest = c.query(
+            "SELECT image FROM message_images WHERE seq = ?1 ORDER BY position",
+            &[param::int(seq)],
+        )?;
+        for r in &rest {
+            images.push(r.text(0)?.to_owned());
+        }
+    }
     Ok(ArchivedMessage {
-        seq: row.int(0)?,
+        seq,
         time: row.int(1)?,
         author: row.text(2)?.to_owned(),
         author_name: row.text(3)?.to_owned(),
         text: row.text(4)?.to_owned(),
-        image: row.opt_text(5)?.map(str::to_owned),
+        images,
     })
 }
 

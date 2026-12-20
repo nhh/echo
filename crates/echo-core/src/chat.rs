@@ -98,8 +98,8 @@ pub struct ChatImage {
     pub size: u64,
 }
 
-/// Eine Zeile im Chatfenster. Mit `image` ist `text` leer; `seq` ist die
-/// Nummer im Archiv des Servers, 0 fuer Systemzeilen.
+/// Eine Zeile im Chatfenster mit Text, Bildern oder beidem (echo-345);
+/// `seq` ist die Nummer im Archiv des Servers, 0 fuer Systemzeilen.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ChatLine {
     pub time: SystemTime,
@@ -110,7 +110,7 @@ pub struct ChatLine {
     /// Bei privaten Gespraechen der Name des Gegenuebers, fuer den Reiter.
     pub peer_name: String,
     pub kind: Option<SystemKind>,
-    pub image: Option<ChatImage>,
+    pub images: Vec<ChatImage>,
     pub seq: i64,
     /// Je Emoji, wer reagiert hat (echo-283).
     pub reactions: Vec<Reaction>,
@@ -199,7 +199,7 @@ impl ChatLine {
             own: false,
             peer_name: String::new(),
             kind: Some(kind),
-            image: None,
+            images: Vec::new(),
             seq: 0,
             reactions: Vec::new(),
         }
@@ -262,7 +262,7 @@ mod tests {
             own: false,
             peer_name: String::new(),
             kind: None,
-            image: None,
+            images: Vec::new(),
             seq: 1,
             reactions: Vec::new(),
         }

@@ -377,14 +377,9 @@ impl ChatModel {
 
 /// Der Platzhalter der Eingabe fuer das offene Gespraech.
 #[must_use]
-pub fn placeholder(conversation: &Conversation, connected: bool, sending: usize) -> String {
+pub fn placeholder(conversation: &Conversation, connected: bool) -> String {
     if !connected {
         return t!("chat.not_connected").into_owned();
-    }
-    match sending {
-        0 => {}
-        1 => return t!("chat.sending_one").into_owned(),
-        n => return t!("chat.sending_many", n = n).into_owned(),
     }
     match &conversation.kind {
         ConversationKind::Channel => t!("chat.to_channel").into_owned(),
@@ -411,7 +406,7 @@ mod tests {
             own: false,
             peer_name: String::new(),
             kind: None,
-            image: None,
+            images: Vec::new(),
             seq,
             reactions: Vec::new(),
         }
@@ -502,11 +497,9 @@ mod tests {
         let mut chat = ChatModel::default();
         chat.open_private("abc", "Jaina");
         let c = chat.conversations();
-        assert_eq!(placeholder(&c[0], true, 0), "Nachricht an den Kanal");
-        assert_eq!(placeholder(&c[1], true, 0), "Nachricht an Jaina");
-        assert_eq!(placeholder(&c[1], false, 0), "Nicht verbunden");
-        assert_eq!(placeholder(&c[0], true, 1), "Bild wird gesendet …");
-        assert_eq!(placeholder(&c[0], true, 3), "3 Bilder werden gesendet …");
+        assert_eq!(placeholder(&c[0], true), "Nachricht an den Kanal");
+        assert_eq!(placeholder(&c[1], true), "Nachricht an Jaina");
+        assert_eq!(placeholder(&c[1], false), "Nicht verbunden");
     }
 
     #[test]

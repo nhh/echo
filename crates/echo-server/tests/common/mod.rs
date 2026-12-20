@@ -269,6 +269,16 @@ impl TestClient {
         }
     }
 
+    /// Wie `event`, aber hoechstens `within` lang; `None` heisst: nichts
+    /// Passendes kam. So laesst sich pruefen, dass etwas ausbleibt.
+    pub async fn event_within(
+        &mut self,
+        within: Duration,
+        wanted: impl Fn(&Message) -> bool,
+    ) -> Option<Message> {
+        tokio::time::timeout(within, self.event(wanted)).await.ok()
+    }
+
     pub fn send_voice(&self, sequence: u16, opus: &[u8]) {
         let frame = VoiceFrame {
             kind: FrameKind::Voice,

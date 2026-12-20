@@ -9,10 +9,10 @@ use echo_protocol::{ArchiveRef, ChatScope, FileEntryDto, ImageFormat, Message, R
 use echo_storage::{ArchivedEmoji, ArchivedImage, ContentReader, is_valid_id};
 
 use super::{
-    Inner, Refusal, ServerState, broadcast, emojis_message, publish, readable, route,
-    storage_refusal,
+    Inner, Refusal, ServerState, broadcast, emojis_message, readable, route, storage_refusal,
 };
 use crate::files::{self, FileRecord, MAX_DEPTH, is_valid_folder, is_valid_name, new_id};
+use crate::held_images::HeldImage;
 use crate::ticks;
 use crate::transfers::{Direction, PendingImage, PendingTransfer, TransferRequest};
 
@@ -527,6 +527,12 @@ impl ServerState {
         if request.scope == ChatScope::Private && inner.clients.get(request.target).is_none() {
             return Err("Der Empfänger ist nicht mehr online.".into());
         }
+        if inner.held_images.count(by.id()) >= Wire::MAX_CHAT_IMAGES {
+            return Err(format!(
+                "Eine Nachricht hat höchstens {} Bilder.",
+                Wire::MAX_CHAT_IMAGES
+            ));
+        }
 
         let image = PendingImage {
             id: new_id(),
@@ -712,9 +718,10 @@ impl ServerState {
         Ok(())
     }
 
-    /// Das Bild ist da: pruefen, in das Archiv seiner Nachricht legen und als
-    /// Nachricht verteilen. Bis 16 MB dauert das Ablegen Millisekunden; die
-    /// Sperre haelt das aus.
+    /// Das Bild ist da: pruefen, in das Archiv seines Ziels legen und fuer
+    /// die Nachricht zurueckhalten, die der Absender danach schickt
+    /// (echo-345). Bis 16 MB dauert das Ablegen Millisekunden; die Sperre
+    /// haelt das aus.
     fn complete_chat_image(
         &self,
         transfer: &PendingTransfer,
@@ -724,7 +731,7 @@ impl ServerState {
         if sniff(temp).is_none() {
             return Err("Das ist kein Bild (erlaubt sind PNG, JPEG, GIF, WebP und BMP).".into());
         }
-        let inner = self.inner.lock();
+        let mut inner = self.inner.lock();
         let from = inner
             .clients
             .get(image.from)
@@ -743,7 +750,15 @@ impl ServerState {
             .archive
             .put_image(&archived, &mut content)
             .map_err(storage_refusal)?;
-        publish(&route, &from, "", Some(&archived.id)).map_err(storage_refusal)?;
+        inner.held_images.hold(
+            from.id(),
+            HeldImage {
+                id: archived.id,
+                scope: image.scope,
+                channel: image.channel,
+                target: image.target,
+            },
+        );
         inner.db.log_event(
             "image",
             &format!(

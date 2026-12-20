@@ -1086,34 +1086,89 @@ fn people_are_poked_fetched_promoted_kicked_and_banned() {
 }
 
 #[test]
-fn images_go_to_the_open_conversation_one_by_one() {
+fn images_go_to_the_open_conversation_as_one_message() {
     crate::locale::german_for_tests();
     let mut h = Harness::new(true, Store::memory());
     h.client.open_private(5);
-    h.client.send_images(vec!["a.png".into(), "b.gif".into()]);
-    let sent: Vec<_> = h
+    h.client.send_images(&["a.png".into(), "b.gif".into()]);
+    let albums: Vec<_> = h
         .actions()
         .into_iter()
         .filter_map(|a| match a {
-            Action::SendImage {
-                target,
-                path,
-                transfer,
-            } => Some((target, path, transfer)),
+            Action::SendImages { target, images } => Some((target, images)),
             _ => None,
         })
         .collect();
-    let paths: Vec<_> = sent.iter().map(|(_, p, _)| p.clone()).collect();
+    assert_eq!(albums.len(), 1, "eine Nachricht fuer alle Bilder");
+    let (target, sent) = &albums[0];
+    assert_eq!(*target, ChatTarget::Client(5));
+    let paths: Vec<_> = sent.iter().map(|(p, _)| p.clone()).collect();
     assert_eq!(paths, [PathBuf::from("a.png"), PathBuf::from("b.gif")]);
-    assert!(sent.iter().all(|(t, _, _)| *t == ChatTarget::Client(5)));
-    assert_eq!(h.client.chat_placeholder(), "2 Bilder werden gesendet …");
-    sent[0].2.set_state(crate::files::TransferState::Done);
+    sent[0].1.set_state(crate::files::TransferState::Done);
     sent[1]
-        .2
+        .1
         .set_state(crate::files::TransferState::Failed("x".into()));
     h.client.pump();
     let peer = h.client.snapshot().client(5).unwrap().name.clone();
     assert_eq!(h.client.chat_placeholder(), format!("Nachricht an {peer}"));
+}
+
+#[test]
+fn image_uploads_report_progress_per_target_until_all_are_through() {
+    use crate::upload_batch::UploadTarget;
+    let mut h = Harness::new(true, Store::memory());
+    h.client.send_images(&["a.png".into(), "b.png".into()]);
+    h.client
+        .comment_post(7, String::new(), vec!["c.png".into()]);
+    let mut sent = Vec::new();
+    for action in h.actions() {
+        match action {
+            Action::SendImages { images, .. } | Action::CommentPost { images, .. } => {
+                sent.extend(images.into_iter().map(|(_, t)| t));
+            }
+            _ => {}
+        }
+    }
+    let chat = h.client.upload_progress(UploadTarget::Chat).unwrap();
+    assert_eq!((chat.sent, chat.total), (0, 2));
+    assert_eq!(
+        h.client
+            .upload_progress(UploadTarget::Comment(7))
+            .unwrap()
+            .total,
+        1
+    );
+    assert_eq!(h.client.upload_progress(UploadTarget::Post), None);
+
+    sent[0].set_state(crate::files::TransferState::Done);
+    h.client.pump();
+    assert_eq!(
+        h.client.upload_progress(UploadTarget::Chat).unwrap().sent,
+        1,
+        "fertige zaehlen weiter mit"
+    );
+    sent[1].set_state(crate::files::TransferState::Failed("x".into()));
+    sent[2].set_state(crate::files::TransferState::Done);
+    h.client.pump();
+    assert_eq!(h.client.upload_progress(UploadTarget::Chat), None);
+    assert_eq!(h.client.upload_progress(UploadTarget::Comment(7)), None);
+}
+
+#[test]
+fn more_images_than_one_message_carries_become_several_messages() {
+    let mut h = Harness::new(true, Store::memory());
+    let max = echo_protocol::Wire::MAX_CHAT_IMAGES;
+    let paths: Vec<PathBuf> = (0..=max).map(|i| format!("{i}.png").into()).collect();
+    h.client.send_images(&paths);
+    let sizes: Vec<usize> = h
+        .actions()
+        .into_iter()
+        .filter_map(|a| match a {
+            Action::SendImages { images, .. } => Some(images.len()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(sizes, [max, 1]);
 }
 
 #[test]

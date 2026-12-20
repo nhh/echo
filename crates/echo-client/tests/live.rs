@@ -401,7 +401,7 @@ fn files_go_up_list_and_come_back_down() {
 }
 
 #[test]
-fn a_refused_chat_image_reports_its_file() {
+fn chat_images_arrive_as_one_message_and_a_refused_one_reports_its_file() {
     // Die Erwartungen sind die deutschen Texte.
     echo_client::locale::set("de");
     let setup = Setup::new();
@@ -410,12 +410,31 @@ fn a_refused_chat_image_reports_its_file() {
     connect(&mut link, &setup.address(), "Alice");
     let text = dir.path().join("kein-bild.png");
     std::fs::write(&text, "nur Text").unwrap();
-    let sending = echo_client::files::Transfers::default()
-        .add(echo_client::files::Direction::Up, "kein-bild.png");
-    link.perform(Action::SendImage {
+    let mut images = Vec::new();
+    for name in ["a.png", "b.png"] {
+        let path = dir.path().join(name);
+        image::RgbaImage::from_pixel(3, 2, image::Rgba([200, 80, 40, 255]))
+            .save(&path)
+            .unwrap();
+        images.push(path);
+    }
+    let mut transfers = echo_client::files::Transfers::default();
+    let mut sending = |path: std::path::PathBuf| {
+        let name = path.file_name().unwrap().to_string_lossy().into_owned();
+        (
+            path,
+            transfers.add(echo_client::files::Direction::Up, &name),
+        )
+    };
+    let album = vec![
+        sending(images[0].clone()),
+        sending(text),
+        sending(images[1].clone()),
+    ];
+    let handles: Vec<_> = album.iter().map(|(_, t)| t.clone()).collect();
+    link.perform(Action::SendImages {
         target: ChatTarget::Channel,
-        path: text,
-        transfer: sending.clone(),
+        images: album,
     });
     let error = event(&mut link, |k| match k {
         EventKind::Error(e) => Some(echo_client::texts::failure(e)),
@@ -425,9 +444,21 @@ fn a_refused_chat_image_reports_its_file() {
         error.starts_with("„kein-bild.png“: Das ist kein Bild"),
         "{error}"
     );
+    // Eine Nachricht mit den beiden echten Bildern, in ihrer Reihenfolge.
+    let album = event(&mut link, |k| match k {
+        EventKind::Chat(chat) if !chat.images.is_empty() => Some(chat.clone()),
+        _ => None,
+    });
+    assert_eq!(album.images.len(), 2);
+    assert_eq!((album.images[0].width, album.images[0].height), (3, 2));
+    let states: Vec<_> = handles.iter().map(settled).collect();
     assert!(matches!(
-        settled(&sending),
-        echo_client::files::TransferState::Failed(_)
+        states.as_slice(),
+        [
+            echo_client::files::TransferState::Done,
+            echo_client::files::TransferState::Failed(_),
+            echo_client::files::TransferState::Done
+        ]
     ));
 }
 

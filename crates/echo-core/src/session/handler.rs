@@ -486,12 +486,16 @@ impl Session {
             own,
             peer_name,
             kind: None,
-            image: entry.image.as_ref().map(|i| ChatImage {
-                id: i.id.clone(),
-                width: u32::try_from(i.width).unwrap_or(0),
-                height: u32::try_from(i.height).unwrap_or(0),
-                size: i.size,
-            }),
+            images: entry
+                .images
+                .iter()
+                .map(|i| ChatImage {
+                    id: i.id.clone(),
+                    width: u32::try_from(i.width).unwrap_or(0),
+                    height: u32::try_from(i.height).unwrap_or(0),
+                    size: i.size,
+                })
+                .collect(),
             seq: message.seq,
             reactions: self.reactions(&entry.reactions),
         }
@@ -572,14 +576,18 @@ fn entry(message: &ChatMessageDto) -> Entry {
             author: message.author.clone(),
             author_name: message.author_name.clone(),
             text: message.text.clone(),
-            image: message.image.as_ref().map(|i| i.id.clone()),
+            images: message.images.iter().map(|i| i.id.clone()).collect(),
         },
-        image: message.image.as_ref().map(|i| ArchivedImage {
-            id: i.id.clone(),
-            width: i64::from(i.width),
-            height: i64::from(i.height),
-            size: i.size,
-        }),
+        images: message
+            .images
+            .iter()
+            .map(|i| ArchivedImage {
+                id: i.id.clone(),
+                width: i64::from(i.width),
+                height: i64::from(i.height),
+                size: i.size,
+            })
+            .collect(),
         reactions: archived_reactions(message.seq, &message.reactions),
     }
 }
@@ -597,7 +605,7 @@ mod tests {
             author: "a".into(),
             author_name: "A".into(),
             text: String::new(),
-            image: None,
+            images: Vec::new(),
             reactions: Vec::new(),
         })
     }

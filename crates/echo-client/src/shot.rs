@@ -113,13 +113,15 @@ pub enum View {
     Deep,
     /// Geoeffnete Deep-Channel-Perspektive mit Root-Header und Unterkanaelen.
     DeepInside,
+    /// Der Chat, waehrend 40 Bilder als eine Nachricht hochgehen (echo-346).
+    Sending,
 }
 
 /// Lang genug, dass die Aufnahme sicher vor dem Ende der Mindestladezeit faellt.
 const SHOT_LOADING_MS: u64 = 60_000;
 
 impl View {
-    pub const ALL: [View; 27] = [
+    pub const ALL: [View; 28] = [
         View::Chat,
         View::Disconnected,
         View::Connect,
@@ -147,6 +149,7 @@ impl View {
         View::DragFiles,
         View::Deep,
         View::DeepInside,
+        View::Sending,
     ];
 
     #[must_use]
@@ -179,6 +182,7 @@ impl View {
             View::DragFiles => "ziehen-dateien",
             View::Deep => "deep",
             View::DeepInside => "deep-innen",
+            View::Sending => "senden",
         }
     }
 
@@ -213,6 +217,7 @@ impl View {
                 | View::DragFiles
                 | View::Deep
                 | View::DeepInside
+                | View::Sending
         )
     }
 
@@ -239,7 +244,7 @@ impl View {
             View::Emojis => Scene::Emojis,
             View::Timeline | View::PhotoTimeline => Scene::Timeline,
             View::Thread => Scene::Thread,
-            View::NarrowChat => Scene::NarrowChat,
+            View::NarrowChat | View::Sending => Scene::NarrowChat,
         }
     }
 
@@ -268,6 +273,9 @@ impl View {
         let mut client = Client::demo(Box::new(link), voice);
         if let Some(images) = crate::demo::images() {
             client = client.with_images(images);
+        }
+        if self == View::Sending {
+            client = client.with_demo_upload();
         }
         if self == View::PhotoTimeline {
             crate::demo::write_photos();

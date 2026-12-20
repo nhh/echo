@@ -31,6 +31,7 @@ use crate::screen::{NoScreen, RenderImage, Screen, ScreenChoice};
 use crate::settings::Settings;
 use crate::timeline::TimelineModel;
 use crate::tree::{avatar_key, occupancy};
+use crate::upload_batch::{BatchProgress, UploadBatch, UploadTarget};
 use crate::voice::{AudioDevice, ChannelCues, Cue, Direction, Voice};
 
 /// Wie lange Meldungen stehen (wie im C#-Client).
@@ -257,6 +258,8 @@ pub struct Client {
     files: FilesModel,
     /// Chatbilder unterwegs; ihre Fehler stehen schon im Chat.
     image_sends: Transfers,
+    /// Die Bilder je Nachricht oder Post, bis alle durch sind (echo-346).
+    upload_batches: Vec<crate::upload_batch::UploadBatch>,
     emojis: Vec<CustomEmoji>,
     timeline: TimelineModel,
     emoji_revision: u64,
@@ -307,6 +310,7 @@ impl Client {
             images: None,
             files: FilesModel::default(),
             image_sends: Transfers::default(),
+            upload_batches: Vec::new(),
             emojis: Vec::new(),
             timeline: TimelineModel::default(),
             emoji_revision: 0,
@@ -361,7 +365,7 @@ impl Client {
     pub fn ready_images(&self) -> Vec<PathBuf> {
         self.chat
             .visible()
-            .filter_map(|(_, l)| l.image.as_ref().map(|i| self.image_state(&l.archive, i)))
+            .flat_map(|(_, l)| l.images.iter().map(|i| self.image_state(&l.archive, i)))
             .filter_map(|s| match s {
                 ChatImageState::Ready(p) => Some(p),
                 _ => None,
@@ -1009,6 +1013,7 @@ impl Client {
         self.forget_vanished_radios(&snapshot);
         self.tick_files();
         let _ = self.image_sends.sweep();
+        self.upload_batches.retain(|b| !b.is_finished());
         if let Some(cue) = self.channel_cues.update(&snapshot)
             && self.settings.sounds.join_leave
         {
@@ -1629,7 +1634,7 @@ impl Client {
     #[must_use]
     pub fn chat_placeholder(&self) -> String {
         let conversation = &self.chat.conversations()[self.chat.active()];
-        crate::chat::placeholder(conversation, self.connected(), self.image_sends.len())
+        crate::chat::placeholder(conversation, self.connected())
     }
 
     /// Holt die Seite vor der aeltesten Nachricht des offenen Gespraechs.
@@ -1666,7 +1671,7 @@ impl Client {
         if text.trim().is_empty() && images.is_empty() {
             return;
         }
-        let images = self.image_transfers(images);
+        let images = self.image_transfers(UploadTarget::Post, images);
         self.link.perform(Action::CreatePost {
             text,
             channel,
@@ -1679,14 +1684,46 @@ impl Client {
         if text.trim().is_empty() && images.is_empty() {
             return;
         }
-        let images = self.image_transfers(images);
+        let images = self.image_transfers(UploadTarget::Comment(post), images);
         self.link
             .perform(Action::CommentPost { post, text, images });
     }
 
-    /// Je Bild ein sichtbarer Upload in der Liste der Uebertragungen.
-    fn image_transfers(&mut self, images: Vec<PathBuf>) -> Vec<(PathBuf, crate::files::Transfer)> {
-        images
+    /// Eine halb fertige Sendung fuer `--shot` (echo-346): 40 Bilder, elf
+    /// angekommen, eins gescheitert, das dreizehnte laeuft.
+    #[must_use]
+    pub fn with_demo_upload(mut self) -> Self {
+        const SENT: usize = 11;
+        let images = (1..=40)
+            .map(|i| PathBuf::from(format!("raid-{i:02}.png")))
+            .collect();
+        let sending = self.image_transfers(UploadTarget::Chat, images);
+        for (i, (_, transfer)) in sending.iter().enumerate() {
+            match i {
+                _ if i < SENT => transfer.set_state(crate::files::TransferState::Done),
+                SENT => transfer.set_state(crate::files::TransferState::Failed(String::new())),
+                _ if i == SENT + 1 => transfer.set_state(crate::files::TransferState::Running),
+                _ => {}
+            }
+        }
+        self
+    }
+
+    /// Wie weit die Bilder fuer dieses Ziel sind; `None`, wenn dort nichts
+    /// hochgeht (echo-346).
+    #[must_use]
+    pub fn upload_progress(&self, target: UploadTarget) -> Option<BatchProgress> {
+        crate::upload_batch::combined(&self.upload_batches, target)
+    }
+
+    /// Je Bild ein sichtbarer Upload in der Liste der Uebertragungen; alle
+    /// zusammen sind eine Sendung, deren Fortschritt die Eingabe zeigt.
+    fn image_transfers(
+        &mut self,
+        target: UploadTarget,
+        images: Vec<PathBuf>,
+    ) -> Vec<(PathBuf, crate::files::Transfer)> {
+        let sending: Vec<_> = images
             .into_iter()
             .map(|path| {
                 let name = path
@@ -1695,7 +1732,14 @@ impl Client {
                 let transfer = self.image_sends.add(crate::files::Direction::Up, &name);
                 (path, transfer)
             })
-            .collect()
+            .collect();
+        if !sending.is_empty() {
+            self.upload_batches.push(UploadBatch::new(
+                target,
+                sending.iter().map(|(_, t)| t.clone()).collect(),
+            ));
+        }
+        sending
     }
 
     pub fn delete_post(&mut self, post: i64) {
@@ -1783,20 +1827,17 @@ impl Client {
         }
     }
 
-    /// Schickt Bilder ins offene Gespraech, eins nach dem anderen.
-    pub fn send_images(&mut self, paths: Vec<PathBuf>) {
+    /// Schickt Bilder als eine Nachricht ins offene Gespraech (echo-345);
+    /// mehr als eine Nachricht tragen kann, wird auf mehrere verteilt.
+    pub fn send_images(&mut self, paths: &[PathBuf]) {
         let Some(target) = self.chat_target() else {
             return;
         };
-        for path in paths {
-            let name = path
-                .file_name()
-                .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
-            let transfer = self.image_sends.add(crate::files::Direction::Up, &name);
-            self.link.perform(Action::SendImage {
+        for album in paths.chunks(echo_protocol::Wire::MAX_CHAT_IMAGES) {
+            let images = self.image_transfers(UploadTarget::Chat, album.to_vec());
+            self.link.perform(Action::SendImages {
                 target: target.clone(),
-                path,
-                transfer,
+                images,
             });
         }
     }

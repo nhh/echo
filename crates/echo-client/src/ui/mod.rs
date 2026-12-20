@@ -36,6 +36,7 @@ mod settings;
 mod sidebar;
 mod tree;
 mod typography;
+mod upload_progress;
 mod user_avatar;
 mod welcome;
 
@@ -308,7 +309,7 @@ impl ClientView {
                     .client
                     .chat()
                     .visible()
-                    .filter(|(_, l)| l.image.is_none() && l.seq > 0)
+                    .filter(|(_, l)| l.images.is_empty() && l.seq > 0)
                     .last()
                     .map(|(_, l)| (l.archive.clone(), l.seq));
                 if let Some(key) = last {
@@ -376,7 +377,7 @@ impl ClientView {
             chat::ChatEvent::Send(text) => self.client.send(text.clone()),
             chat::ChatEvent::Activate(index) => self.client.activate_conversation(*index),
             chat::ChatEvent::Close(index) => self.client.close_conversation(*index),
-            chat::ChatEvent::SendImages(paths) => self.client.send_images(paths.clone()),
+            chat::ChatEvent::SendImages(paths) => self.client.send_images(paths),
             chat::ChatEvent::LoadOlder => self.client.load_older(),
             chat::ChatEvent::React {
                 archive,

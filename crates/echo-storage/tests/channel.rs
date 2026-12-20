@@ -32,7 +32,7 @@ fn chat_numbers_have_no_gaps_and_page_both_ways() {
     assert_eq!(archive.last_seq().unwrap(), 0);
     for i in 1..=5 {
         let m = archive
-            .append(T0 + i, ALICE, "Alice", &format!("n{i}"), None)
+            .append(T0 + i, ALICE, "Alice", &format!("n{i}"), &[])
             .unwrap();
         assert_eq!(m.seq, i);
     }
@@ -55,13 +55,42 @@ fn mirrors_store_server_messages_without_duplicates() {
         author: ALICE.into(),
         author_name: "Alice".into(),
         text: text.into(),
-        image: None,
+        images: Vec::new(),
     };
     mirror.store(&[message(7, "a"), message(8, "b")]).unwrap();
     mirror
         .store(&[message(8, "anders"), message(9, "c")])
         .unwrap();
     assert_eq!(texts(&mirror.after(0, 10).unwrap()), ["a", "b", "c"]);
+}
+
+#[test]
+fn a_message_keeps_text_and_many_images_in_order_also_in_mirrors() {
+    let (_dir, archive) = archive();
+    let ids: Vec<String> = (0..40).map(|i| format!("bild{i:02}")).collect();
+    let album = archive
+        .append(T0, ALICE, "Alice", "Raidabend", &ids)
+        .unwrap();
+    archive.append(T0, ALICE, "Alice", "danach", &[]).unwrap();
+
+    let read = archive.after(0, 10).unwrap();
+    assert_eq!(read[0].images, ids);
+    assert_eq!(read[0].text, "Raidabend");
+    assert!(read[1].images.is_empty());
+    assert_eq!(archive.before(i64::MAX, 10).unwrap(), read);
+
+    // Der Spiegel des Clients uebernimmt die Nachricht samt allen Bildern,
+    // ein zweites Mal aendert nichts.
+    let (_mirror_dir, mirror) = self::archive();
+    mirror.store(&read).unwrap();
+    mirror.store(std::slice::from_ref(&album)).unwrap();
+    assert_eq!(mirror.after(0, 10).unwrap(), read);
+
+    assert!(
+        archive
+            .append(T0, ALICE, "Alice", "", &["a/b".into()])
+            .is_err()
+    );
 }
 
 #[test]
@@ -77,7 +106,7 @@ fn images_appear_only_with_their_content() {
         .put_image(&image, &mut [1u8, 2, 3, 4].as_slice())
         .unwrap();
     archive
-        .append(T0, ALICE, "Alice", "", Some("img1"))
+        .append(T0, ALICE, "Alice", "", &["img1".into()])
         .unwrap();
 
     assert_eq!(archive.image("img1").unwrap(), Some(image.clone()));
@@ -89,10 +118,7 @@ fn images_appear_only_with_their_content() {
         .read_to_end(&mut bytes)
         .unwrap();
     assert_eq!(bytes, [1, 2, 3, 4]);
-    assert_eq!(
-        archive.after(0, 1).unwrap()[0].image.as_deref(),
-        Some("img1")
-    );
+    assert_eq!(archive.after(0, 1).unwrap()[0].images, ["img1"]);
 
     let remembered = ArchivedImage {
         id: "img2".into(),
@@ -235,7 +261,7 @@ fn continues_the_chat_of_a_csharp_archive() {
     assert_eq!(archive.boards().unwrap()[0].name, "Tafel");
     assert_eq!(archive.board_shapes("board01").unwrap().len(), 2);
 
-    let next = archive.append(T0, ALICE, "Rust", "weiter", None).unwrap();
+    let next = archive.append(T0, ALICE, "Rust", "weiter", &[]).unwrap();
     assert_eq!(next.seq, 52);
     assert_eq!(texts(&archive.before(52, 1).unwrap()), ["Bild"]);
 }
@@ -273,7 +299,7 @@ fn emojis_are_listed_by_name_replaced_and_deleted() {
 #[test]
 fn reactions_come_and_go_per_person_and_emoji() {
     let (_dir, archive) = archive();
-    let seq = archive.append(T0, ALICE, "Alice", "gg", None).unwrap().seq;
+    let seq = archive.append(T0, ALICE, "Alice", "gg", &[]).unwrap().seq;
     let mine = |emoji: &str, author: &str| echo_storage::ArchivedReaction {
         seq,
         emoji: emoji.into(),

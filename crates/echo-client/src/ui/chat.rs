@@ -12,6 +12,9 @@ use std::rc::Rc;
 
 use echo_core::text::{day_label, find_links};
 use echo_core::{ChatArchive, ChatImageState, ChatLine, ChatScope, SystemKind, starts_group};
+
+use super::upload_progress;
+use crate::upload_batch::{BatchProgress, UploadTarget};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::badge::Badge;
 use gpui_kit::component::button::{Button, ButtonVariants};
@@ -92,15 +95,16 @@ pub(crate) enum Entry {
     Day(String),
     New,
     /// Eine Nachricht; `head` mit Kreis, Name und Zeit, wenn sie eine
-    /// Gruppe beginnt.
+    /// Gruppe beginnt. Text, Bilder oder beides (echo-345).
     Message {
         line: ChatLine,
         head: bool,
-        /// Wie es um das Bild steht, wenn die Nachricht eins ist.
-        image: Option<ChatImageState>,
+        /// Wie es um jedes ihrer Bilder steht, in ihrer Reihenfolge.
+        images: Vec<ChatImageState>,
     },
-    /// Ab zwei Bildern hintereinander vom selben Absender: eine Galerie.
-    /// Name und Zeit kommen vom ersten.
+    /// Mehrere Bilder ohne Text als Raster: die Bilder einer Nachricht oder
+    /// reine Bildnachrichten hintereinander vom selben Absender. Name und
+    /// Zeit kommen vom ersten.
     Gallery {
         head: bool,
         items: Vec<(ChatLine, ChatImageState)>,
@@ -109,13 +113,14 @@ pub(crate) enum Entry {
     Poke(ChatLine),
 }
 
-/// Die Eintraege des offenen Gespraechs.
+/// Die Eintraege des offenen Gespraechs; `images` sagt, wie es um die
+/// Bilder einer Zeile steht.
 #[must_use]
 pub(crate) fn entries(
     chat: &ChatModel,
     offset: UtcOffset,
     today: Date,
-    image: impl Fn(&ChatLine) -> Option<ChatImageState>,
+    images: impl Fn(&ChatLine) -> Vec<ChatImageState>,
 ) -> Vec<Entry> {
     let mut out = Vec::new();
     let mut previous: Option<&ChatLine> = None;
@@ -130,57 +135,63 @@ pub(crate) fn entries(
             out.push(Entry::New);
             divided = true;
         }
-        let state = image(line);
-        let entry = if line.kind == Some(SystemKind::Poke) {
-            Entry::Poke(line.clone())
+        let head = divided || starts_group(previous, line);
+        if line.kind == Some(SystemKind::Poke) {
+            out.push(Entry::Poke(line.clone()));
         } else if line.archive.scope == ChatScope::System {
-            Entry::System(line.clone())
+            out.push(Entry::System(line.clone()));
         } else {
-            Entry::Message {
-                line: line.clone(),
-                head: divided || starts_group(previous, line),
-                image: state.clone(),
+            let states = images(line);
+            let pictures_only = line.text.is_empty() && !states.is_empty();
+            match out.last_mut() {
+                Some(last) if pictures_only && !divided && joins_gallery(last, line) => {
+                    add_to_gallery(last, line, states);
+                }
+                _ if pictures_only && states.len() > 1 => out.push(Entry::Gallery {
+                    head,
+                    items: states.into_iter().map(|s| (line.clone(), s)).collect(),
+                }),
+                _ => out.push(Entry::Message {
+                    line: line.clone(),
+                    head,
+                    images: states,
+                }),
             }
-        };
-        match (state, out.last_mut()) {
-            (Some(state), Some(last)) if !divided && joins_gallery(last, line) => {
-                add_to_gallery(last, line.clone(), state);
-            }
-            _ => out.push(entry),
         }
         previous = Some(line);
     }
     out
 }
 
-/// Steht davor ein Bild oder eine Galerie desselben Absenders?
+/// Steht davor eine reine Bildnachricht oder eine Galerie desselben
+/// Absenders?
 fn joins_gallery(last: &Entry, line: &ChatLine) -> bool {
+    let same = |other: &ChatLine| other.from == line.from && other.own == line.own;
     match last {
         Entry::Message {
             line: before,
-            image: Some(_),
+            images,
             ..
-        } => before.from == line.from && before.own == line.own,
-        Entry::Gallery { items, .. } => items
-            .first()
-            .is_some_and(|(first, _)| first.from == line.from && first.own == line.own),
+        } => before.text.is_empty() && !images.is_empty() && same(before),
+        Entry::Gallery { items, .. } => items.first().is_some_and(|(first, _)| same(first)),
         _ => false,
     }
 }
 
-/// Macht aus einem Bild eine Galerie oder haengt an eine an.
-fn add_to_gallery(last: &mut Entry, line: ChatLine, state: ChatImageState) {
+/// Haengt die Bilder einer Zeile an eine Galerie oder macht aus der
+/// Bildnachricht davor eine.
+fn add_to_gallery(last: &mut Entry, line: &ChatLine, states: Vec<ChatImageState>) {
+    let added = states.into_iter().map(|s| (line.clone(), s));
     match last {
-        Entry::Gallery { items, .. } => items.push((line, state)),
+        Entry::Gallery { items, .. } => items.extend(added),
         Entry::Message {
             line: first,
             head,
-            image: Some(first_state),
+            images,
         } => {
-            *last = Entry::Gallery {
-                head: *head,
-                items: vec![(first.clone(), first_state.clone()), (line, state)],
-            };
+            let mut items: Vec<_> = images.drain(..).map(|s| (first.clone(), s)).collect();
+            items.extend(added);
+            *last = Entry::Gallery { head: *head, items };
         }
         _ => {}
     }
@@ -260,6 +271,8 @@ pub(crate) struct ChatPane {
     keep_from_bottom: Option<Pixels>,
     has_older: bool,
     placeholder: String,
+    /// Wie weit die Bilder der letzten Nachrichten sind (echo-346).
+    upload: Option<BatchProgress>,
     picker: Entity<EmojiPicker>,
     emojis: CustomEmojis,
     /// Fuer welche Nachricht der Picker offen ist.
@@ -309,6 +322,7 @@ impl ChatPane {
             keep_from_bottom: None,
             has_older: false,
             placeholder: String::new(),
+            upload: None,
             picker,
             emojis: CustomEmojis::default(),
             picking: None,
@@ -331,6 +345,13 @@ impl ChatPane {
     }
 
     pub(crate) fn sync(&mut self, client: &Client, window: &mut Window, cx: &mut Context<Self>) {
+        // Vor dem Vergleich der Revision: der Fortschritt aendert keine
+        // Nachricht, die Anzeige soll trotzdem mitlaufen.
+        let upload = client.upload_progress(UploadTarget::Chat);
+        if upload != self.upload {
+            self.upload = upload;
+            cx.notify();
+        }
         let chat = client.chat();
         self.sync_emojis(client, cx);
         if self.revision == Some(chat.revision()) && !self.images_pending {
@@ -341,12 +362,15 @@ impl ChatPane {
         self.offset = client.offset();
         let today = OffsetDateTime::now_utc().to_offset(self.offset).date();
         let entries = entries(chat, self.offset, today, |line| {
-            line.image
-                .as_ref()
+            line.images
+                .iter()
                 .map(|i| client.image_state(&line.archive, i))
+                .collect()
         });
         self.images_pending = entries.iter().any(|e| match e {
-            Entry::Message { image, .. } => matches!(image, Some(ChatImageState::Loading)),
+            Entry::Message { images, .. } => {
+                images.iter().any(|s| matches!(s, ChatImageState::Loading))
+            }
             Entry::Gallery { items, .. } => items
                 .iter()
                 .any(|(_, s)| matches!(s, ChatImageState::Loading)),
@@ -542,11 +566,8 @@ impl ChatPane {
                 )
                 .child(div().meta(cx).child(clock(line, self.offset)))
                 .into_any_element(),
-            Entry::Message { line, head, image } => {
-                let body = match image {
-                    Some(state) => picture(line, state, cx),
-                    None => bubble(line.own, message_text(index, &line.text, cx), cx),
-                };
+            Entry::Message { line, head, images } => {
+                let body = message_body(index, line, images, cx);
                 let text = with_copy_menu(
                     div()
                         .id(("message", index))
@@ -885,12 +906,41 @@ fn normalize_message(raw: &str) -> Option<String> {
     (!trimmed.is_empty()).then(|| trimmed.to_owned())
 }
 
+/// Text als Sprechblase, darunter die Bilder: eins gross, mehrere als
+/// Raster (echo-345).
+fn message_body(
+    index: usize,
+    line: &ChatLine,
+    images: &[ChatImageState],
+    cx: &Context<ChatPane>,
+) -> AnyElement {
+    let text =
+        (!line.text.is_empty()).then(|| bubble(line.own, message_text(index, &line.text, cx), cx));
+    let pictures = match images {
+        [] => None,
+        [one] => Some(picture(line, one, cx)),
+        many => {
+            let items: Vec<_> = many.iter().map(|s| (line.clone(), s.clone())).collect();
+            Some(gallery(index, &items, cx))
+        }
+    };
+    match (text, pictures) {
+        (Some(text), None) => text,
+        (None, Some(pictures)) => pictures,
+        (text, pictures) => v_flex()
+            .items_start()
+            .children(text)
+            .children(pictures)
+            .into_any_element(),
+    }
+}
+
 /// Ein Bild im Verlauf: Platz nach den Massen des Absenders, damit nichts
 /// springt; ein Klick oeffnet es in der Vollbild-Ansicht.
 fn picture(line: &ChatLine, state: &ChatImageState, cx: &Context<ChatPane>) -> AnyElement {
     let (w, h) = line
-        .image
-        .as_ref()
+        .images
+        .first()
         .map_or((IMAGE_MAX_W, IMAGE_MAX_H), |i| fit_image(i.width, i.height));
     let frame = div()
         .relative()
@@ -1037,6 +1087,13 @@ impl Render for ChatPane {
             .min_h_0()
             .children(tabs.map(|tabs| div().px(inset).child(tabs)))
             .child(history)
+            .children(self.upload.map(|progress| {
+                div()
+                    .flex_none()
+                    .px(inset)
+                    .pt_2()
+                    .child(upload_progress::render("chat-upload", progress, cx))
+            }))
             .child(
                 h_flex()
                     .min_h(px(layout::BAR_FOOTER_H))
@@ -1104,7 +1161,7 @@ mod tests {
             ..last
         });
         let today = OffsetDateTime::now_utc().date();
-        let all = entries(&chat, UtcOffset::UTC, today, |_| None);
+        let all = entries(&chat, UtcOffset::UTC, today, |_| Vec::new());
         assert!(matches!(all[0], Entry::Day(_)), "{all:?}");
         let heads = all
             .iter()
@@ -1122,7 +1179,7 @@ mod tests {
             ..ChatLine::system(SystemKind::Poke, "stupst dich an")
         };
         chat.add(poke);
-        let all = entries(&chat, UtcOffset::UTC, today, |_| None);
+        let all = entries(&chat, UtcOffset::UTC, today, |_| Vec::new());
         assert!(matches!(all[all.len() - 2], Entry::System(_)));
         assert!(matches!(all[all.len() - 1], Entry::Poke(_)));
     }

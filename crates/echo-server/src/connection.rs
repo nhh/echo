@@ -415,8 +415,9 @@ fn answer(state: &Arc<ServerState>, client: &Client, message: Message) -> Answer
             scope,
             target,
             text,
+            images,
         } => {
-            state.chat(client, scope, target, &text);
+            state.chat(client, scope, target, &text, &images);
             Ok(None)
         }
         Message::SyncChat { archive, after_seq } => {

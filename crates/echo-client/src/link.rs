@@ -17,7 +17,7 @@ use echo_core::{
 use echo_protocol::{ChatScope, Role};
 use rust_i18n::t;
 
-use crate::chat_images::{check_image, refusal_line};
+use crate::chat_images::check_image;
 use crate::files::{Transfer, TransferState};
 
 /// Wohin eine Chatnachricht geht.
@@ -42,12 +42,13 @@ pub enum Action {
         target: ChatTarget,
         text: String,
     },
-    /// Ein Bild in den Chat; geprueft wird es im Hintergrund.
-    SendImage {
+    /// Bilder als eine Nachricht in den Chat (echo-345); geprueft und
+    /// hochgeladen wird im Hintergrund, eins nach dem anderen.
+    SendImages {
         target: ChatTarget,
-        path: PathBuf,
-        /// Fertig oder gescheitert, damit die Eingabe "wird gesendet" zeigt.
-        transfer: Transfer,
+        /// Je Bild sein Upload, fertig erst mit der Nachricht, damit die
+        /// Eingabe so lange "wird gesendet" zeigt.
+        images: Vec<(PathBuf, Transfer)>,
     },
     /// Ein Ordner des Dateibereichs; kommt als `EventKind::Files`.
     LoadFiles {
@@ -205,7 +206,7 @@ impl Action {
     fn is_content(&self) -> bool {
         matches!(
             self,
-            Action::SendImage { .. }
+            Action::SendImages { .. }
                 | Action::React { .. }
                 | Action::LoadPosts { .. }
                 | Action::CreatePost { .. }
@@ -380,41 +381,45 @@ impl LiveLink {
         });
     }
 
-    fn send_image(&self, target: ChatTarget, path: PathBuf, transfer: Transfer) {
+    /// Laedt die Bilder einer Nachricht nacheinander hoch und schickt dann
+    /// die eine Nachricht mit allen, die angekommen sind (echo-345). Erst
+    /// danach gelten sie als fertig, damit "wird gesendet" so lange steht,
+    /// bis die Nachricht im Verlauf erscheinen kann.
+    fn send_images(&self, target: ChatTarget, images: Vec<(PathBuf, Transfer)>) {
         let session = self.session.clone();
         let failures = self.failures.clone();
         self.runtime.spawn(async move {
-            let checked = {
-                let path = path.clone();
-                tokio::task::spawn_blocking(move || check_image(&path)).await
-            };
-            let size = match checked {
-                Ok(Ok(size)) => size,
-                Ok(Err(refusal)) => {
-                    transfer.set_state(TransferState::Failed(refusal.to_string()));
-                    let _ = failures.send(EventKind::Error(Failure::Text(refusal_line(
-                        &path, &refusal,
-                    ))));
-                    return;
-                }
-                Err(e) => {
-                    transfer.set_state(TransferState::Failed(e.to_string()));
-                    return;
-                }
-            };
+            let images = check_post_images(&failures, images).await;
             let (scope, to) = match target {
                 ChatTarget::Channel => (ChatScope::Channel, 0),
                 ChatTarget::Client(id) => (ChatScope::Private, id),
             };
-            transfer.set_state(TransferState::Running);
-            match session
-                .send_image(scope, to, &path, size, &transfer.progress)
-                .await
-            {
-                Ok(()) => transfer.set_state(TransferState::Done),
-                Err(e) => {
-                    let reason = crate::texts::transfer_error(&e);
-                    report_failure(&failures, &path, &transfer, &reason);
+            let mut uploaded = Vec::with_capacity(images.len());
+            for (path, transfer, size) in images {
+                transfer.set_state(TransferState::Running);
+                match session
+                    .send_image(scope, to, &path, size, &transfer.progress)
+                    .await
+                {
+                    Ok(id) => uploaded.push((id, path, transfer)),
+                    Err(e) => {
+                        let reason = crate::texts::transfer_error(&e);
+                        report_failure(&failures, &path, &transfer, &reason);
+                    }
+                }
+            }
+            if uploaded.is_empty() {
+                return;
+            }
+            let ids: Vec<String> = uploaded.iter().map(|(id, _, _)| id.clone()).collect();
+            let sent = match target {
+                ChatTarget::Channel => session.send_channel_message("", &ids).await,
+                ChatTarget::Client(id) => session.send_private_message(id, "", &ids).await,
+            };
+            for (_, path, transfer) in uploaded {
+                match &sent {
+                    Ok(()) => transfer.set_state(TransferState::Done),
+                    Err(e) => report_failure(&failures, &path, &transfer, &e.to_string()),
                 }
             }
         });
@@ -436,11 +441,7 @@ impl LiveLink {
     /// Chatbilder, aelterer Verlauf und der Dateibereich.
     fn perform_content(&self, action: Action) {
         match action {
-            Action::SendImage {
-                target,
-                path,
-                transfer,
-            } => self.send_image(target, path, transfer),
+            Action::SendImages { target, images } => self.send_images(target, images),
             Action::React {
                 archive,
                 seq,
@@ -562,8 +563,8 @@ impl Link for LiveLink {
             }
             Action::SendChat { target, text } => self.spawn(|s| async move {
                 match target {
-                    ChatTarget::Channel => s.send_channel_message(&text).await,
-                    ChatTarget::Client(id) => s.send_private_message(id, &text).await,
+                    ChatTarget::Channel => s.send_channel_message(&text, &[]).await,
+                    ChatTarget::Client(id) => s.send_private_message(id, &text, &[]).await,
                 }
             }),
             Action::SetInputMuted(muted) => {

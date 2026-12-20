@@ -68,7 +68,7 @@ fn post() -> PostDto {
         author: message.author.clone(),
         author_name: message.author_name.clone(),
         text: "Post".into(),
-        images: message.image.clone().into_iter().collect(),
+        images: message.images.clone(),
         reactions: message.reactions.clone(),
         comments: vec![CommentDto {
             id: 4,
@@ -76,7 +76,7 @@ fn post() -> PostDto {
             author: message.author,
             author_name: message.author_name,
             text: "Kommentar".into(),
-            images: message.image.into_iter().collect(),
+            images: message.images,
             reactions: message.reactions,
         }],
         channel: 7,
@@ -91,12 +91,12 @@ fn chat_message() -> ChatMessageDto {
         author: "SHA256:alice".into(),
         author_name: "Alice".into(),
         text: String::new(),
-        image: Some(ChatImageDto {
+        images: vec![ChatImageDto {
             id: "img".into(),
             width: 640,
             height: 480,
             size: 1234,
-        }),
+        }],
         reactions: vec![ReactionDto {
             emoji: "👍".into(),
             by: vec![ReactorDto {
@@ -164,6 +164,7 @@ fn every_message() -> Vec<Message> {
             scope: ChatScope::Server,
             target: 0,
             text: "hi".into(),
+            images: vec!["img".into()],
         },
         Message::SetState {
             input_muted: Some(true),
@@ -301,7 +302,7 @@ fn every_message() -> Vec<Message> {
         Message::Emojis {
             emojis: vec![EmojiDto {
                 name: "pog".into(),
-                image: chat_message().image.unwrap(),
+                image: chat_message().images[0].clone(),
             }],
         },
         Message::LoadPosts { before: 9 },

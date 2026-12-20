@@ -110,10 +110,10 @@ impl Session {
         Ok(RemoteFile::new(self.clone(), runtime, file_id, size))
     }
 
-    /// Schickt ein Bild in den Chat; `target` ist bei privaten Nachrichten
-    /// der Empfaenger. Die Masse misst der Aufrufer, der die Bilder kennt.
-    /// Die Nachricht kommt als `Chat` zurueck, sobald das Bild auf dem Server
-    /// liegt.
+    /// Laedt ein Bild fuer den Chat hoch und liefert seine Kennung; `target`
+    /// ist bei privaten Nachrichten der Empfaenger. Die Masse misst der
+    /// Aufrufer, der die Bilder kennt. Sichtbar wird es erst mit der
+    /// Nachricht, die die Kennung nennt (echo-345).
     pub async fn send_image(
         &self,
         scope: ChatScope,
@@ -121,7 +121,7 @@ impl Session {
         path: &Path,
         size: (u32, u32),
         progress: &TransferProgress,
-    ) -> Result<(), TransferError> {
+    ) -> Result<String, TransferError> {
         let bytes = file_size(path).await.ok_or(TransferError::MissingImage)?;
         if sniff(path).await.is_none() {
             return Err(TransferError::NotAnImage);
@@ -149,7 +149,8 @@ impl Session {
             progress,
             &self.shared.upload_limit,
         )
-        .await
+        .await?;
+        Ok(ticket.name)
     }
 
     /// Legt ein eigenes Emoji an oder ersetzt sein Bild (echo-284); die neue

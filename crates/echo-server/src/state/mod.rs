@@ -21,7 +21,8 @@ use std::sync::Arc;
 use arc_swap::{ArcSwap, Guard};
 use echo_protocol::{
     ApprovalState, ArchiveRef, ChatImageDto, ChatMessageDto, ChatScope, DmSummary, EmojiDto,
-    Envelope, LeaveReason, Message, PasswordProof, ReactionDto, ReactorDto, Rights, Role, encode,
+    Envelope, LeaveReason, Message, PasswordProof, ReactionDto, ReactorDto, Rights, Role, Wire,
+    encode,
 };
 use echo_storage::{ArchivedMessage, ArchivedReaction, ChannelArchive, StorageError};
 use parking_lot::Mutex;
@@ -32,6 +33,7 @@ use crate::channels::{Channel, ChannelRegistry, NewChannel, UNLIMITED};
 use crate::client::{Client, ClientLink, Frame, NewClient};
 use crate::clients::{ClientRegistry, Members};
 use crate::files::FileStore;
+use crate::held_images::HeldImages;
 use crate::stores::{ApprovalEntry, BanEntry, Member, ServerDatabase, ServerSettings};
 use crate::streams::StreamRegistry;
 use crate::ticks;
@@ -110,6 +112,8 @@ struct Inner {
     relocating: HashSet<String>,
     boards: BoardRegistry,
     streams: StreamRegistry,
+    /// Hochgeladene Chatbilder vor ihrer Nachricht (echo-345).
+    held_images: HeldImages,
 }
 
 pub(crate) struct ServerState {
@@ -167,6 +171,7 @@ impl ServerState {
                 relocating: HashSet::new(),
                 boards,
                 streams: StreamRegistry::default(),
+                held_images: HeldImages::default(),
             }),
             members,
             log,
@@ -443,6 +448,7 @@ impl ServerState {
         // Erst die Streams des Gehenden, dann er selbst.
         streams::end_streams_of(&mut inner, client.id());
         streams::stop_watching(&inner, client.id());
+        inner.held_images.forget(client.id());
         boards::leave_boards(&mut inner, client.id(), None);
         broadcast(
             &inner,
@@ -664,9 +670,19 @@ impl ServerState {
 
     // --- Chat und Zustand -----------------------------------------------------
 
-    pub(crate) fn chat(&self, from: &Client, scope: ChatScope, target: u16, text: &str) {
+    /// Eine Chatnachricht mit Text, Bildern oder beidem (echo-345). Die
+    /// Bilder hat der Absender vorher hochgeladen; die Nachricht erscheint im
+    /// Kanal, in dem er das erste davon hochgeladen hat, weil dort alle liegen.
+    pub(crate) fn chat(
+        &self,
+        from: &Client,
+        scope: ChatScope,
+        target: u16,
+        text: &str,
+        images: &[String],
+    ) {
         let clean = text.trim();
-        if clean.is_empty() || clean.chars().count() > MAX_CHAT_LENGTH {
+        if clean.chars().count() > MAX_CHAT_LENGTH || (clean.is_empty() && images.is_empty()) {
             return;
         }
         // Den Serverchat ersetzt die Timeline (echo-287). Abgewiesen wird vor
@@ -680,8 +696,15 @@ impl ServerState {
             ));
             return;
         }
-        let inner = self.inner.lock();
-        let Some(route) = route(&inner, from, scope, from.channel(), target) else {
+        let mut inner = self.inner.lock();
+        let held = inner
+            .held_images
+            .take(from.id(), scope, target, images, Wire::MAX_CHAT_IMAGES);
+        if clean.is_empty() && held.is_empty() {
+            return;
+        }
+        let channel = held.first().map_or_else(|| from.channel(), |h| h.channel);
+        let Some(route) = route(&inner, from, scope, channel, target) else {
             from.send(Message::ClientLeft {
                 client_id: target,
                 reason: LeaveReason::Left,
@@ -689,7 +712,8 @@ impl ServerState {
             });
             return;
         };
-        if let Err(error) = publish(&route, from, clean, None) {
+        let ids: Vec<String> = held.into_iter().map(|h| h.id).collect();
+        if let Err(error) = publish(&route, from, clean, &ids) {
             self.log(&format!("Chat nicht gespeichert: {error}"));
         }
     }
@@ -1230,14 +1254,14 @@ fn publish(
     route: &Route,
     from: &Client,
     text: &str,
-    image: Option<&str>,
+    images: &[String],
 ) -> Result<(), StorageError> {
     let message = route.archive.append(
         ticks::unix_millis_now(),
         from.fingerprint(),
         &from.name(),
         text,
-        image,
+        images,
     )?;
     let dto = to_dto(&route.archive, &message);
     for (to, archive) in &route.recipients {
@@ -1259,25 +1283,28 @@ fn publish(
 }
 
 fn to_dto(store: &ChannelArchive, message: &ArchivedMessage) -> ChatMessageDto {
-    let image = message
-        .image
-        .as_deref()
-        .and_then(|id| store.image(id).ok().flatten())
-        .map(|image| ChatImageDto {
-            id: image.id,
-            width: u32::try_from(image.width).unwrap_or(0),
-            height: u32::try_from(image.height).unwrap_or(0),
-            size: image.size,
-        });
     ChatMessageDto {
         seq: message.seq,
         time: message.time,
         author: message.author.clone(),
         author_name: message.author_name.clone(),
         text: message.text.clone(),
-        image,
+        images: image_dtos(store, &message.images),
         reactions: reactions(store, message.seq),
     }
+}
+
+/// Die Bilder zu den Kennungen; was im Archiv fehlt, faellt heraus.
+pub(super) fn image_dtos(store: &ChannelArchive, ids: &[String]) -> Vec<ChatImageDto> {
+    ids.iter()
+        .filter_map(|id| store.image(id).ok().flatten())
+        .map(|i| ChatImageDto {
+            id: i.id,
+            width: u32::try_from(i.width).unwrap_or(0),
+            height: u32::try_from(i.height).unwrap_or(0),
+            size: i.size,
+        })
+        .collect()
 }
 
 /// Alle eigenen Emojis mit ihren Bildern; ein Lesefehler zeigt keine.

@@ -189,24 +189,39 @@ async fn chat_images_reach_the_others_and_load_on_demand() {
     let gif = fake_gif(5000);
     let source = alice.dir.path().join("bild.gif");
     std::fs::write(&source, &gif).unwrap();
+    // Zwei Bilder hochladen, dann eine Nachricht mit beiden (echo-345).
+    let mut ids = Vec::new();
+    for _ in 0..2 {
+        let id = alice
+            .session
+            .send_image(
+                ChatScope::Channel,
+                0,
+                &source,
+                (32, 24),
+                &TransferProgress::new(),
+            )
+            .await
+            .unwrap();
+        ids.push(id);
+    }
     alice
         .session
-        .send_image(
-            ChatScope::Channel,
-            0,
-            &source,
-            (32, 24),
-            &TransferProgress::new(),
-        )
+        .send_channel_message("Screens", &ids)
         .await
         .unwrap();
 
     let line = event(&bob.session, |k| match k {
-        EventKind::Chat(line) if line.image.is_some() => Some(line.clone()),
+        EventKind::Chat(line) if !line.images.is_empty() => Some(line.clone()),
         _ => None,
     })
     .await;
-    let image = line.image.clone().unwrap();
+    assert_eq!(line.text, "Screens");
+    assert_eq!(
+        line.images.iter().map(|i| i.id.clone()).collect::<Vec<_>>(),
+        ids
+    );
+    let image = line.images[0].clone();
     assert_eq!((image.width, image.height, image.size), (32, 24, 5000));
     // Der Absender hat seine Kopie schon.
     assert!(ChatImageCache::new(alice.dir.path().join("images")).has(&image.id));

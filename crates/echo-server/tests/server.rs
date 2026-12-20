@@ -155,6 +155,7 @@ async fn channel_chat_gets_numbers_and_is_synced_later() {
             scope: ChatScope::Channel,
             target: 0,
             text: "  hallo  ".into(),
+            images: Vec::new(),
         })
         .await;
     let heard = bob.event(|m| chat_text(m).is_some()).await;
@@ -188,6 +189,7 @@ async fn channel_chat_gets_numbers_and_is_synced_later() {
             scope: ChatScope::Server,
             target: 0,
             text: "an alle".into(),
+            images: Vec::new(),
         })
         .await;
     alice
@@ -195,6 +197,7 @@ async fn channel_chat_gets_numbers_and_is_synced_later() {
             scope: ChatScope::Channel,
             target: 0,
             text: "danach".into(),
+            images: Vec::new(),
         })
         .await;
     // Den Serverchat gibt es nicht mehr (echo-287): Bob hoert nur "danach".
@@ -281,6 +284,7 @@ async fn private_chats_reach_both_and_are_offered_after_reconnect() {
             scope: ChatScope::Private,
             target: bob.id,
             text: "psst".into(),
+            images: Vec::new(),
         })
         .await;
     let Message::ChatEvent { archive, .. } = bob.event(|m| chat_text(m).is_some()).await else {
@@ -298,6 +302,7 @@ async fn private_chats_reach_both_and_are_offered_after_reconnect() {
             scope: ChatScope::Private,
             target: 77,
             text: "?".into(),
+            images: Vec::new(),
         })
         .await;
     let gone = alice

@@ -14,8 +14,6 @@ welcome:
 chat:
   channel: Salon
   not_connected: Non connecté
-  sending_one: Envoi de l’image …
-  sending_many: "Envoi de %{n} images …"
   to_channel: Message au salon
   to_person: Message à %{name}
 ui_chat:
@@ -580,3 +578,7 @@ ui_approvals:
   deny: "Refuser"
   close: "Fermer"
   header_badge: "Autorisations (%{count})"
+ui_upload:
+  sending_one: "Envoi de l’image …"
+  sending_many: "Envoi de l’image %{current} sur %{total} …"
+  failed: "%{n} en échec"

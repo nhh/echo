@@ -19,11 +19,11 @@ use crate::chat::{ChatArchive, ChatScope};
 
 const EXTENSION: &str = "sqlar";
 
-/// Eine Nachricht mit ihrem Bild, wie der Server sie liefert.
+/// Eine Nachricht mit ihren Bildern, wie der Server sie liefert.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Entry {
     pub(crate) message: ArchivedMessage,
-    pub(crate) image: Option<ArchivedImage>,
+    pub(crate) images: Vec<ArchivedImage>,
     pub(crate) reactions: Vec<ArchivedReaction>,
 }
 
@@ -53,7 +53,7 @@ impl ChatMirror {
         let Some(store) = self.open(archive, true)? else {
             return Ok(());
         };
-        for image in entries.iter().filter_map(|e| e.image.as_ref()) {
+        for image in entries.iter().flat_map(|e| &e.images) {
             store.remember_image(image)?;
         }
         let messages: Vec<_> = entries.iter().map(|e| e.message.clone()).collect();
@@ -96,14 +96,15 @@ impl ChatMirror {
             .unwrap_or_default()
             .into_iter()
             .map(|message| {
-                let image = message
-                    .image
-                    .as_deref()
-                    .and_then(|id| store.image(id).ok().flatten());
+                let images = message
+                    .images
+                    .iter()
+                    .filter_map(|id| store.image(id).ok().flatten())
+                    .collect();
                 let reactions = store.reactions(message.seq).unwrap_or_default();
                 Entry {
                     message,
-                    image,
+                    images,
                     reactions,
                 }
             })
@@ -179,14 +180,24 @@ mod tests {
                 author: BOB.into(),
                 author_name: "Bob".into(),
                 text: format!("n{seq}"),
-                image: image.then(|| "img".to_owned()),
+                images: if image {
+                    vec!["img".to_owned(), "img2".to_owned()]
+                } else {
+                    Vec::new()
+                },
             },
-            image: image.then(|| ArchivedImage {
-                id: "img".into(),
-                width: 1,
-                height: 2,
-                size: 3,
-            }),
+            images: if image {
+                ["img", "img2"]
+                    .map(|id| ArchivedImage {
+                        id: id.into(),
+                        width: 1,
+                        height: 2,
+                        size: 3,
+                    })
+                    .to_vec()
+            } else {
+                Vec::new()
+            },
             reactions: Vec::new(),
         }
     }
@@ -206,7 +217,9 @@ mod tests {
         assert_eq!(mirror.last_seq(&dm), 5);
         let page = mirror.before(&dm, i64::MAX, 10);
         assert_eq!(page.len(), 2);
-        assert_eq!(page[1].image.as_ref().unwrap().height, 2);
+        assert_eq!(page[1].images.len(), 2);
+        assert_eq!(page[1].images[1].id, "img2");
+        assert_eq!(page[1].images[0].height, 2);
         assert_eq!(mirror.conversations(), [dm]);
 
         let channel = ChatArchive::channel(3);

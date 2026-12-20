@@ -25,8 +25,10 @@ use super::layout;
 use super::posts::{COLUMN_W, Look, PostActions, Target, comment, post_body};
 use super::reactions::CustomEmojis;
 use super::typography::Typography as _;
+use super::upload_progress;
 use crate::client::Client;
 use crate::timeline::{ChannelFilter, SHOWN_COMMENTS};
+use crate::upload_batch::UploadTarget;
 
 /// Breite des Drawers mit dem Thread; schmaler, wenn das Fenster es ist.
 const THREAD_W: f32 = 460.0;
@@ -374,6 +376,10 @@ fn composer(view: &ClientView, cx: &mut Context<ClientView>) -> AnyElement {
         }))
         .child(Textarea::new(&ui.composer))
         .when(!ui.attached.is_empty(), |col| col.child(chips))
+        .when_some(
+            view.client.upload_progress(UploadTarget::Post),
+            |col, progress| col.child(upload_progress::render("post-upload", progress, cx)),
+        )
         .child(
             h_flex()
                 .gap_2()
@@ -544,6 +550,13 @@ impl ThreadPane {
             }))
             .child(Textarea::new(&self.input))
             .when(!self.attached.is_empty(), |col| col.child(chips))
+            .when_some(
+                self.view
+                    .read(cx)
+                    .client
+                    .upload_progress(UploadTarget::Comment(self.post)),
+                |col, progress| col.child(upload_progress::render("comment-upload", progress, cx)),
+            )
             .child(
                 h_flex()
                     .gap_2()
