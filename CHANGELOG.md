@@ -2,6 +2,15 @@
 
 All notable changes to **echo** are documented in this file.
 
+## v0.5.1 — 2026-12-20
+
+Server-only fix. Clients of v0.5.0 keep working; wire version stays `34`.
+
+### Summary of Changes
+
+- **Radio Without Echo (`server`)**
+  - Whoever streams system or program audio as radio no longer gets it back from the server. Before, the streamer heard their own music twice, the second time with network delay. Radio now works like screen sound: only other listeners receive it (echo-343).
+
 ## v0.5.0 — 2026-12-20
 
 Moves screen and game streaming onto the GPU's video engine: hardware H.265/H.264 encode and decode via Vulkan Video (Windows/Linux) and VideoToolbox (macOS), with a CPU fallback for H.264. Adds a stream info overlay, routes your own stream preview through the server, lets moderators move people into any channel, and brings per-person volume, radio streams in the cinema tab, 5 fps sharing and server approvals. **Wire version `32` → `34`: update server and clients together.** Details: [docs/hardware-video.md](docs/hardware-video.md).

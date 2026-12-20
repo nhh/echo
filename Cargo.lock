@@ -2106,7 +2106,7 @@ dependencies = [
 
 [[package]]
 name = "echo-client"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "anyhow",
  "clap",
@@ -2135,7 +2135,7 @@ dependencies = [
 
 [[package]]
 name = "echo-core"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "arc-swap",
  "assert_no_alloc",
@@ -2164,7 +2164,7 @@ dependencies = [
 
 [[package]]
 name = "echo-devices"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "cpal",
  "echo-media",
@@ -2179,7 +2179,7 @@ dependencies = [
 
 [[package]]
 name = "echo-media"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "assert_no_alloc",
  "echo-protocol",
@@ -2201,7 +2201,7 @@ dependencies = [
 
 [[package]]
 name = "echo-protocol"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "base64 0.23.1",
  "getrandom 0.4.4",
@@ -2219,7 +2219,7 @@ dependencies = [
 
 [[package]]
 name = "echo-quic"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "aes 0.9.4",
  "aes-gcm 0.11.1",
@@ -2242,7 +2242,7 @@ dependencies = [
 
 [[package]]
 name = "echo-server"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "anyhow",
  "arc-swap",
@@ -2267,7 +2267,7 @@ dependencies = [
 
 [[package]]
 name = "echo-storage"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "base64 0.23.1",
  "tempfile",
