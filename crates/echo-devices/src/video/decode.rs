@@ -494,4 +494,37 @@ mod tests {
         assert_eq!((pic3.width, pic3.height), (size.width, size.height));
         assert!(sw_decoder.decode(VideoCodec::H265, &[0, 0, 0, 1]).is_err());
     }
+
+    #[test]
+    fn screen_decoder_survives_mismatched_codec_garbage_truncated_h265_and_1080p60() {
+        // 1. 1080p60 (non-mod-16 height!) durch gpu265 -> gpu265 (oder Fallback).
+        let hd = VideoSize {
+            width: 1920,
+            height: 1080,
+        };
+        let mut enc_hd = ScreenEncoder::new(hd, 60).expect("1080p60-Encoder");
+        let mut decoder = ScreenDecoder::new();
+        let frame_hd = test_picture(hd.width, hd.height, 88);
+        let chunk_hd = enc_hd.encode_i420(&frame_hd).expect("1080p60-Encode");
+        let chunk_hd_data = chunk_hd.data.to_vec();
+        let chunk_hd_codec = chunk_hd.codec;
+
+        // 2. Falsch getaggter Codec + abgeschnittener Muell duerfen nicht panicken.
+        let wrong_codec = match chunk_hd_codec {
+            VideoCodec::H265 => VideoCodec::H264,
+            VideoCodec::H264 => VideoCodec::H265,
+        };
+        let _ = decoder.decode(wrong_codec, &chunk_hd_data);
+        let half = (chunk_hd_data.len() / 3).max(1);
+        let _ = decoder.decode(chunk_hd_codec, &chunk_hd_data[..half]);
+        let _ = decoder.decode(chunk_hd_codec, &[0, 0, 0, 1, 0x02, 0x01, 0xff, 0x00]);
+
+        // 3. Nach signal_data_loss + sauberem 1080p-IDR muss der Decoder exakt recovern!
+        decoder.signal_data_loss();
+        let recovered = decoder
+            .decode(chunk_hd_codec, &chunk_hd_data)
+            .expect("Recovery nach Paketverlust + Muell muss klappen")
+            .expect("1080p-Bild erwartet");
+        assert_eq!((recovered.width, recovered.height), (1920, 1080));
+    }
 }

@@ -3089,7 +3089,7 @@ dependencies = [
 [[package]]
 name = "gpu-video"
 version = "0.5.0"
-source = "git+https://github.com/nhh/smelter?rev=80c358763e7b50859d8828dec50c783c7d38475a#80c358763e7b50859d8828dec50c783c7d38475a"
+source = "git+https://github.com/nhh/smelter?rev=904618d51ab2df542357b928f7cefc7eb2123396#904618d51ab2df542357b928f7cefc7eb2123396"
 dependencies = [
  "ash",
  "block2 0.6.2",
