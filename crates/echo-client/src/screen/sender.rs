@@ -226,14 +226,13 @@ fn sync_audio_capture(
         return;
     };
     let mut packet = [0u8; MAX_PACKET_BYTES];
-    let started = Instant::now();
     if let Ok(capture) = LoopbackCapture::start(
         target,
         move |pcm| {
             if let Ok(len) = encoder.encode(pcm, &mut packet) {
-                #[allow(clippy::cast_possible_truncation)] // ms-Umlauf wie im Protokoll
-                let stamp = started.elapsed().as_millis() as u32;
-                let _ = uplink.send_sound(stamp, &packet[..len]);
+                // Die Uhr des Bildes, nicht eine eigene: sonst liegt der Ton
+                // nach spaetem Zuschalten Sekunden neben dem Bild (echo-360).
+                let _ = uplink.send_sound(uplink.stamp_ms(), &packet[..len]);
             }
         },
         |_| {},

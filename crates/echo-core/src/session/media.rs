@@ -112,8 +112,14 @@ impl VideoUplink {
         width: u16,
         height: u16,
     ) -> Queued {
-        let timestamp_ms = u32::try_from(self.started.elapsed().as_millis()).unwrap_or(u32::MAX);
-        self.send_at(timestamp_ms, codec, payload, keyframe, width, height)
+        self.send_at(self.stamp_ms(), codec, payload, keyframe, width, height)
+    }
+
+    /// Die Sendezeit jetzt auf der Uhr dieses Streams. Begleitender Ton
+    /// stempelt damit, damit der Zuschauer ihn zum Bild spielen kann.
+    #[must_use]
+    pub fn stamp_ms(&self) -> u32 {
+        u32::try_from(self.started.elapsed().as_millis()).unwrap_or(u32::MAX)
     }
 
     /// Reiht ein kodiertes Bild mit festem Zeitstempel ein (z. B. FilmClock
