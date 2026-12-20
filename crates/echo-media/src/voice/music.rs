@@ -44,9 +44,10 @@ const SYNC_TOLERANCE_MS: i32 = 10;
 #[allow(clippy::cast_possible_wrap)] // 20 passt in i32.
 const FRAME_DISTANCE_MS: i32 = FRAME_MS as i32;
 
-/// So viel Filmton wird hoechstens vorgehalten (4 s); steht das Bild
-/// laenger, faellt das Aelteste heraus.
-const MAX_TIMED_FRAMES: usize = 200;
+/// So viel Ton zum Bild wird hoechstens vorgehalten (6,4 s); steht das Bild
+/// laenger, faellt das Aelteste heraus. Ein Bildschirm darf bis 5 s hinter
+/// der Leitung laufen (echo-360), sein Ton muss so lange warten koennen.
+const MAX_TIMED_FRAMES: usize = 320;
 
 /// So lange ohne Filmton, dann ist die Quelle weg (1 s).
 const IDLE_FRAMES_TO_FINISH: u32 = 50;
