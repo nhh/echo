@@ -1,7 +1,8 @@
 //! Die Seitenleiste: der Kanalbaum und unten, immer sichtbar, die
 //! Command-Bar mit dem eigenen Namen und den Knoepfen fuer Mikrofon, Ton,
-//! Abwesend und Einstellungen (echo-348). Der Server-Block steht breit in
-//! der Top-Navigation, schmal oben in dieser Leiste.
+//! Abwesend und Einstellungen (echo-348). Oben steht der Server-Block; breit
+//! bildet er mit dem Kanalkopf rechts daneben die Top-Navigation und teilt
+//! sich die Kante des Splitters mit dem Baum.
 
 use echo_core::{ConnectionState, ServerSnapshot};
 use gpui_kit::assets::IconName;
@@ -60,7 +61,11 @@ pub(super) fn render(
         }
         None => (None, super::tree::render(view, snapshot, window, cx)),
     };
-    let server = is_narrow.then(|| server_block(view, snapshot, true, cx));
+    let server = div()
+        .when(!is_narrow, |d| {
+            d.border_b_1().border_color(cx.theme().border)
+        })
+        .child(server_block(view, snapshot, is_narrow, cx));
     v_flex()
         .size_full()
         .bg(cx.theme().sidebar)
@@ -68,16 +73,15 @@ pub(super) fn render(
         .when(!is_narrow, |col| {
             col.border_r_1().border_color(cx.theme().sidebar_border)
         })
-        .children(server)
+        .child(server)
         .children(narrow_tabs)
         .child(div().flex_1().min_h_0().child(middle))
         .child(command_bar(&me, cx))
         .into_any_element()
 }
 
-/// Server mit Avatar, Name, Status und Menue: breit links in der
-/// Top-Navigation, schmal oben in der Seitenleiste.
-pub(super) fn server_block(
+/// Server mit Avatar, Name, Status und Menue, oben in der Seitenleiste.
+fn server_block(
     view: &ClientView,
     snapshot: &ServerSnapshot,
     narrow: bool,

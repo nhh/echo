@@ -51,8 +51,8 @@ use gpui_kit::component::Icon;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::notification::{Notification, NotificationType};
 use gpui_kit::component::{
-    ActiveTheme as _, ResizableState, Sizable as _, Theme, ThemeMode, WindowExt as _, h_flex,
-    h_resizable, resizable_panel, v_flex,
+    ActiveTheme as _, Sizable as _, Theme, ThemeMode, WindowExt as _, h_flex, h_resizable,
+    resizable_panel, v_flex,
 };
 use gpui_kit::{
     AppContext as _, AsyncWindowContext, Context, Entity, InteractiveElement as _, IntoElement,
@@ -710,6 +710,27 @@ impl ClientView {
         (header.into_any_element(), body)
     }
 
+    /// Der Inhalt mit dem Kanalkopf darueber, breit die rechte Haelfte der
+    /// Top-Navigation.
+    fn under_channel_header(
+        header: Option<gpui_kit::AnyElement>,
+        body: gpui_kit::AnyElement,
+        cx: &Context<Self>,
+    ) -> gpui_kit::AnyElement {
+        v_flex()
+            .size_full()
+            .min_w_0()
+            .children(header.map(|header| {
+                div()
+                    .border_b_1()
+                    .border_color(cx.theme().border)
+                    .bg(cx.theme().sidebar)
+                    .child(header)
+            }))
+            .child(div().flex_1().min_h_0().child(body))
+            .into_any_element()
+    }
+
     /// Eine Seite ueber die ganze Breite mit dem Footer darunter.
     fn page_with_footer(
         page: gpui_kit::AnyElement,
@@ -751,38 +772,6 @@ impl ClientView {
         let share = self.client.settings().tree_share;
         #[allow(clippy::cast_possible_truncation)] // Anteil 0.1 bis 0.7.
         px((f32::from(window_width) * share as f32).clamp(MIN_SIDEBAR, MAX_SIDEBAR))
-    }
-
-    /// Breit oben ueber Baum und Inhalt (echo-348): links der Server, so
-    /// breit wie der Baum darunter, damit der Trenner mit der Kante des
-    /// Splitters fluchtet, dann der Kanal mit Streams und Mitgliedern.
-    fn top_nav(
-        &self,
-        snapshot: &echo_core::ServerSnapshot,
-        channel: Option<gpui_kit::AnyElement>,
-        tree_width: gpui_kit::Pixels,
-        cx: &mut Context<Self>,
-    ) -> gpui_kit::AnyElement {
-        h_flex()
-            .h(layout::bar_header_h(false))
-            .flex_none()
-            .w_full()
-            .items_center()
-            .border_b_1()
-            .border_color(cx.theme().border)
-            .bg(cx.theme().sidebar)
-            .child(
-                div()
-                    .flex_none()
-                    .overflow_hidden()
-                    // Der Baum zieht seine rechte Kante im letzten Pixel; der
-                    // Trenner steht genau dort.
-                    .w(tree_width - px(1.))
-                    .child(sidebar::server_block(self, snapshot, false, cx)),
-            )
-            .child(layout::header_divider(cx))
-            .children(channel.map(|c| div().flex_1().min_w_0().child(c)))
-            .into_any_element()
     }
 
     /// Alles ausser der Bildansicht, die darueber liegt.
@@ -839,12 +828,10 @@ impl ClientView {
                 .into_any_element();
         }
         let side = self.saved_tree_width(width);
-        // Eigener Zustand des Splitters, damit die Top-Navigation schon
-        // waehrend des Ziehens die Breite des Baums kennt; `on_resize` meldet
-        // sich erst beim Loslassen.
-        let split = window.use_keyed_state("split", cx, |_, _| ResizableState::default());
-        let tree_width = split.read(cx).sizes().first().copied().unwrap_or(side);
-        let top = self.top_nav(&snapshot, channel_header, tree_width, cx);
+        // Die Top-Navigation sind die Koepfe beider Spalten des Splitters
+        // (echo-348): links der Server ueber dem Baum, rechts der Kanal ueber
+        // dem Inhalt. So teilen sie sich die Kante, auch beim Ziehen.
+        let main = Self::under_channel_header(channel_header, main, cx);
         let sidebar = sidebar::render(self, &snapshot, None, window, cx);
         let apps = connected.then(|| self.app_rail(has_live_stream, cx));
         let view = cx.entity().downgrade();
@@ -859,11 +846,9 @@ impl ClientView {
                     .flex_1()
                     .min_w_0()
                     .h_full()
-                    .child(top)
                     .child(
                         div().flex_1().min_h_0().w_full().child(
                             h_resizable("split")
-                                .with_state(&split)
                                 .on_resize(move |state, window, cx| {
                                     let total = f32::from(window.viewport_size().width);
                                     let Some(first) = state.read(cx).sizes().first().copied()
