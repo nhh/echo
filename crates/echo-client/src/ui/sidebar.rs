@@ -290,8 +290,7 @@ fn header(
 /// Name und Zustand in der Eigenleiste unter dem Kanalbaum.
 fn identity(me: &Me, cx: &mut Context<ClientView>) -> impl IntoElement {
     let presence = match me.presence {
-        Presence::Offline => Some(t!("ui_sidebar.offline")),
-        Presence::Online => None,
+        Presence::Offline | Presence::Online => None,
         Presence::Away => Some(t!("ui_sidebar.away")),
     };
     v_flex()

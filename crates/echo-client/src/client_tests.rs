@@ -548,7 +548,7 @@ fn status_line_and_connect_defaults() {
     assert_eq!(info.status(), "Verbinde …");
     assert_eq!(info.ping_ms(), None, "ohne Verbindung kein Ping");
     info.state = ConnectionState::Disconnected;
-    assert_eq!(info.status(), "Nicht verbunden");
+    assert_eq!(info.status(), "");
 
     let h = Harness::new(false, Store::memory());
     let (address, _) = h.client.connect_defaults();

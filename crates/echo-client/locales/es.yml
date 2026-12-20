@@ -197,7 +197,6 @@ ui_person_menu:
 client:
   connecting: Conectando …
   status_online: Conectado · %{online} en línea
-  disconnected: Sin conexión
   image_unavailable: Imagen no disponible.
   title_sound: Sonido
   title_screen: Pantalla
@@ -276,7 +275,6 @@ ui_sidebar:
   approvals: "Aprobaciones …"
   approvals_pending: "Aprobaciones (%{count}) …"
   disconnect: Desconectar
-  offline: Sin conexión
   away: Ausente
   mic_on: Micrófono activado
   mic_off: Micrófono desactivado

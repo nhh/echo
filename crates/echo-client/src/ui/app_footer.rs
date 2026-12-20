@@ -14,7 +14,16 @@ use super::typography::Typography as _;
 use crate::app_status::{Activity, VERSION, footer_parts};
 use crate::client::ServerInfo;
 
-pub(super) fn render(info: &ServerInfo, activity: Activity, narrow: bool, cx: &App) -> AnyElement {
+/// `context` ist der Text der aktiven App, etwa der belegte Platz im
+/// Dateibereich; er steht rechts vor der Version.
+pub(super) fn render(
+    info: &ServerInfo,
+    activity: Activity,
+    context: Option<String>,
+    narrow: bool,
+    cx: &App,
+) -> AnyElement {
+    let connected = info.state != ConnectionState::Disconnected;
     let mut row = h_flex()
         .h(px(layout::APP_FOOTER_H))
         .flex_none()
@@ -26,13 +35,15 @@ pub(super) fn render(info: &ServerInfo, activity: Activity, narrow: bool, cx: &A
         .border_color(cx.theme().border)
         .bg(cx.theme().tab_bar)
         .meta(cx)
-        .child(
-            div()
-                .size(px(layout::STATUS_DOT))
-                .flex_none()
-                .rounded_full()
-                .bg(dot_color(info.state, cx)),
-        );
+        .when(connected, |row| {
+            row.child(
+                div()
+                    .size(px(layout::STATUS_DOT))
+                    .flex_none()
+                    .rounded_full()
+                    .bg(dot_color(info.state, cx)),
+            )
+        });
     for (i, part) in footer_parts(info, activity, narrow).into_iter().enumerate() {
         if i > 0 {
             row = row.child("·");
@@ -40,15 +51,16 @@ pub(super) fn render(info: &ServerInfo, activity: Activity, narrow: bool, cx: &A
         row = row.child(div().flex_none().child(part));
     }
     row.child(div().flex_1())
+        .when_some(context, |row, text| row.child(div().truncate().child(text)))
         .when(!narrow, |row| row.child(format!("echo {VERSION}")))
         .into_any_element()
 }
 
-/// Gruen verbunden, gelb beim Verbinden, grau getrennt.
+/// Gruen verbunden, gelb beim Verbinden; getrennt gibt es keinen Punkt.
 fn dot_color(state: ConnectionState, cx: &App) -> Hsla {
-    match state {
-        ConnectionState::Connected => cx.theme().success,
-        ConnectionState::Connecting => cx.theme().warning,
-        ConnectionState::Disconnected => cx.theme().muted_foreground,
+    if state == ConnectionState::Connected {
+        cx.theme().success
+    } else {
+        cx.theme().warning
     }
 }

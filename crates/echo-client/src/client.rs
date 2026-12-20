@@ -137,7 +137,8 @@ pub struct ServerInfo {
 
 impl ServerInfo {
     /// Die Zeile unter dem Namen des Servers; den Ping zeigt der Footer
-    /// (echo-348).
+    /// (echo-348). Getrennt ist sie leer, weil dann gar kein Server-Block
+    /// zu sehen ist.
     #[must_use]
     pub fn status(&self) -> String {
         match self.state {
@@ -145,7 +146,7 @@ impl ServerInfo {
             ConnectionState::Connected => {
                 t!("client.status_online", online = self.online).into_owned()
             }
-            ConnectionState::Disconnected => t!("client.disconnected").into_owned(),
+            ConnectionState::Disconnected => String::new(),
         }
     }
 

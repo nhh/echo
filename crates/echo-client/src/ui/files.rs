@@ -44,7 +44,6 @@ const DIALOG_W: f32 = 420.0;
 /// Die alte Liste unter dem Spinner einer eigenen Aktion: noch lesbar,
 /// aber erkennbar nicht aktuell.
 const BUSY_OPACITY: f32 = 0.4;
-const QUOTA_W: f32 = 180.0;
 
 /// Gezogene Eintraege des Dateibereichs.
 #[derive(Clone)]
@@ -92,7 +91,7 @@ pub(super) fn render(view: &ClientView, narrow: bool, cx: &mut Context<ClientVie
         }))
         .children(breadcrumb(view, narrow, cx))
         .child(div().flex_1().min_h_0().child(body))
-        .child(footer(view, narrow, cx))
+        .children(transfer_bar(view, narrow, cx))
         .into_any_element()
 }
 
@@ -684,16 +683,35 @@ fn ask_name(view: Entity<ClientView>, ask: NameAsk, window: &mut Window, cx: &mu
     });
 }
 
-/// Unten: die erste Uebertragung, wartende, und der belegte Platz.
-fn footer(view: &ClientView, narrow: bool, cx: &mut Context<ClientView>) -> AnyElement {
+/// Was der App-Footer fuer den Dateibereich nennt: der belegte Platz
+/// (echo-348).
+pub(super) fn footer_text(view: &ClientView) -> Option<String> {
+    let (used, limit) = view.client.files().quota()?;
+    Some(
+        t!(
+            "ui_files.quota",
+            used = format_bytes(used),
+            limit = format_bytes(limit)
+        )
+        .into_owned(),
+    )
+}
+
+/// Unten, solange etwas laeuft: die erste Uebertragung mit Abbrechen und
+/// wie viele warten. Der belegte Platz steht im App-Footer.
+fn transfer_bar(
+    view: &ClientView,
+    narrow: bool,
+    cx: &mut Context<ClientView>,
+) -> Option<AnyElement> {
     let transfers = view.client.transfers();
-    let quota = view.client.files().quota();
+    let t = transfers.shown()?;
     let mut bar = layout::footer_bar(cx.theme().border)
         .px(super::app_inset(narrow))
         .gap_4()
         .text_xs()
         .text_color(cx.theme().muted_foreground);
-    if let Some(t) = transfers.shown() {
+    {
         let waiting = t.state() == TransferState::Waiting;
         let icon = match (waiting, t.direction) {
             (true, _) => IconName::Clock,
@@ -754,28 +772,6 @@ fn footer(view: &ClientView, narrow: bool, cx: &mut Context<ClientView>) -> AnyE
                         })),
                 ),
         );
-    } else if !narrow {
-        bar = bar.child(div().flex_1());
     }
-    if let Some((used, limit)) = quota {
-        #[allow(clippy::cast_precision_loss)] // Fuer die Anzeige genau genug.
-        let share = if limit == 0 {
-            0.0
-        } else {
-            (used as f32 / limit as f32 * 100.0).min(100.0)
-        };
-        bar = bar.child(
-            v_flex()
-                .when(narrow, |c| c.flex_1().min_w_0())
-                .when(!narrow, |c| c.w(px(QUOTA_W)))
-                .gap_1()
-                .child(div().truncate().child(t!(
-                    "ui_files.quota",
-                    used = format_bytes(used),
-                    limit = format_bytes(limit)
-                )))
-                .child(Progress::new("quota").value(share)),
-        );
-    }
-    bar.into_any_element()
+    Some(bar.into_any_element())
 }

@@ -194,7 +194,7 @@ fn the_client_pumps_a_live_session() {
             .client
             .server_info(&started.client.snapshot())
             .status(),
-        "Nicht verbunden"
+        ""
     );
 }
 

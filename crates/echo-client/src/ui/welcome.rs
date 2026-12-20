@@ -100,6 +100,15 @@ pub(super) fn render(favorites: &[Favorite], cx: &mut Context<ClientView>) -> im
                         .icon(IconName::Plus)
                         .label(t!("welcome.connect"))
                         .on_click(cx.listener(|v, _, window, cx| v.open_connect(window, cx))),
+                )
+                // Ohne Verbindung gibt es keine Command-Bar; Geraete stellt man
+                // aber oft schon vor dem ersten Verbinden ein (echo-348).
+                .child(
+                    Button::new("welcome-settings")
+                        .ghost()
+                        .icon(IconName::Settings)
+                        .label(t!("ui_sidebar.settings"))
+                        .on_click(cx.listener(|v, _, window, cx| v.open_settings(window, cx))),
                 ),
         )
 }

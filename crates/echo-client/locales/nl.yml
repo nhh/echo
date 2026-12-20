@@ -197,7 +197,6 @@ ui_person_menu:
 client:
   connecting: Verbinden …
   status_online: Verbonden · %{online} online
-  disconnected: Niet verbonden
   image_unavailable: Afbeelding niet beschikbaar.
   title_sound: Geluid
   title_screen: Scherm
@@ -276,7 +275,6 @@ ui_sidebar:
   approvals: "Goedkeuringen …"
   approvals_pending: "Goedkeuringen (%{count}) …"
   disconnect: Verbreken
-  offline: Niet verbonden
   away: Afwezig
   mic_on: Microfoon aan
   mic_off: Microfoon uit

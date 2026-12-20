@@ -21,13 +21,14 @@ pub struct Activity {
 }
 
 /// Die Teile des Footers von links nach rechts, ohne die Version. Schmal
-/// bleibt nur das Wichtigste: der Ping, ohne Verbindung der Zustand.
+/// bleibt nur das Wichtigste: der Ping, beim Verbinden der Zustand. Ohne
+/// Verbindung steht dort nichts; das sagt schon die Startseite.
 #[must_use]
 pub fn footer_parts(info: &ServerInfo, activity: Activity, narrow: bool) -> Vec<String> {
     let state = match info.state {
         ConnectionState::Connected => t!("ui_footer.connected"),
         ConnectionState::Connecting => t!("client.connecting"),
-        ConnectionState::Disconnected => t!("client.disconnected"),
+        ConnectionState::Disconnected => return Vec::new(),
     }
     .into_owned();
     let ping = info
@@ -101,7 +102,7 @@ mod tests {
                 Activity::default(),
                 false
             ),
-            ["Nicht verbunden"]
+            Vec::<String>::new()
         );
     }
 
