@@ -51,13 +51,13 @@ use gpui_kit::component::Icon;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::notification::{Notification, NotificationType};
 use gpui_kit::component::{
-    ActiveTheme as _, Sizable as _, Theme, ThemeMode, WindowExt as _, h_flex, h_resizable,
-    resizable_panel, v_flex,
+    ActiveTheme as _, Sizable as _, Theme, ThemeMode, TitleBar, WindowExt as _, h_flex,
+    h_resizable, resizable_panel, v_flex, window_border,
 };
 use gpui_kit::{
-    AppContext as _, AsyncWindowContext, Context, Entity, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, Styled as _, Subscription, WeakEntity, Window, WindowAppearance,
-    deferred, div, prelude::FluentBuilder as _, px,
+    App, AppContext as _, AsyncWindowContext, Context, Entity, InteractiveElement as _,
+    IntoElement, ParentElement as _, Render, Styled as _, Subscription, WeakEntity, Window,
+    WindowAppearance, deferred, div, prelude::FluentBuilder as _, px,
 };
 use rust_i18n::t;
 use tokio::sync::Notify;
@@ -625,9 +625,11 @@ impl Render for ClientView {
         let layout = self.layout(window, cx);
         let streams = self.client.video_streams();
         let cinema_fullscreen = cinema::render_fullscreen(self, &streams, window, cx);
-        div()
+        let content = div()
             .image_cache(self.image_cache.clone())
-            .size_full()
+            .flex_1()
+            .min_h_0()
+            .w_full()
             .relative()
             .child(layout)
             .when_some(cinema_fullscreen, |root, overlay| {
@@ -637,8 +639,26 @@ impl Render for ClientView {
                 // Ueber Root-Sheets, damit Bilder aus dem Thread-Drawer
                 // nicht hinter dem Drawer aufgehen.
                 root.child(deferred(viewer).with_priority(10))
-            })
+            });
+        // Eigene Fensterleiste statt der nativen (echo-356): Ziehen, Knoepfe
+        // und Linux-Rahmen kommen aus gpui-kit, echo setzt nur die Farben.
+        window_border().child(v_flex().size_full().child(title_bar(cx)).child(content))
     }
+}
+
+/// Die Fensterleiste ueber allem: flach in der Farbe der App-Leiste, damit
+/// sie mit ihr eine Flaeche bildet, links der Name.
+pub(super) fn title_bar(cx: &App) -> TitleBar {
+    TitleBar::new()
+        .bg(cx.theme().title_bar)
+        .border_color(cx.theme().title_bar_border)
+        .child(
+            div()
+                .text_xs()
+                .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                .text_color(cx.theme().muted_foreground)
+                .child("echo"),
+        )
 }
 
 impl ClientView {

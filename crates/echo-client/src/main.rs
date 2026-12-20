@@ -23,6 +23,7 @@ use echo_client::ui::ClientView;
 use echo_client::voice::{LiveVoice, WakeCell};
 use echo_client::{locale, selftest, start};
 use echo_core::{ChatImageCache, ChatImageLoader};
+use gpui_kit::component::TitleBar;
 use gpui_kit::{
     App, AppContext as _, Bounds, TaskExt as _, TitlebarOptions, WindowBounds, WindowOptions, px,
     size,
@@ -166,11 +167,13 @@ fn run(args: &Args) -> anyhow::Result<ExitCode> {
             let bounds = Bounds::centered(None, size(px(shot::SIZE.0), px(shot::SIZE.1)), cx);
             let options = WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
+                // Die Leiste zeichnet echo selbst (echo-356); der Titel bleibt
+                // fuer Taskleiste und Fensterwechsler.
                 titlebar: Some(TitlebarOptions {
                     title: Some("echo".into()),
-                    ..TitlebarOptions::default()
+                    ..TitleBar::title_bar_options()
                 }),
-                ..WindowOptions::default()
+                ..TitleBar::window_options()
             };
             gpui_kit::open_window(options, cx, move |window, cx| {
                 let view = cx.new(|cx| ClientView::new(client, window, cx));
