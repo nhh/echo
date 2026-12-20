@@ -10,6 +10,7 @@ mod quality;
 
 pub use codec::{
     DecodedPicture, EncodedPicture, VideoDecoder, VideoEncoder, VideoError, is_keyframe,
+    is_keyframe_h265,
 };
 pub use convert::{
     Bgra, I420, bgra_to_i420, i420_to_bgra, i420_to_bgra_into, i420_to_nv12_into, nv12_to_bgra_into,

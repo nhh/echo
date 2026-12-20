@@ -81,5 +81,9 @@ unknown-registry = "deny"
 unknown-git = "deny"
 allow-registry = ["https://github.com/rust-lang/crates.io-index"]
 # gpui-kit auf Zeds gpui 0.3.0 gibt es nur auf main, auf crates.io haengt es
-# noch an gpui-pre (echo-260). Zurueck auf crates.io, sobald es dort ist.
-allow-git = ["https://github.com/longbridge/gpui-kit"]
+# noch an gpui-pre (echo-260). smelter-Fork liefert gpu-video H.265-Decode
+# bis der Upstream-PR gemerged ist. Zurueck auf crates.io, sobald verfuegbar.
+allow-git = [
+  "https://github.com/longbridge/gpui-kit",
+  "https://github.com/nhh/smelter",
+]

@@ -3089,8 +3089,7 @@ dependencies = [
 [[package]]
 name = "gpu-video"
 version = "0.5.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2ffe213871e9bc8579d07e83e9da0a5a35a4242266af88ebcf7d780c3745fa42"
+source = "git+https://github.com/nhh/smelter?rev=80c358763e7b50859d8828dec50c783c7d38475a#80c358763e7b50859d8828dec50c783c7d38475a"
 dependencies = [
  "ash",
  "block2 0.6.2",

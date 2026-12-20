@@ -22,7 +22,10 @@ mod win;
 pub use decode::{DecoderBackend, HardwareVideoDecoder, ScreenDecoder};
 pub use encode::{EncodedChunk, EncoderBackend, HardwareVideoEncoder, ScreenEncoder};
 pub use frame::{BYTES_PER_PIXEL, BgraFrame, FrameSink, pack_rows};
-pub use gpu::{hardware_h264_available, hardware_h264_decode_available};
+pub use gpu::{
+    hardware_h264_available, hardware_h264_decode_available, hardware_h265_available,
+    hardware_h265_decode_available,
+};
 pub use pacing::{FramePacer, ticks_to_duration};
 pub use sources::{
     CaptureOptions, MonitorInfo, Rect, ScreenSource, WindowInfo, capturable_windows, find_monitor,

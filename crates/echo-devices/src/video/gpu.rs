@@ -36,6 +36,18 @@ pub(super) fn shared_video_device() -> Result<Arc<VideoDevice>, String> {
         .clone()
 }
 
+/// Ob diese Maschine ein Hardware-H.265-Encode-Geraet bereitstellt.
+#[must_use]
+pub fn hardware_h265_available() -> bool {
+    shared_video_device().is_ok_and(|device| device.encode_capabilities().h265.is_some())
+}
+
+/// Ob diese Maschine ein Hardware-H.265-Decode-Geraet bereitstellt.
+#[must_use]
+pub fn hardware_h265_decode_available() -> bool {
+    shared_video_device().is_ok_and(|device| device.decode_capabilities().h265.is_some())
+}
+
 /// Ob diese Maschine ein Hardware-H.264-Encode-Geraet bereitstellt.
 #[must_use]
 pub fn hardware_h264_available() -> bool {

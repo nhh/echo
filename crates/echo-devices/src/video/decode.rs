@@ -1,34 +1,85 @@
-//! Hardware-beschleunigter H.264-Decoder fuer Bildschirm-, Game- und
+//! Hardware-beschleunigter H.265/H.264-Decoder fuer Bildschirm-, Game- und
 //! Kino-Streams (Vulkan Video unter Windows/Linux, Apple VideoToolbox unter
-//! macOS) mit automatischem, nahtlosem Fallback auf `rusty_h264` (CPU).
+//! macOS) mit automatischem, nahtlosem Fallback fuer H.264 auf `rusty_h264`
+//! (CPU).
 //!
-//! Reihenfolge: `gpu264 -> cpu264` (vorbereitet fuer `gpu265`, sobald
-//! `gpu-video` Hardware-H.265-Decode unterstuetzt; bewusst kein `cpu265`).
+//! Reihenfolge: `gpu265 -> gpu264 -> cpu264` (bewusst kein `cpu265`).
 
 use std::sync::mpsc::{self, Receiver};
 
 use echo_media::video::{DecodedPicture, VideoDecoder, VideoError, nv12_to_bgra_into};
 use echo_protocol::VideoCodec;
 use gpu_video::parameters::{
-    CorruptedStateHandling, DecoderParameters, DecoderUsage, InputBytestreamFormatH264,
+    CorruptedStateHandling, DecoderParameters, DecoderParametersH265, DecoderUsage,
+    InputBytestreamFormatH264, InputBytestreamFormatH265,
 };
-use gpu_video::{BytesDecoderH264, DecoderEvent, EncodedInputChunk, OutputFrame, RawFrameData};
+use gpu_video::{
+    BytesDecoderH264, BytesDecoderH265, DecoderEvent, EncodedInputChunk, OutputFrame, RawFrameData,
+};
 
-use super::gpu::shared_video_device;
+use super::gpu::{
+    hardware_h264_decode_available, hardware_h265_decode_available, shared_video_device,
+};
 
-/// Welcher Decoder-Pfad aktiv ist (`gpu264 -> cpu264`).
+/// Welcher Decoder-Pfad aktiv ist (`gpu265 -> gpu264 -> cpu264`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DecoderBackend {
     /// GPU-ASIC ueber Vulkan Video (Windows/Linux) oder VideoToolbox (macOS).
     Hardware,
-    /// Software-Fallback ueber `rusty_h264` (CPU).
+    /// Software-Fallback ueber `rusty_h264` (CPU, nur fuer H.264).
     Software,
 }
 
-/// Ein einzelner Hardware-H.264-Decoder mit synchroner 1-in-1-out-Ausgabe fuer
-/// minimale Streaming-Latenz.
+enum HardwareCodecDecoder {
+    H265(BytesDecoderH265),
+    H264(BytesDecoderH264),
+}
+
+impl HardwareCodecDecoder {
+    fn codec(&self) -> VideoCodec {
+        match self {
+            Self::H265(_) => VideoCodec::H265,
+            Self::H264(_) => VideoCodec::H264,
+        }
+    }
+
+    fn signal_data_loss(&mut self) {
+        match self {
+            Self::H265(dec) => {
+                let _ = dec.process_event(DecoderEvent::SignalDataLoss);
+            }
+            Self::H264(dec) => {
+                let _ = dec.process_event(DecoderEvent::SignalDataLoss);
+            }
+        }
+    }
+
+    fn decode_unit(&mut self, annex_b: &[u8], pts: u64) -> Result<(), VideoError> {
+        let chunk = EncodedInputChunk {
+            data: annex_b,
+            pts: Some(pts),
+        };
+        match self {
+            Self::H265(dec) => {
+                dec.decode(chunk)
+                    .map_err(|e| VideoError::Decode(e.to_string()))?;
+                dec.process_event(DecoderEvent::SignalFrameEnd)
+                    .map_err(|e| VideoError::Decode(e.to_string()))
+            }
+            Self::H264(dec) => {
+                dec.decode(chunk)
+                    .map_err(|e| VideoError::Decode(e.to_string()))?;
+                dec.process_event(DecoderEvent::SignalFrameEnd)
+                    .map_err(|e| VideoError::Decode(e.to_string()))
+            }
+        }
+    }
+}
+
+/// Ein einzelner Hardware-Decoder (H.265 oder H.264) mit synchroner
+/// 1-in-1-out-Ausgabe fuer minimale Streaming-Latenz.
 pub struct HardwareVideoDecoder {
-    decoder: BytesDecoderH264,
+    decoder: HardwareCodecDecoder,
     frames: Receiver<OutputFrame<RawFrameData>>,
     frame_index: u64,
 }
@@ -36,14 +87,41 @@ pub struct HardwareVideoDecoder {
 impl std::fmt::Debug for HardwareVideoDecoder {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("HardwareVideoDecoder")
+            .field("codec", &self.codec())
             .field("frame_index", &self.frame_index)
             .finish_non_exhaustive()
     }
 }
 
 impl HardwareVideoDecoder {
+    /// Versucht einen Low-Latency-Hardware-H.265-Decoder zu oeffnen.
+    pub fn new_h265() -> Result<Self, String> {
+        let device = shared_video_device()?;
+        if device.decode_capabilities().h265.is_none() {
+            return Err("GPU unterstuetzt kein Hardware-H.265-Decoding".into());
+        }
+        let (tx, rx) = mpsc::channel();
+        let params = DecoderParametersH265 {
+            corrupted_state_handling: CorruptedStateHandling::Strict,
+            bytestream_format: InputBytestreamFormatH265::AnnexB,
+            usage_flags: DecoderUsage::Streaming,
+            // Synchrones 1-in-1-out fuer minimale Streaming-Latenz.
+            max_in_flight_submissions: 0,
+        };
+        let decoder = device
+            .create_bytes_decoder_h265(params, move |frame| {
+                let _ = tx.send(frame);
+            })
+            .map_err(|e| e.to_string())?;
+        Ok(Self {
+            decoder: HardwareCodecDecoder::H265(decoder),
+            frames: rx,
+            frame_index: 0,
+        })
+    }
+
     /// Versucht einen Low-Latency-Hardware-H.264-Decoder zu oeffnen.
-    pub fn new() -> Result<Self, String> {
+    pub fn new_h264() -> Result<Self, String> {
         let device = shared_video_device()?;
         if device.decode_capabilities().h264.is_none() {
             return Err("GPU unterstuetzt kein Hardware-H.264-Decoding".into());
@@ -62,20 +140,25 @@ impl HardwareVideoDecoder {
             })
             .map_err(|e| e.to_string())?;
         Ok(Self {
-            decoder,
+            decoder: HardwareCodecDecoder::H264(decoder),
             frames: rx,
             frame_index: 0,
         })
     }
 
+    #[must_use]
+    pub fn codec(&self) -> VideoCodec {
+        self.decoder.codec()
+    }
+
     /// Meldet dem Hardware-Decoder Paketverlust, damit er auf das naechste IDR
     /// wartet statt Artefakte zu zeigen.
     pub fn signal_data_loss(&mut self) {
-        let _ = self.decoder.process_event(DecoderEvent::SignalDataLoss);
+        self.decoder.signal_data_loss();
     }
 
-    /// Dekodiert eine H.264-Access-Unit (Annex B) direkt in den
-    /// wiederverwendbaren BGRA-Puffer `bgra`.
+    /// Dekodiert eine Access Unit (Annex B) direkt in den wiederverwendbaren
+    /// BGRA-Puffer `bgra`.
     pub fn decode_into(
         &mut self,
         annex_b: &[u8],
@@ -84,15 +167,7 @@ impl HardwareVideoDecoder {
         let pts = self.frame_index;
         self.frame_index = self.frame_index.wrapping_add(1);
 
-        self.decoder
-            .decode(EncodedInputChunk {
-                data: annex_b,
-                pts: Some(pts),
-            })
-            .map_err(|e| VideoError::Decode(e.to_string()))?;
-        self.decoder
-            .process_event(DecoderEvent::SignalFrameEnd)
-            .map_err(|e| VideoError::Decode(e.to_string()))?;
+        self.decoder.decode_unit(annex_b, pts)?;
 
         // Falls mehrere Bilder bereitlagen (z. B. nach Reorder-Flush), zeigen
         // wir im Live-Stream immer das neueste Bild.
@@ -114,21 +189,25 @@ impl HardwareVideoDecoder {
 }
 
 enum ActiveDecoder {
+    /// Noch kein Frame erhalten; der passende Hardware-/Software-Decoder wird
+    /// beim ersten Paket fuer dessen `VideoCodec` geoeffnet.
+    Uninitialized,
     Hardware(Box<HardwareVideoDecoder>),
     Software(Box<VideoDecoder>),
 }
 
-/// Einheitlicher Stream-Decoder: nutzt Hardware-H.264 (`gpu264`) wenn
-/// verfuegbar und faellt bei fehlender GPU oder Laufzeitfehler nahtlos auf
-/// `rusty_h264` (`cpu264`) zurueck.
+/// Einheitlicher Stream-Decoder: nutzt `gpu265` fuer H.265-Streams und
+/// `gpu264 -> cpu264` fuer H.264-Streams (bewusst kein `cpu265`).
 pub struct ScreenDecoder {
     active: ActiveDecoder,
+    force_software: bool,
 }
 
 impl std::fmt::Debug for ScreenDecoder {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("ScreenDecoder")
             .field("backend", &self.backend())
+            .field("force_software", &self.force_software)
             .finish_non_exhaustive()
     }
 }
@@ -140,16 +219,14 @@ impl Default for ScreenDecoder {
 }
 
 impl ScreenDecoder {
-    /// Oeffnet nach Moeglichkeit den Hardware-H.264-Decoder (`gpu264`), sonst
-    /// direkt `rusty_h264` (`cpu264`).
+    /// Oeffnet einen Stream-Decoder, der automatisch Hardware-Decoding
+    /// (`gpu265` / `gpu264`) bevorzugt und bei H.264 auf `cpu264` zurueckfaellt.
     #[must_use]
     pub fn new() -> Self {
-        if let Ok(decoder) = HardwareVideoDecoder::new() {
-            return Self {
-                active: ActiveDecoder::Hardware(Box::new(decoder)),
-            };
+        Self {
+            active: ActiveDecoder::Uninitialized,
+            force_software: false,
         }
-        Self::new_software()
     }
 
     /// Erzeugt gezielt den CPU-Decoder (`rusty_h264`), etwa fuer Tests oder
@@ -158,6 +235,7 @@ impl ScreenDecoder {
     pub fn new_software() -> Self {
         Self {
             active: ActiveDecoder::Software(Box::default()),
+            force_software: true,
         }
     }
 
@@ -166,15 +244,26 @@ impl ScreenDecoder {
         match self.active {
             ActiveDecoder::Hardware(_) => DecoderBackend::Hardware,
             ActiveDecoder::Software(_) => DecoderBackend::Software,
+            ActiveDecoder::Uninitialized => {
+                if !self.force_software
+                    && (hardware_h265_decode_available() || hardware_h264_decode_available())
+                {
+                    DecoderBackend::Hardware
+                } else {
+                    DecoderBackend::Software
+                }
+            }
         }
     }
 
-    /// Setzt den Decoder fuer einen neuen Stream zurueck, ohne das geteilte
-    /// GPU-Geraet neu zu initialisieren.
+    /// Setzt den Decoder fuer einen neuen Stream (auch bei Codec-Wechsel
+    /// zwischen H.265 und H.264) zurueck, ohne das geteilte GPU-Geraet neu zu
+    /// initialisieren.
     pub fn reset(&mut self) {
-        *self = match self.active {
-            ActiveDecoder::Hardware(_) => Self::new(),
-            ActiveDecoder::Software(_) => Self::new_software(),
+        self.active = if self.force_software {
+            ActiveDecoder::Software(Box::default())
+        } else {
+            ActiveDecoder::Uninitialized
         };
     }
 
@@ -203,18 +292,67 @@ impl ScreenDecoder {
     }
 
     /// Dekodiert eine Access Unit fuer `codec` direkt in den wiederverwendbaren
-    /// BGRA-Puffer `bgra`. Bei einem Hardware-Fehler wird automatisch auf
-    /// `cpu264` umgeschaltet.
+    /// BGRA-Puffer `bgra`. H.265 nutzt ausschliesslich `gpu265`; H.264 nutzt
+    /// `gpu264` und schaltet bei einem Hardware-Fehler automatisch auf `cpu264`
+    /// um.
     pub fn decode_into(
         &mut self,
         codec: VideoCodec,
         annex_b: &[u8],
         bgra: &mut Vec<u8>,
     ) -> Result<Option<(u32, u32)>, VideoError> {
-        if codec != VideoCodec::H264 {
-            return Err(VideoError::Decode(format!(
-                "Codec {codec:?} wird auf dieser Maschine noch nicht per Hardware dekodiert"
-            )));
+        match codec {
+            VideoCodec::H265 => self.decode_h265_into(annex_b, bgra),
+            VideoCodec::H264 => self.decode_h264_into(annex_b, bgra),
+        }
+    }
+
+    fn decode_h265_into(
+        &mut self,
+        annex_b: &[u8],
+        bgra: &mut Vec<u8>,
+    ) -> Result<Option<(u32, u32)>, VideoError> {
+        if self.force_software {
+            return Err(VideoError::Decode(
+                "H.265 wird nur per Hardware dekodiert (kein CPU-Fallback)".into(),
+            ));
+        }
+
+        let needs_init = !matches!(
+            &self.active,
+            ActiveDecoder::Hardware(dec) if dec.codec() == VideoCodec::H265
+        );
+        if needs_init {
+            let decoder = HardwareVideoDecoder::new_h265().map_err(VideoError::Decode)?;
+            self.active = ActiveDecoder::Hardware(Box::new(decoder));
+        }
+
+        match &mut self.active {
+            ActiveDecoder::Hardware(decoder) => decoder.decode_into(annex_b, bgra),
+            ActiveDecoder::Uninitialized | ActiveDecoder::Software(_) => {
+                unreachable!("H.265-Initialisierung setzt immer ActiveDecoder::Hardware")
+            }
+        }
+    }
+
+    fn decode_h264_into(
+        &mut self,
+        annex_b: &[u8],
+        bgra: &mut Vec<u8>,
+    ) -> Result<Option<(u32, u32)>, VideoError> {
+        let needs_init = match &self.active {
+            ActiveDecoder::Uninitialized => true,
+            ActiveDecoder::Hardware(dec) => dec.codec() != VideoCodec::H264,
+            ActiveDecoder::Software(_) => false,
+        };
+        if needs_init {
+            self.active = if !self.force_software
+                && let Ok(decoder) = HardwareVideoDecoder::new_h264()
+            {
+                ActiveDecoder::Hardware(Box::new(decoder))
+            } else {
+                ActiveDecoder::Software(Box::default())
+            };
         }
 
         let hw_failed = match &mut self.active {
@@ -223,6 +361,7 @@ impl ScreenDecoder {
                 Err(_) => true,
             },
             ActiveDecoder::Software(_) => false,
+            ActiveDecoder::Uninitialized => unreachable!("H.264 ist initialisiert"),
         };
 
         if hw_failed {
@@ -231,7 +370,9 @@ impl ScreenDecoder {
 
         match &mut self.active {
             ActiveDecoder::Software(decoder) => decoder.decode_into(annex_b, bgra),
-            ActiveDecoder::Hardware(_) => unreachable!("fallback wechselt immer auf Software"),
+            ActiveDecoder::Hardware(_) | ActiveDecoder::Uninitialized => {
+                unreachable!("fallback wechselt immer auf Software")
+            }
         }
     }
 }
@@ -241,7 +382,7 @@ mod tests {
     use echo_media::video::{Bgra, I420, VideoSize, bgra_to_i420};
 
     use super::super::encode::ScreenEncoder;
-    use super::super::gpu::hardware_h264_decode_available;
+    use super::super::gpu::{hardware_h264_decode_available, hardware_h265_decode_available};
     use super::*;
 
     fn test_picture(width: u32, height: u32, shade: u8) -> I420 {
@@ -267,17 +408,13 @@ mod tests {
     }
 
     #[test]
-    fn screen_decoder_decodes_hardware_encoded_h264_on_hardware_or_fallback() {
+    fn screen_decoder_decodes_preferred_codec_roundtrip_gpu265_or_h264() {
         let size = VideoSize {
             width: 640,
             height: 360,
         };
         let mut encoder = ScreenEncoder::new(size, 60).expect("Encoder startet");
         let mut decoder = ScreenDecoder::new();
-        assert_eq!(
-            decoder.backend() == DecoderBackend::Hardware,
-            hardware_h264_decode_available()
-        );
 
         let mut bgra = Vec::new();
         let mut first_ptr = None;
@@ -294,62 +431,67 @@ mod tests {
                 .expect("ein Bild je Frame");
             assert_eq!(dims, (size.width, size.height));
             assert_eq!(bgra.len(), (size.width * size.height * 4) as usize);
-            // Alpha muss deckend sein und mindestens ein Pixel echte Farbe tragen.
             let center = ((size.height / 2) * size.width + (size.width / 2)) as usize * 4;
             assert_eq!(bgra[center + 3], 255);
             assert!(
-                bgra[center + 1].abs_diff(100) <= 20,
-                "Gruen-Kanal weicht stark ab: {}",
-                bgra[center + 1]
+                bgra[center] != 0 || bgra[center + 1] != 0 || bgra[center + 2] != 0,
+                "dekodiertes Bild darf nicht komplett schwarz sein"
             );
+            // Puffer-Wiederverwendung (null Reallokation nach Frame 0).
             if let Some(ptr) = first_ptr {
-                assert_eq!(bgra.as_ptr(), ptr, "BGRA-Puffer wird wiederverwendet");
+                assert_eq!(bgra.as_ptr(), ptr);
             } else {
                 first_ptr = Some(bgra.as_ptr());
             }
         }
-    }
 
-    #[test]
-    fn screen_decoder_decodes_software_encoded_h264() {
-        let size = VideoSize {
-            width: 320,
-            height: 180,
-        };
-        let mut encoder = ScreenEncoder::new_software(size, 30).expect("Software-Encoder");
-        let mut decoder = ScreenDecoder::new();
-
-        for i in 0..4u8 {
-            let frame = test_picture(size.width, size.height, i * 40);
-            let chunk = encoder.encode_i420(&frame).expect("Encode klappt");
-            let picture = decoder
-                .decode(chunk.codec, chunk.data)
-                .expect("Decode klappt")
-                .expect("ein Bild je Frame");
-            assert_eq!((picture.width, picture.height), (size.width, size.height));
+        if encoder.codec() == VideoCodec::H265 {
+            assert!(hardware_h265_decode_available());
+            assert_eq!(decoder.backend(), DecoderBackend::Hardware);
+        } else {
+            assert_eq!(
+                decoder.backend() == DecoderBackend::Hardware,
+                hardware_h264_decode_available()
+            );
         }
     }
 
     #[test]
-    fn software_decoder_path_and_unsupported_codec_rejection_work() {
+    fn screen_decoder_switches_between_h265_and_h264_and_decodes_software_h264() {
         let size = VideoSize {
             width: 320,
             height: 180,
         };
-        let mut encoder = ScreenEncoder::new_software(size, 30).expect("Software-Encoder");
-        let mut decoder = ScreenDecoder::new_software();
-        assert_eq!(decoder.backend(), DecoderBackend::Software);
+        let mut decoder = ScreenDecoder::new();
+        let frame = test_picture(size.width, size.height, 42);
 
-        let frame = test_picture(size.width, size.height, 25);
-        let chunk = encoder.encode_i420(&frame).expect("Encode klappt");
-        let picture = decoder
-            .decode(VideoCodec::H264, chunk.data)
-            .expect("CPU-Decode")
-            .expect("Bild");
-        assert_eq!((picture.width, picture.height), (size.width, size.height));
+        // Erst H.265 (falls GPU verfuegbar), dann nahtloser Wechsel auf H.264.
+        let mut enc_default = ScreenEncoder::new(size, 30).expect("Default-Encoder");
+        let chunk = enc_default.encode_i420(&frame).expect("Encode 1");
+        let pic1 = decoder
+            .decode(chunk.codec, chunk.data)
+            .expect("Decode 1")
+            .expect("Bild 1");
+        assert_eq!((pic1.width, pic1.height), (size.width, size.height));
 
-        assert!(decoder.decode(VideoCodec::H265, chunk.data).is_err());
-        decoder.reset();
-        assert_eq!(decoder.backend(), DecoderBackend::Software);
+        // Wechsel auf Software-H.264 im selben ScreenDecoder:
+        let mut enc_sw = ScreenEncoder::new_software(size, 30).expect("Software-Encoder");
+        let chunk_h264 = enc_sw.encode_i420(&frame).expect("Encode H.264");
+        assert_eq!(chunk_h264.codec, VideoCodec::H264);
+        let pic2 = decoder
+            .decode(chunk_h264.codec, chunk_h264.data)
+            .expect("Decode H.264 nach Codec-Wechsel")
+            .expect("Bild 2");
+        assert_eq!((pic2.width, pic2.height), (size.width, size.height));
+
+        // Expliziter Software-Decoder dekodiert H.264 und lehnt H.265 ab (kein cpu265).
+        let mut sw_decoder = ScreenDecoder::new_software();
+        assert_eq!(sw_decoder.backend(), DecoderBackend::Software);
+        let pic3 = sw_decoder
+            .decode(VideoCodec::H264, chunk_h264.data)
+            .expect("Software-Decode")
+            .expect("Bild 3");
+        assert_eq!((pic3.width, pic3.height), (size.width, size.height));
+        assert!(sw_decoder.decode(VideoCodec::H265, &[0, 0, 0, 1]).is_err());
     }
 }

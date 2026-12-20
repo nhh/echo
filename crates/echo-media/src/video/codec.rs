@@ -151,6 +151,32 @@ pub fn is_keyframe(annex_b: &[u8]) -> bool {
     false
 }
 
+/// Ob die H.265-Access-Unit ein IRAP-Bild (BLA/IDR/CRA, NAL-Typen 16..=21)
+/// enthaelt. Stoppt am ersten VCL-Slice-NAL, genau wie [`is_keyframe`].
+#[must_use]
+pub fn is_keyframe_h265(annex_b: &[u8]) -> bool {
+    const H265_IRAP_MIN: u8 = 16;
+    const H265_IRAP_MAX: u8 = 21;
+    const H265_VCL_MAX: u8 = 31;
+
+    let mut i = 0;
+    while i + 3 < annex_b.len() {
+        if annex_b[i] == 0 && annex_b[i + 1] == 0 && annex_b[i + 2] == 1 {
+            let nal_type = (annex_b[i + 3] >> 1) & 0x3f;
+            if (H265_IRAP_MIN..=H265_IRAP_MAX).contains(&nal_type) {
+                return true;
+            }
+            if nal_type <= H265_VCL_MAX {
+                return false;
+            }
+            i += 4;
+            continue;
+        }
+        i += 1;
+    }
+    false
+}
+
 /// Ein dekodiertes Bild in BGRA, fertig fuer die Oberflaeche.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DecodedPicture {
@@ -297,6 +323,24 @@ mod tests {
         ]));
         assert!(!is_keyframe(&[0, 0, 1, 0x41, 0, 0, 1, 0x65]));
         assert!(!is_keyframe(&[]));
+    }
+
+    #[test]
+    fn h265_keyframe_detection_matches_irap_nal_types() {
+        // TRAIL_R (type 1 => byte0 = 0x02)
+        assert!(!is_keyframe_h265(&[0, 0, 1, 0x02, 0x01]));
+        // IDR_W_RADL (type 19 => byte0 = 0x26)
+        assert!(is_keyframe_h265(&[0, 0, 0, 1, 0x26, 0x01]));
+        // VPS (32=0x40), SPS (33=0x42), PPS (34=0x44), CRA (21=0x2a)
+        assert!(is_keyframe_h265(&[
+            0, 0, 0, 1, 0x40, 0x01, 0, 0, 0, 1, 0x42, 0x01, 0, 0, 0, 1, 0x44, 0x01, 0, 0, 0, 1,
+            0x2a, 0x01,
+        ]));
+        // Non-IRAP VCL vor IDR => stoppt am ersten VCL
+        assert!(!is_keyframe_h265(&[
+            0, 0, 1, 0x02, 0x01, 0, 0, 1, 0x26, 0x01
+        ]));
+        assert!(!is_keyframe_h265(&[]));
     }
 
     #[test]
