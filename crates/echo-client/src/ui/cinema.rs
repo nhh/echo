@@ -117,8 +117,9 @@ impl FullscreenSync {
     }
 }
 
-/// Blendet die Steuerung im Vollbild nach Mausruhe aus, ausser bei Pause
-/// oder solange der Zeiger auf einer der Leisten liegt.
+/// Blendet die Steuerung nach Mausruhe aus, ausser bei Pause oder solange
+/// der Zeiger auf einer der Leisten liegt: im Vollbild immer, im Fenster
+/// beim Film, dessen Leiste wie bei YouTube im Bild liegt (echo-352).
 #[derive(Debug, Clone, Default)]
 pub(super) struct ControlsHide {
     last_move: Option<Instant>,
@@ -127,8 +128,8 @@ pub(super) struct ControlsHide {
 }
 
 impl ControlsHide {
-    pub(super) fn visible(&self, fullscreen: bool, paused: bool, now: Instant) -> bool {
-        !fullscreen
+    pub(super) fn visible(&self, auto_hide: bool, paused: bool, now: Instant) -> bool {
+        !auto_hide
             || paused
             || self.hovering
             || self
@@ -242,7 +243,12 @@ impl CinemaUi {
             radio_master_slider,
             active_radio_target: None,
             fullscreen: FullscreenSync::new(window.is_fullscreen()),
-            controls: ControlsHide::default(),
+            // Beim Start kurz sichtbar, damit man sieht, dass es sie gibt.
+            controls: {
+                let mut controls = ControlsHide::default();
+                controls.note_move(Instant::now());
+                controls
+            },
             focus: cx.focus_handle(),
             popout: PopoutState::Closed,
             overview: false,
@@ -930,14 +936,18 @@ fn render_stage(
     view.cinema_ui
         .sync_sliders(state.as_ref(), volume, muted, window, cx);
     let paused = state.as_ref().is_some_and(|s| s.paused);
+    let auto_hide = fullscreen || role.has_transport();
     let show_controls = view
         .cinema_ui
         .controls
-        .visible(fullscreen, paused, Instant::now());
+        .visible(auto_hide, paused, Instant::now());
     let layout = if fullscreen {
         StageLayout::Fullscreen { show_controls }
     } else {
-        StageLayout::Windowed { narrow }
+        StageLayout::Windowed {
+            narrow,
+            show_controls,
+        }
     };
     let show_stats = view.cinema_ui.show_stats;
     let metrics = show_stats.then(|| view.client.stage_stats()).flatten();
@@ -982,7 +992,7 @@ impl StageRole {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum StageLayout {
-    Windowed { narrow: bool },
+    Windowed { narrow: bool, show_controls: bool },
     Fullscreen { show_controls: bool },
 }
 
@@ -992,13 +1002,14 @@ impl StageLayout {
     }
 
     const fn is_narrow(self) -> bool {
-        matches!(self, Self::Windowed { narrow: true })
+        matches!(self, Self::Windowed { narrow: true, .. })
     }
 
     const fn show_controls(self) -> bool {
         match self {
-            Self::Windowed { .. } => true,
-            Self::Fullscreen { show_controls } => show_controls,
+            Self::Windowed { show_controls, .. } | Self::Fullscreen { show_controls } => {
+                show_controls
+            }
         }
     }
 }
@@ -1125,7 +1136,7 @@ fn stage(props: &StageProps<'_>, cx: &mut Context<ClientView>) -> AnyElement {
         props.image.clone(),
         waiting,
         paused,
-        fullscreen,
+        fullscreen || props.layout.is_narrow(),
         stats_overlay,
         shift_top_overlay,
         cx,
@@ -1134,13 +1145,10 @@ fn stage(props: &StageProps<'_>, cx: &mut Context<ClientView>) -> AnyElement {
         return fullscreen_stage(props, canvas, cx);
     }
     let bar = stage_bar(props, cx);
-    let controls = if props.role.has_transport() {
-        Some(transport_bar(props, cx))
-    } else if props.role == StageRole::Screen && props.layout.is_narrow() {
-        Some(screen_audio_bar(props, cx))
-    } else {
-        None
-    };
+    let controls = (props.role == StageRole::Screen && props.layout.is_narrow())
+        .then(|| screen_audio_bar(props, cx));
+    let overlay = (props.role.has_transport() && props.layout.show_controls())
+        .then(|| controls_overlay("cinema-overlay", transport_bar(props, cx), cx));
     v_flex()
         .id("cinema-stage")
         .flex_1()
@@ -1154,8 +1162,22 @@ fn stage(props: &StageProps<'_>, cx: &mut Context<ClientView>) -> AnyElement {
             div()
                 .flex_1()
                 .min_h_0()
-                .p(super::app_inset(props.layout.is_narrow()))
-                .child(canvas),
+                // Schmal randlos, damit die Leiste im Bild Platz hat.
+                .when(!props.layout.is_narrow(), |d| d.p(super::app_inset(false)))
+                .child(
+                    div()
+                        .id("cinema-video")
+                        .relative()
+                        .size_full()
+                        .when(!props.layout.is_narrow(), gpui_kit::Styled::rounded_lg)
+                        .overflow_hidden()
+                        .on_mouse_move(cx.listener(|v, _: &MouseMoveEvent, window, cx| {
+                            v.cinema_ui.schedule_controls_hide(window, cx);
+                            cx.notify();
+                        }))
+                        .child(canvas)
+                        .children(overlay),
+                ),
         )
         .children(controls)
         .into_any_element()
@@ -1180,19 +1202,8 @@ fn fullscreen_stage(
             }))
             .child(stage_bar(props, cx))
     });
-    let bottom_bar = (show_controls && props.role.has_transport()).then(|| {
-        div()
-            .id("cinema-fs-bottom")
-            .absolute()
-            .bottom_0()
-            .left_0()
-            .right_0()
-            .on_hover(cx.listener(|v, hovered: &bool, _, cx| {
-                v.cinema_ui.controls.set_hover(*hovered);
-                cx.notify();
-            }))
-            .child(transport_bar(props, cx))
-    });
+    let bottom_bar = (show_controls && props.role.has_transport())
+        .then(|| controls_overlay("cinema-fs-bottom", transport_bar(props, cx), cx));
     div()
         .id("cinema-stage-fullscreen")
         .relative()
@@ -1205,6 +1216,23 @@ fn fullscreen_stage(
         .child(div().absolute().inset_0().size_full().child(canvas))
         .children(top_bar)
         .children(bottom_bar)
+        .into_any_element()
+}
+
+/// Eine Leiste unten im Bild; solange der Zeiger darauf liegt, bleibt sie
+/// stehen.
+fn controls_overlay(id: &'static str, bar: AnyElement, cx: &mut Context<ClientView>) -> AnyElement {
+    div()
+        .id(id)
+        .absolute()
+        .bottom_0()
+        .left_0()
+        .right_0()
+        .on_hover(cx.listener(|v, hovered: &bool, _, cx| {
+            v.cinema_ui.controls.set_hover(*hovered);
+            cx.notify();
+        }))
+        .child(bar)
         .into_any_element()
 }
 
@@ -1641,19 +1669,14 @@ fn stats_row(label: impl Into<SharedString>, value: String, warn: bool) -> AnyEl
 fn transport_bar(props: &StageProps<'_>, cx: &mut Context<ClientView>) -> AnyElement {
     let position_ms = props.state.map_or(0, |s| s.position_ms);
     let duration_ms = props.state.map_or(0, |s| s.duration_ms);
-    let bar_bg = if props.layout.is_fullscreen() {
-        cx.theme().background.opacity(CHROME_OVERLAY_OPACITY)
-    } else {
-        cx.theme().background
-    };
+    // Liegt immer ueber dem Bild (echo-352); leicht durchscheinend wie die
+    // Kopfleiste im Vollbild.
     v_flex()
         .flex_none()
         .px(super::app_inset(props.layout.is_narrow()))
         .py_2()
         .gap_1p5()
-        .border_t_1()
-        .border_color(cx.theme().border)
-        .bg(bar_bg)
+        .bg(cx.theme().background.opacity(CHROME_OVERLAY_OPACITY))
         .child(seek_row(position_ms, duration_ms, props.seek_slider, cx))
         .child(
             h_flex()
@@ -2297,7 +2320,7 @@ mod tests {
     fn controls_hide_respects_pause_hover_and_timeout() {
         let mut hide = ControlsHide::default();
         let t0 = Instant::now();
-        // Im Fenstermodus immer sichtbar.
+        // Ohne Ausblenden (Bildschirm im Fenster) immer sichtbar.
         assert!(hide.visible(false, false, t0));
         // Im Vollbild ohne Mausbewegung ausgeblendet, ausser pausiert.
         assert!(!hide.visible(true, false, t0));
