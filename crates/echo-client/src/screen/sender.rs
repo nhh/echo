@@ -536,7 +536,7 @@ impl Sharing {
             Ok(thread) => thread,
             Err(e) => {
                 stop.store(true, Ordering::Release);
-                drop(capture);
+                stop_capture(capture);
                 let _ = prep_thread.join();
                 return Err(t!("screen_sender.thread", detail = e).into_owned());
             }
@@ -650,6 +650,19 @@ impl std::fmt::Debug for Sharing {
 /// Der Kodierer scheiterte; sein Grund ist technisch und bleibt Detail.
 fn encoder_failed(error: &impl std::fmt::Display) -> String {
     t!("screen_sender.encoder", detail = error).into_owned()
+}
+
+/// Beendet die Aufnahme vor dem Join, sonst wartet der Vorbereitungs-Thread
+/// weiter auf Bilder. Nur unter Windows hat `ScreenCapture` ein `Drop`.
+#[cfg_attr(
+    not(windows),
+    expect(
+        clippy::drop_non_drop,
+        reason = "Stub ohne Drop ausserhalb von Windows"
+    )
+)]
+fn stop_capture(capture: ScreenCapture) {
+    drop(capture);
 }
 
 #[cfg(test)]
