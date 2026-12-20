@@ -2,6 +2,42 @@
 
 All notable changes to **echo** are documented in this file.
 
+## v0.7.0 — 2026-12-20
+
+Lets the client update itself to the version a newer server runs, with one click, and replaces the native title bar with one in echo's own colors. **Wire version stays `35`.** This is the first version with the updater: everyone installs it by hand once, later versions come through the dialog.
+
+### TL;DR
+
+- **Update by click:** if a newer server refuses your version, echo offers "Update to 0.8.0", downloads exactly that version, checks it and restarts into the same server.
+- **Own title bar:** the window draws its title bar in the app's colors instead of the system's.
+
+### Summary of Changes
+
+- **Update to the Server's Version (`server`, `protocol`, `client`, `ui`)**
+  - On a version mismatch the server now answers with its version and app version instead of a text. `Open`, `Challenge` and `Reply` are frozen by a byte test, so every client, old or new, can read which version the server wants.
+  - If the server is newer, a dialog shows "The server runs echo X, you have Y" with **Update to X**. On Windows it downloads `echo-X-windows-x64.exe` and its `.sha256` from the GitHub release `vX`, rejects the file if the checksum differs, swaps the running file, restarts and reconnects to the last server.
+  - The client never searches for updates by itself and never downgrades; an older server only gets the hint for its operator. Linux and macOS get a link to the release page, as there is no client build for them yet.
+  - The download uses the system `curl` (on Windows the one in `System32`, `https` only), so the client carries no second TLS stack (echo-358).
+- **Title Bar (`ui`)**
+  - The window drops the system title bar and draws gpui-kit's title bar in echo's colors. Dragging, double click, the window buttons with Windows snap layouts, the Linux frame and the macOS traffic lights work as before (echo-356).
+
+### Before / After Detail Comparisons
+
+#### Desktop and Narrow Window: Title Bar
+The title bar now belongs to the window and follows light and dark mode.
+
+| Before | After |
+| :---: | :---: |
+| ![Desktop chat without own title bar](docs/changelog/v0.7.0/chat-desktop-before.png) | ![Desktop chat with the themed title bar](docs/changelog/v0.7.0/chat-desktop-after.png) |
+| ![Narrow chat without own title bar](docs/changelog/v0.7.0/chat-mobile-before.png) | ![Narrow chat with the themed title bar](docs/changelog/v0.7.0/chat-mobile-after.png) |
+
+#### Update Dialog
+A newer server asks for its version; one click downloads, checks and installs it.
+
+| Offer | Downloading |
+| :---: | :---: |
+| ![Update dialog offering the server's version](docs/changelog/v0.7.0/update-desktop.png) | ![Update dialog while downloading](docs/changelog/v0.7.0/update-loading-desktop.png) |
+
 ## v0.6.0 — 2026-12-20
 
 Sends many images as one chat message without timeouts, shows how far image uploads are, and reworks the main layout into a single top navigation, a sticky command bar and a small app footer. **Wire version `34` → `35`: update server and clients together.**
