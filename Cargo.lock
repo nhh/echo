@@ -3089,7 +3089,7 @@ dependencies = [
 [[package]]
 name = "gpu-video"
 version = "0.5.0"
-source = "git+https://github.com/nhh/smelter?rev=904618d51ab2df542357b928f7cefc7eb2123396#904618d51ab2df542357b928f7cefc7eb2123396"
+source = "git+https://github.com/nhh/smelter?rev=6681d50d45604ed7900984afa04c2361493dcb31#6681d50d45604ed7900984afa04c2361493dcb31"
 dependencies = [
  "ash",
  "block2 0.6.2",
@@ -9249,7 +9249,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.4.4",
+ "getrandom 0.3.4",
  "once_cell",
  "rustix",
  "windows-sys 0.61.2",

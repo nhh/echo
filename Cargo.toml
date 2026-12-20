@@ -107,7 +107,7 @@ cpal = "0.18.2"
 # Hardware-H.265/H.264-Encode & -Decode (Vulkan Video unter Windows/Linux,
 # VideoToolbox unter macOS) ohne FFmpeg oder Media Foundation; nutzt unseren
 # Fork mit H.265-Hardware-Decode bis der Upstream-PR gemerged ist.
-gpu-video = { git = "https://github.com/nhh/smelter", rev = "904618d51ab2df542357b928f7cefc7eb2123396", default-features = false }
+gpu-video = { git = "https://github.com/nhh/smelter", rev = "6681d50d45604ed7900984afa04c2361493dcb31", default-features = false }
 rusty_h264 = { version = "0.17.4", default-features = false, features = ["std", "asm"] }
 rusty_h265 = "1.0"
 # AAC-LC / HE-AAC inkl. 5.1/7.1 in reinem Rust (symphonia-codec-aac lehnt >2 Kanaele ab).
