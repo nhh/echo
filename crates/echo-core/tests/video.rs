@@ -107,3 +107,71 @@ async fn a_viewer_sees_the_pictures_of_a_shared_screen() {
     })
     .await;
 }
+
+#[tokio::test]
+async fn owner_can_preview_own_screen_over_network_without_audio_echo() {
+    let server = TestServer::start(settings());
+    let alice = TestClient::connect(&server, "Alice").await;
+    let bob = TestClient::connect(&server, "Bob").await;
+    until(&alice.session, |s| s.clients.len() == 2).await;
+
+    let (alice_vid_tx, mut alice_vid) = mpsc::unbounded_channel::<ReceivedVideo>();
+    alice.session.on_video(move |video| {
+        let _ = alice_vid_tx.send(video);
+    });
+    let (alice_snd_tx, mut alice_snd) = mpsc::unbounded_channel();
+    alice.session.on_voice(move |frame| {
+        let _ = alice_snd_tx.send(frame);
+    });
+    let (bob_snd_tx, mut bob_snd) = mpsc::unbounded_channel();
+    bob.session.on_voice(move |frame| {
+        let _ = bob_snd_tx.send(frame);
+    });
+
+    let uplink = alice
+        .session
+        .open_video_uplink(StreamKind::Screen, "Spiel")
+        .await
+        .unwrap();
+    // Sender abonniert eigenen Stream fuer echte Netz-Vorschau; Bob schaut auch zu.
+    alice
+        .session
+        .watch(StreamKind::Screen, uplink.stream_id())
+        .await
+        .unwrap();
+    bob.session
+        .watch(StreamKind::Screen, uplink.stream_id())
+        .await
+        .unwrap();
+
+    let own_picture = tokio::time::timeout(TIMEOUT, async {
+        loop {
+            assert_eq!(
+                uplink.send(VideoCodec::H264, &[0, 0, 1, 0x65, 42], true, 128, 72),
+                Queued::Sent
+            );
+            tokio::select! {
+                Some(picture) = alice_vid.recv() => break picture,
+                () = tokio::time::sleep(FRAME_INTERVAL) => {}
+            }
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(own_picture.sender, uplink.stream_id());
+    assert_eq!(own_picture.payload.as_ref(), [0, 0, 1, 0x65, 42]);
+
+    // Begleitton erreicht Bob, aber nicht Alice selbst (kein lokales Echo).
+    assert_eq!(uplink.send_sound(80, &[9, 8, 7, 6]), Queued::Sent);
+    let bob_audio = tokio::time::timeout(TIMEOUT, bob_snd.recv())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(bob_audio.opus, [9, 8, 7, 6]);
+    assert!(
+        tokio::time::timeout(Duration::from_millis(120), alice_snd.recv())
+            .await
+            .is_err(),
+        "Eigener Bildschirmton darf nicht als Echo an den Sender zurueckgehen"
+    );
+}

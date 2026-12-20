@@ -9,6 +9,8 @@ mod viewer;
 
 use std::sync::Arc;
 
+use crate::stream_stats::StreamStats;
+
 pub use echo_devices::audio::LoopbackTarget;
 pub use echo_devices::video::ScreenSource;
 pub use echo_media::video::{DecodedPicture, STANDARD_FPS, VideoQuality};
@@ -74,6 +76,10 @@ pub trait Screen {
     fn previewing_own(&self) -> bool;
     /// Das neueste Bild des Streams, dem man zuschaut, oder der eigenen Vorschau.
     fn picture(&self) -> Option<Arc<RenderImage>>;
+    /// Aktuelle Diagnosewerte des beobachteten Streams bzw. der eigenen Vorschau.
+    fn stats(&self) -> Option<StreamStats> {
+        None
+    }
     /// Der naechste Fehler fuer eine Meldung.
     fn poll(&mut self) -> Option<String>;
 }

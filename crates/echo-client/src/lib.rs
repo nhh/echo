@@ -29,6 +29,7 @@ pub mod selftest;
 pub mod settings;
 pub mod shot;
 pub mod start;
+pub mod stream_stats;
 pub mod texts;
 pub mod timeline;
 pub mod tree;

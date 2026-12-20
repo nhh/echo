@@ -16,6 +16,7 @@ use parking_lot::Mutex;
 
 use super::super::voice::WakeCell;
 use super::into_render_image;
+use crate::stream_stats::{RxPacketSample, RxStatsTracker, StreamStats};
 
 /// So viele Bilder warten hoechstens auf den Decoder; mehr heisst, er kommt
 /// nicht nach, und es geht am naechsten Keyframe weiter.
@@ -35,6 +36,7 @@ struct Shared {
     gap_pending: AtomicBool,
     restart_pending: AtomicBool,
     latest: Mutex<Option<Arc<RenderImage>>>,
+    stats: Mutex<Option<StreamStats>>,
 }
 
 /// Das Zuschauen; lebt so lange wie der Client.
@@ -58,6 +60,7 @@ impl Viewer {
             gap_pending: AtomicBool::new(false),
             restart_pending: AtomicBool::new(false),
             latest: Mutex::new(None),
+            stats: Mutex::new(None),
         });
         let (work, inbox) = mpsc::sync_channel(DECODE_QUEUE);
         let incoming = {
@@ -91,25 +94,34 @@ impl Viewer {
         self.shared.restart_pending.store(true, Ordering::Release);
         self.shared.gap_pending.store(false, Ordering::Release);
         *self.shared.latest.lock() = None;
+        *self.shared.stats.lock() = None;
         let _ = self.work.try_send(Work::Wake);
     }
 
     pub(super) fn picture(&self) -> Option<Arc<RenderImage>> {
         self.shared.latest.lock().clone()
     }
+
+    pub(super) fn stats(&self) -> Option<StreamStats> {
+        self.shared.stats.lock().clone()
+    }
 }
 
 fn decode_loop(inbox: &Receiver<Work>, shared: &Shared, session: &Session, wake: &WakeCell) {
     let mut decoder = ScreenDecoder::new();
     let mut gate = KeyframeGate::default();
+    let mut stats = RxStatsTracker::default();
     while let Ok(work) = inbox.recv() {
         if shared.restart_pending.swap(false, Ordering::AcqRel) {
             decoder.reset();
             gate.restart();
+            stats.reset();
+            *shared.stats.lock() = None;
         }
         if shared.gap_pending.swap(false, Ordering::AcqRel) {
             decoder.signal_data_loss();
             gate.broken();
+            stats.note_drop();
         }
         let Work::Picture(video) = work else {
             continue;
@@ -117,25 +129,52 @@ fn decode_loop(inbox: &Receiver<Work>, shared: &Shared, session: &Session, wake:
         if video.sender != shared.watched.load(Ordering::Acquire) {
             continue;
         }
-        let (decode, ask) = gate.admit(video.keyframe, Instant::now());
+        let now = Instant::now();
+        let (decode, ask) = gate.admit(video.keyframe, now);
         if ask {
+            stats.note_keyframe_request();
             session.request_keyframe(video.sender);
         }
+        let mut pkt = RxPacketSample {
+            codec: video.codec,
+            sequence: video.sequence,
+            timestamp_ms: video.timestamp_ms,
+            bytes: video.payload.len(),
+            width: u32::from(video.width),
+            height: u32::from(video.height),
+        };
         if !decode {
+            stats.note_drop();
+            stats.record_packet(now, pkt, decoder.backend(), None);
+            if let Some(snap) = stats.maybe_snapshot(now) {
+                *shared.stats.lock() = Some(snap);
+            }
             continue;
         }
-        match decoder.decode(video.codec, &video.payload) {
+        let started = Instant::now();
+        let decode_dur = match decoder.decode(video.codec, &video.payload) {
             Ok(Some(picture)) => {
+                let dur = started.elapsed();
+                pkt.width = picture.width;
+                pkt.height = picture.height;
                 if let Some(image) = into_render_image(picture) {
                     *shared.latest.lock() = Some(image);
                     wake.wake();
                 }
+                Some(dur)
             }
-            Ok(None) => {}
+            Ok(None) => None,
             Err(_) => {
                 decoder.signal_data_loss();
                 gate.broken();
+                stats.note_drop();
+                None
             }
+        };
+        let done = Instant::now();
+        stats.record_packet(done, pkt, decoder.backend(), decode_dur);
+        if let Some(snap) = stats.maybe_snapshot(done) {
+            *shared.stats.lock() = Some(snap);
         }
     }
 }

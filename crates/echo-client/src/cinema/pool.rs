@@ -645,7 +645,6 @@ fn run_encoder_worker(
                     width: size.width,
                     height: size.height,
                     encoded: packet,
-                    preview: frame.picture,
                 };
                 if !send_guarded(out_tx, ready, ctrl, generation) {
                     current_out = None;

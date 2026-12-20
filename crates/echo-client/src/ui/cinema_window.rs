@@ -32,6 +32,7 @@ use super::screen::StageImage;
 use super::typography::Typography as _;
 use super::{ClientView, Feature};
 use crate::client::VideoStream;
+use crate::stream_stats::StreamStats;
 
 /// Startgroesse 16:9 (960 x 540 Video + Kopfleiste).
 const POPOUT_W: f32 = 960.0;
@@ -86,6 +87,7 @@ pub(super) struct CinemaWindow {
     fullscreen: FullscreenSync,
     controls: ControlsHide,
     focus: FocusHandle,
+    show_stats: bool,
     syncing_sliders: bool,
     last_duration_ms: u64,
     last_seek_permille: f32,
@@ -150,6 +152,7 @@ impl CinemaWindow {
             fullscreen: FullscreenSync::new(window.is_fullscreen()),
             controls: ControlsHide::default(),
             focus,
+            show_stats: false,
             syncing_sliders: false,
             last_duration_ms: 0,
             last_seek_permille: 0.0,
@@ -278,6 +281,10 @@ impl CinemaWindow {
                 self.toggle_fullscreen(window, cx);
                 cx.notify();
             }
+            "i" => {
+                self.show_stats = !self.show_stats;
+                cx.notify();
+            }
             _ => {
                 let mut handled = false;
                 let _ = self.owner.update(cx, |v, cx| {
@@ -302,6 +309,7 @@ struct PopoutSnapshot {
     stream_cfg: StreamSettings,
     volume: f32,
     muted: bool,
+    stats: Option<StreamStats>,
 }
 
 impl Render for CinemaWindow {
@@ -322,6 +330,10 @@ impl Render for CinemaWindow {
             };
             let volume = owner.client.cinema_volume();
             let muted = owner.client.cinema_muted();
+            let metrics = self
+                .show_stats
+                .then(|| owner.client.stage_stats())
+                .flatten();
             let image = self.stage.update(picture, window);
             Some(PopoutSnapshot {
                 role,
@@ -331,6 +343,7 @@ impl Render for CinemaWindow {
                 stream_cfg,
                 volume,
                 muted,
+                stats: metrics,
             })
         });
 
@@ -355,6 +368,8 @@ impl Render for CinemaWindow {
             cinema::stage_waiting(snap.role),
             paused,
             false,
+            cinema::StatsOverlay::new(self.show_stats, snap.stats.as_ref()),
+            fullscreen && show_controls,
             cx,
         )
         .on_mouse_down(
@@ -505,6 +520,8 @@ impl CinemaWindow {
             bar = bar.child(cinema::action_pill(action, cx));
         }
 
+        bar = bar.child(Self::stats_button(self.show_stats, cx));
+
         match snap.role {
             StageRole::Host => bar.children(self.host_buttons(snap.stream_cfg, cx)),
             StageRole::Viewer => bar.child(Self::leave_button(cx)),
@@ -545,6 +562,20 @@ impl CinemaWindow {
                 .on_click(cx.listener(|v, _, window, cx| v.stop_host(window, cx)))
                 .into_any_element(),
         ]
+    }
+
+    fn stats_button(active: bool, cx: &mut Context<Self>) -> AnyElement {
+        Button::new("popout-stats-toggle")
+            .ghost()
+            .small()
+            .icon(IconName::Info)
+            .selected(active)
+            .tooltip(t!("ui_cinema.stats_tooltip"))
+            .on_click(cx.listener(|v, _, _, cx| {
+                v.show_stats = !v.show_stats;
+                cx.notify();
+            }))
+            .into_any_element()
     }
 
     fn leave_button(cx: &mut Context<Self>) -> AnyElement {

@@ -570,6 +570,17 @@ impl Client {
         }
     }
 
+    /// Aktuelle Diagnosewerte (Codec, Bitrate, FPS, Jitter, Loss) fuer den
+    /// laufenden Videostream auf der Buehne.
+    #[must_use]
+    pub fn stage_stats(&self) -> Option<crate::stream_stats::StreamStats> {
+        if self.screen.watching().is_some() || self.previewing_own_screen() {
+            self.screen.stats()
+        } else {
+            self.cinema.stats()
+        }
+    }
+
     /// Endet der Stream oder verlaesst man den Kanal, endet das Zuschauen.
     fn forget_vanished_screen(&mut self, snapshot: &ServerSnapshot) {
         let Some(watched) = self.screen.watching() else {

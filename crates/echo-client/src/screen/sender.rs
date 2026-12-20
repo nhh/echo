@@ -1,9 +1,8 @@
 //! Der eigene Bildschirm (inkl. Spiele mit bis zu 60 fps und Ton) in einer
 //! 2-Stufen-Video-Pipeline plus optionalem WASAPI-Process-Loopback-Ton:
 //! 1. `echo-screen-prep`: skaliert und wandelt BGRA -> I420 parallel in
-//!    recycelte Puffer, recycelt BGRA-Aufnahmepuffer (null Allokation pro
-//!    Frame) und liefert bei aktiver Eigen-Vorschau das Original-BGRA ohne
-//!    Rueckwandlung an die UI.
+//!    recycelte Puffer und recycelt BGRA-Aufnahmepuffer (null Allokation pro
+//!    Frame).
 //! 2. `echo-screen-encode`: kodiert das fertige I420 mit `ScreenEncoder`
 //!    (Hardware-H.264 ueber Vulkan Video / VideoToolbox mit automatischem
 //!    CPU-Fallback auf `rusty_h264`), reiht Pakete in den `VideoUplink` ein
@@ -12,6 +11,10 @@
 //! 3. Optional `echo-loopback`: nimmt System- oder Programmton (ohne echo)
 //!    als 20-ms-Stereo-Frames auf, kodiert direkt per Opus und sendet ueber
 //!    denselben `VideoUplink::send_sound`.
+//!
+//! Die Vorschau des eigenen Streams laeuft bewusst nicht lokal ueber rohes
+//! BGRA, sondern ueber den Server und den regulaeren Zuschauer-Decoder, damit
+//! der Sender genau das sieht, was bei anderen ankommt.
 
 use rust_i18n::t;
 use std::sync::Arc;
@@ -23,21 +26,18 @@ use std::time::{Duration, Instant};
 use echo_core::{Queued, Session, VideoUplink};
 use echo_devices::audio::{LoopbackCapture, LoopbackTarget};
 use echo_devices::video::{
-    BgraFrame, CaptureOptions, FrameSink, ScreenCapture, ScreenEncoder, ScreenSource,
+    BgraFrame, CaptureOptions, EncoderBackend, FrameSink, ScreenCapture, ScreenEncoder,
+    ScreenSource,
 };
-use echo_media::video::{
-    Bgra, DecodedPicture, I420, KeyframeCooldown, VideoQuality, VideoSize, bgra_to_i420,
-    i420_to_bgra,
-};
+use echo_media::video::{Bgra, I420, KeyframeCooldown, VideoQuality, VideoSize, bgra_to_i420};
 use echo_media::voice::{
     MAX_PACKET_BYTES, MUSIC_BITRATE, Opus, StreamKind as VoiceStreamKind, VoiceCodec as _,
 };
 use echo_protocol::{StreamKind, VideoCodec};
-use gpui_kit::RenderImage;
 use parking_lot::Mutex;
 
 use super::super::voice::WakeCell;
-use super::into_render_image;
+use crate::stream_stats::{TxStats, TxStatsTracker};
 
 /// So oft schauen die Threads nach Haltesignal, Fenster-Ende und
 /// Keyframe-Wunsch, wenn Windows bei Stillstand kein neues Bild liefert.
@@ -198,16 +198,8 @@ impl Encoding {
         self.encoder.as_ref().map(ScreenEncoder::fps)
     }
 
-    /// Fallback-Vorschau aus dem letzten I420-Bild, wenn die lokale Vorschau
-    /// bei stehendem Bildschirm nachtraeglich eingeschaltet wird.
-    pub(super) fn preview(&self) -> Option<Arc<RenderImage>> {
-        let picture = self.picture.as_ref()?;
-        let size = self.size()?;
-        into_render_image(DecodedPicture {
-            width: size.width,
-            height: size.height,
-            bgra: i420_to_bgra(picture),
-        })
+    pub(super) fn backend(&self) -> Option<EncoderBackend> {
+        self.encoder.as_ref().map(ScreenEncoder::backend)
     }
 }
 
@@ -251,50 +243,7 @@ fn sync_audio_capture(
     }
 }
 
-/// Geteilter Zustand der lokalen Eigen-Vorschau zwischen UI, Prep- und
-/// Encoder-Thread.
-#[derive(Default)]
-struct PreviewState {
-    picture: Mutex<Option<Arc<RenderImage>>>,
-    active: AtomicBool,
-    stale: AtomicBool,
-}
-
-impl PreviewState {
-    fn set_active(&self, on: bool) {
-        self.active.store(on, Ordering::Release);
-        if on {
-            self.stale.store(true, Ordering::Release);
-        } else {
-            *self.picture.lock() = None;
-        }
-    }
-
-    fn is_active(&self) -> bool {
-        self.active.load(Ordering::Acquire)
-    }
-
-    fn take_stale(&self) -> bool {
-        self.stale.swap(false, Ordering::AcqRel)
-    }
-
-    fn mark_stale(&self) {
-        self.stale.store(true, Ordering::Release);
-    }
-
-    fn publish(&self, picture: Arc<RenderImage>, wake: &WakeCell) {
-        *self.picture.lock() = Some(picture);
-        self.stale.store(false, Ordering::Release);
-        wake.wake();
-    }
-
-    fn get(&self) -> Option<Arc<RenderImage>> {
-        self.picture.lock().clone()
-    }
-}
-
-/// Stufe 1: wandelt BGRA -> I420 parallel um, recycelt BGRA-Puffer und
-/// fuettert bei aktiver Vorschau das Original-BGRA direkt in die Vorschau.
+/// Stufe 1: wandelt BGRA -> I420 parallel um und recycelt BGRA-Puffer.
 struct Prep {
     frames: Receiver<Captured>,
     bgra_pool: Arc<BgraPool>,
@@ -303,8 +252,6 @@ struct Prep {
     quality: Arc<AtomicU8>,
     stop: Arc<AtomicBool>,
     closed: Arc<AtomicBool>,
-    preview: Arc<PreviewState>,
-    wake: Arc<WakeCell>,
 }
 
 impl Prep {
@@ -322,20 +269,7 @@ impl Prep {
             let quality = VideoQuality::from_u8(self.quality.load(Ordering::Acquire));
             let reuse = spare.take().or_else(|| self.recycle.try_recv().ok());
             let picture = prepare_i420(&frame, quality, reuse);
-
-            if self.preview.is_active() {
-                // Zero-Copy-Uebergabe des Original-BGRA direkt in ein RenderImage.
-                if let Some(image) = into_render_image(DecodedPicture {
-                    width: frame.width,
-                    height: frame.height,
-                    bgra: frame.data,
-                }) {
-                    self.preview.publish(image, &self.wake);
-                }
-            } else {
-                self.preview.mark_stale();
-                self.bgra_pool.recycle(frame.data);
-            }
+            self.bgra_pool.recycle(frame.data);
 
             if let Err(mpsc::TrySendError::Full(unused)) = self.ready.try_send(picture) {
                 spare = Some(unused);
@@ -358,7 +292,7 @@ struct Pump {
     stop: Arc<AtomicBool>,
     closed: Arc<AtomicBool>,
     stream_id: Arc<AtomicU16>,
-    preview: Arc<PreviewState>,
+    tx_stats: Arc<Mutex<Option<TxStats>>>,
     errors: mpsc::Sender<String>,
     wake: Arc<WakeCell>,
 }
@@ -367,12 +301,6 @@ impl Pump {
     fn fail(&self, error: String) {
         let _ = self.errors.send(error);
         self.wake.wake();
-    }
-
-    fn publish_preview(&self, encoding: &Encoding) {
-        if let Some(picture) = encoding.preview() {
-            self.preview.publish(picture, &self.wake);
-        }
     }
 
     fn run(self) {
@@ -395,27 +323,38 @@ impl Pump {
         self.wake.wake();
         let mut encoding = Encoding::new();
         let mut drop_cooldown = KeyframeCooldown::default();
+        let mut stats = TxStatsTracker::default();
         while !self.stop.load(Ordering::Acquire) {
             if self.closed.load(Ordering::Acquire) {
                 return self.fail(t!("screen_sender.window_closed").into_owned());
             }
             let wanted = self.keyframe.swap(false, Ordering::AcqRel);
             let target_fps = self.fps.load(Ordering::Acquire);
+            let mut encode_dur = Duration::ZERO;
             let encoded = match self.ready.recv_timeout(IDLE_TICK) {
-                Ok(picture) => match encoding.encode_i420(picture, target_fps, wanted) {
-                    Ok((pic, recycled)) => {
-                        if let Some(buf) = recycled {
-                            let _ = self.recycle.try_send(buf);
+                Ok(picture) => {
+                    let started = Instant::now();
+                    let res = encoding.encode_i420(picture, target_fps, wanted);
+                    encode_dur = started.elapsed();
+                    match res {
+                        Ok((pic, recycled)) => {
+                            if let Some(buf) = recycled {
+                                let _ = self.recycle.try_send(buf);
+                            }
+                            Some(Ok(pic))
                         }
-                        Some(Ok(pic))
+                        Err(err) => Some(Err(err)),
                     }
-                    Err(err) => Some(Err(err)),
-                },
+                }
                 Err(RecvTimeoutError::Timeout) => {
-                    if self.preview.is_active() && self.preview.take_stale() {
-                        self.publish_preview(&encoding);
+                    if wanted {
+                        let started = Instant::now();
+                        let res = encoding.again(true);
+                        encode_dur = started.elapsed();
+                        res
+                    } else {
+                        None
                     }
-                    if wanted { encoding.again(true) } else { None }
                 }
                 Err(RecvTimeoutError::Disconnected) => {
                     if self.closed.load(Ordering::Acquire) {
@@ -424,16 +363,22 @@ impl Pump {
                     return;
                 }
             };
+            let mut tx_frame = None;
             match encoded {
                 Some(Ok(picture)) => {
                     let (width, height) = (
                         u16::try_from(picture.size.width).unwrap_or(u16::MAX),
                         u16::try_from(picture.size.height).unwrap_or(u16::MAX),
                     );
+                    let bytes = picture.data.len();
+                    let codec = picture.codec;
                     match uplink.send(picture.codec, picture.data, picture.keyframe, width, height)
                     {
-                        Queued::Sent => {}
+                        Queued::Sent => {
+                            tx_frame = Some((codec, bytes, false));
+                        }
                         Queued::Dropped => {
+                            tx_frame = Some((codec, bytes, true));
                             if drop_cooldown.on_drop(Instant::now()) {
                                 self.keyframe.store(true, Ordering::Release);
                             }
@@ -445,6 +390,18 @@ impl Pump {
                 }
                 Some(Err(error)) => return self.fail(error),
                 None => {}
+            }
+            if let Some((codec, bytes, dropped)) = tx_frame
+                && let Some(backend) = encoding.backend()
+            {
+                let now = Instant::now();
+                if dropped {
+                    stats.note_drop();
+                }
+                stats.record_frame(now, backend, codec, bytes, encode_dur);
+                if let Some(snap) = stats.maybe_snapshot(now) {
+                    *self.tx_stats.lock() = Some(snap);
+                }
             }
         }
     }
@@ -468,7 +425,7 @@ pub(super) struct Sharing {
     fps: Arc<AtomicU32>,
     share_audio: Arc<AtomicBool>,
     stream_id: Arc<AtomicU16>,
-    preview: Arc<PreviewState>,
+    tx_stats: Arc<Mutex<Option<TxStats>>>,
     finished: Arc<AtomicBool>,
 }
 
@@ -536,7 +493,7 @@ impl Sharing {
         let stream_id = Arc::new(AtomicU16::new(0));
         let shared_uplink = Arc::new(Mutex::new(None));
         let audio_capture = Arc::new(Mutex::new(None));
-        let preview = Arc::new(PreviewState::default());
+        let tx_stats = Arc::new(Mutex::new(None));
         let finished = Arc::new(AtomicBool::new(false));
 
         let prep = Prep {
@@ -547,8 +504,6 @@ impl Sharing {
             quality: Arc::clone(&quality_atom),
             stop: Arc::clone(&stop),
             closed: Arc::clone(&closed),
-            preview: Arc::clone(&preview),
-            wake: Arc::clone(&wake),
         };
         let prep_thread = std::thread::Builder::new()
             .name("echo-screen-prep".into())
@@ -568,7 +523,7 @@ impl Sharing {
             stop: Arc::clone(&stop),
             closed: Arc::clone(&closed),
             stream_id: Arc::clone(&stream_id),
-            preview: Arc::clone(&preview),
+            tx_stats: Arc::clone(&tx_stats),
             errors,
             wake,
         };
@@ -605,7 +560,7 @@ impl Sharing {
             fps: fps_atom,
             share_audio: share_audio_atom,
             stream_id,
-            preview,
+            tx_stats,
             finished,
         })
     }
@@ -645,15 +600,15 @@ impl Sharing {
         sync_audio_capture(&self.audio_capture, self.audio_target, uplink.as_ref(), on);
     }
 
-    /// Schaltet die lokale Vorschau an oder aus; ausgeschaltet entsteht kein
-    /// Umwandlungsaufwand und kein Bild bleibt im Speicher.
-    pub(super) fn set_previewing(&self, on: bool) {
-        self.preview.set_active(on);
+    /// Stream-ID des laufenden eigenen Bildschirm-Streams, sobald der Uplink
+    /// beim Server angemeldet ist.
+    pub(super) fn stream_id(&self) -> Option<u16> {
+        let id = self.stream_id.load(Ordering::Acquire);
+        (id != 0).then_some(id)
     }
 
-    /// Das zuletzt aufbereitete Vorschaubild des eigenen Bildschirms.
-    pub(super) fn preview(&self) -> Option<Arc<RenderImage>> {
-        self.preview.get()
+    pub(super) fn stats(&self) -> Option<TxStats> {
+        *self.tx_stats.lock()
     }
 
     /// Ein Keyframe, wenn die Bitte dem eigenen Stream gilt.
@@ -762,17 +717,6 @@ mod tests {
         let (fast, _) = encoding.encode_i420(p3, 60, false).unwrap();
         assert!(fast.keyframe);
         assert_eq!(encoding.fps(), Some(60));
-    }
-
-    #[test]
-    fn encoding_preview_converts_the_fitted_picture_to_bgra() {
-        let mut encoding = Encoding::new();
-        assert!(encoding.preview().is_none());
-        let p = prepare_i420(&captured(1280, 720), VideoQuality::P480, None);
-        encoding.encode_i420(p, 30, false).unwrap();
-        let preview = encoding.preview().unwrap();
-        let size = preview.size(0);
-        assert_eq!((size.width.0, size.height.0), (852, 480));
     }
 
     #[test]

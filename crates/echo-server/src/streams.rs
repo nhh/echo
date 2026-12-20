@@ -157,11 +157,17 @@ impl MediaStream {
         }
     }
 
-    /// Bekommt `member` diesen Ton? Filmton nur Zuschauer, Radio die, die
-    /// reinhoeren, und immer der Besitzer: er soll hoeren, was ankommt.
+    /// Bekommt `member` diesen Ton? Filmton bekommen alle Zuschauer (inkl.
+    /// Host fuer seine Netz-Vorschau), Bildschirmton nur fremde Zuschauer
+    /// (kein lokales Echo beim Sender), Radio alle Zuhoerer und immer der
+    /// Besitzer: er soll hoeren, was ankommt.
     #[must_use]
     pub(crate) fn wants_sound(&self, viewers: &HashSet<u16>, member: u16) -> bool {
-        viewers.contains(&member) || (self.kind == StreamKind::Radio && member == self.owner)
+        match self.kind {
+            StreamKind::Radio => viewers.contains(&member) || member == self.owner,
+            StreamKind::Screen => member != self.owner && viewers.contains(&member),
+            StreamKind::Kino => viewers.contains(&member),
+        }
     }
 
     #[must_use]
@@ -439,12 +445,17 @@ mod tests {
         let radio = registry.start(registry.pending["r"].clone(), 3);
         let kino = registry.start(registry.pending["k"].clone(), 3);
         let screen = registry.start(registry.pending["s"].clone(), 3);
-        let viewers = HashSet::from([2]);
+        let viewers = HashSet::from([1, 2]);
         assert!(radio.wants_sound(&viewers, 1));
         assert!(radio.wants_sound(&viewers, 2));
         assert!(!radio.wants_sound(&viewers, 3));
-        assert!(!kino.wants_sound(&viewers, 1));
+        // Eigene Kino-Vorschau bekommt Filmton ueber das Netz; fremde Zuschauer auch.
+        assert!(kino.wants_sound(&viewers, 1));
         assert!(kino.wants_sound(&viewers, 2));
+        assert!(!kino.wants_sound(&HashSet::from([2]), 1));
+        // Eigene Bildschirm-Vorschau bekommt keinen eigenen Desktop-Ton zurueck (kein Echo).
+        assert!(!screen.wants_sound(&viewers, 1));
+        assert!(screen.wants_sound(&viewers, 2));
         assert_eq!((radio.has_sound(), radio.has_video()), (true, false));
         assert_eq!((kino.has_sound(), kino.has_video()), (true, true));
         assert_eq!((screen.has_sound(), screen.has_video()), (true, true));

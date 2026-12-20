@@ -15,6 +15,7 @@ use super::sender::{Sharing, StartConfig};
 use super::viewer::Viewer;
 use super::{Screen, ScreenChoice};
 use crate::cinema::CinemaAudioOut;
+use crate::stream_stats::StreamStats;
 use crate::voice::WakeCell;
 
 /// So lang darf ein Fenstertitel in der Auswahl sein.
@@ -29,6 +30,9 @@ pub struct LiveScreen {
     viewer: Viewer,
     watching: Option<u16>,
     previewing_own: bool,
+    /// Welcher Stream (fremd oder eigene Netz-Vorschau) gerade ueber den
+    /// Server abonniert ist.
+    active_viewer_stream: Option<u16>,
     quality: VideoQuality,
     fps: u32,
     share_audio: bool,
@@ -67,6 +71,7 @@ impl LiveScreen {
             viewer,
             watching: None,
             previewing_own: false,
+            active_viewer_stream: None,
             quality: VideoQuality::default(),
             fps: STANDARD_FPS,
             share_audio: true,
@@ -83,6 +88,48 @@ impl LiveScreen {
         } else {
             self.playback_volume
         }
+    }
+
+    fn desired_viewer_stream(&self) -> Option<u16> {
+        if let Some(id) = self.watching {
+            return Some(id);
+        }
+        if self.previewing_own() {
+            return self.sharing.as_ref().and_then(Sharing::stream_id);
+        }
+        None
+    }
+
+    /// Synchronisiert Zuschauer-Decoder und Server-Abo fuer fremde Streams
+    /// sowie die Netz-Vorschau des eigenen Streams.
+    fn sync_viewer(&mut self) {
+        let target = self.desired_viewer_stream();
+        if self.active_viewer_stream == target {
+            return;
+        }
+        if let Some(prev) = self.active_viewer_stream {
+            self.audio_out.forget(prev);
+        }
+        self.active_viewer_stream = target;
+        if let Some(id) = target {
+            // Eigener Bildschirm-Ton laeuft beim Sender bereits lokal (kein Echo).
+            let vol = if self.watching == Some(id) {
+                self.effective_volume()
+            } else {
+                0.0
+            };
+            self.audio_out.set_volume(id, vol);
+        }
+        self.viewer.watch(target);
+        let watched = self.session.watch(StreamKind::Screen, target.unwrap_or(0));
+        let errors = self.errors.clone();
+        let wake = Arc::clone(&self.wake);
+        self.runtime.spawn(async move {
+            if let Err(error) = watched.await {
+                let _ = errors.send(crate::texts::request_error(&error));
+                wake.wake();
+            }
+        });
     }
 }
 
@@ -116,6 +163,7 @@ impl Screen for LiveScreen {
     fn share(&mut self, source: &ScreenSource, audio_target: Option<LoopbackTarget>) {
         self.sharing = None;
         self.previewing_own = false;
+        self.sync_viewer();
         match Sharing::start(
             StartConfig {
                 source,
@@ -139,6 +187,7 @@ impl Screen for LiveScreen {
     fn stop_sharing(&mut self) {
         self.sharing = None;
         self.previewing_own = false;
+        self.sync_viewer();
     }
 
     fn sharing(&self) -> bool {
@@ -195,28 +244,10 @@ impl Screen for LiveScreen {
 
     fn watch(&mut self, stream: Option<u16>) {
         if stream.is_some() {
-            self.set_preview_own(false);
-        }
-        if self.watching == stream {
-            return;
-        }
-        if let Some(prev) = self.watching {
-            self.audio_out.forget(prev);
+            self.previewing_own = false;
         }
         self.watching = stream;
-        if let Some(id) = stream {
-            self.audio_out.set_volume(id, self.effective_volume());
-        }
-        self.viewer.watch(stream);
-        let watched = self.session.watch(StreamKind::Screen, stream.unwrap_or(0));
-        let errors = self.errors.clone();
-        let wake = Arc::clone(&self.wake);
-        self.runtime.spawn(async move {
-            if let Err(error) = watched.await {
-                let _ = errors.send(crate::texts::request_error(&error));
-                wake.wake();
-            }
-        });
+        self.sync_viewer();
     }
 
     fn watching(&self) -> Option<u16> {
@@ -226,12 +257,10 @@ impl Screen for LiveScreen {
     fn set_preview_own(&mut self, on: bool) {
         let active = on && self.sharing();
         if active {
-            self.watch(None);
+            self.watching = None;
         }
         self.previewing_own = active;
-        if let Some(sharing) = &self.sharing {
-            sharing.set_previewing(active);
-        }
+        self.sync_viewer();
     }
 
     fn previewing_own(&self) -> bool {
@@ -239,11 +268,21 @@ impl Screen for LiveScreen {
     }
 
     fn picture(&self) -> Option<Arc<RenderImage>> {
-        if self.previewing_own() {
-            self.sharing.as_ref().and_then(Sharing::preview)
-        } else {
-            self.viewer.picture()
+        self.viewer.picture()
+    }
+
+    fn stats(&self) -> Option<StreamStats> {
+        let rx = self.viewer.stats();
+        if self.watching.is_none()
+            && self.previewing_own()
+            && let Some(tx) = self.sharing.as_ref().and_then(Sharing::stats)
+        {
+            return Some(match rx {
+                Some(rx) => rx.with_tx(tx),
+                None => StreamStats::from_tx(tx),
+            });
         }
+        rx
     }
 
     fn poll(&mut self) -> Option<String> {
@@ -251,6 +290,7 @@ impl Screen for LiveScreen {
             self.sharing = None;
             self.previewing_own = false;
         }
+        self.sync_viewer();
         self.error_inbox.try_recv().ok()
     }
 }

@@ -26,19 +26,14 @@ use echo_media::cinema::{
     CinemaAudioPipeline, DecodedVideoFrame, EncodedAudioFrame, FilmClock, MediaFile, MediaInfo,
     MediaPacket,
 };
-use echo_media::video::{
-    DecodedPicture, EncodedPicture, I420, KeyframeCooldown, VideoQuality, VideoSize, i420_to_bgra,
-};
-use echo_media::voice::PictureClock as _;
+use echo_media::video::{EncodedPicture, KeyframeCooldown, VideoQuality, VideoSize};
 use echo_protocol::{
     AudioTrackDto, CinemaActionDto, CinemaCommand, CinemaStateDto, StreamKind, VideoCodec,
 };
-use gpui_kit::RenderImage;
 use parking_lot::Mutex;
 
 use super::pool::{spawn_decoder_pool, spawn_encoder_pool};
 use super::{CinemaAudioOut, CinemaPictureClock};
-use crate::screen::into_render_image;
 use crate::voice::WakeCell;
 
 /// So oft wird der Filmzustand im Kanal aufgefrischt (Zeitleiste + Drift).
@@ -89,7 +84,6 @@ pub(super) struct CinemaHost {
     stream_id: Arc<AtomicU16>,
     finished: Arc<AtomicBool>,
     commands: Sender<HostCommand>,
-    preview: Arc<Mutex<Option<Arc<RenderImage>>>>,
     state: Arc<Mutex<Option<CinemaStateDto>>>,
     clock: Arc<CinemaPictureClock>,
     audio_out: Arc<dyn CinemaAudioOut>,
@@ -121,7 +115,6 @@ impl CinemaHost {
         let title = title_from_path(&args.path);
         let stream_id = Arc::new(AtomicU16::new(0));
         let finished = Arc::new(AtomicBool::new(false));
-        let preview = Arc::new(Mutex::new(None));
         let state = Arc::new(Mutex::new(None));
         let (commands, inbox) = mpsc::channel();
 
@@ -133,7 +126,6 @@ impl CinemaHost {
             runtime: args.runtime,
             stream_id: Arc::clone(&stream_id),
             finished: Arc::clone(&finished),
-            preview: Arc::clone(&preview),
             state: Arc::clone(&state),
             clock: Arc::clone(&args.clock),
             audio_out: Arc::clone(&args.audio_out),
@@ -151,7 +143,6 @@ impl CinemaHost {
             stream_id,
             finished,
             commands,
-            preview,
             state,
             clock: args.clock,
             audio_out: args.audio_out,
@@ -166,10 +157,6 @@ impl CinemaHost {
 
     pub(super) fn finished(&self) -> bool {
         self.finished.load(Ordering::Acquire)
-    }
-
-    pub(super) fn preview(&self) -> Option<Arc<RenderImage>> {
-        self.preview.lock().clone()
     }
 
     pub(super) fn state(&self) -> Option<CinemaStateDto> {
@@ -288,7 +275,6 @@ pub(super) struct ReadyVideo {
     pub(super) width: u32,
     pub(super) height: u32,
     pub(super) encoded: EncodedPicture,
-    pub(super) preview: I420,
 }
 
 pub(super) enum EncodedVideoMsg {
@@ -592,7 +578,6 @@ struct WorkerContext {
     runtime: tokio::runtime::Handle,
     stream_id: Arc<AtomicU16>,
     finished: Arc<AtomicBool>,
-    preview: Arc<Mutex<Option<Arc<RenderImage>>>>,
     state: Arc<Mutex<Option<CinemaStateDto>>>,
     clock: Arc<CinemaPictureClock>,
     audio_out: Arc<dyn CinemaAudioOut>,
@@ -628,7 +613,7 @@ impl WorkerContext {
             .map_err(|e| format!("Kinostream konnte nicht gestartet werden: {e}"))?;
         let stream_id = uplink.stream_id();
         self.stream_id.store(stream_id, Ordering::Release);
-        self.clock.claim(stream_id);
+        self.wake.wake();
 
         let audio_dtos: Vec<AudioTrackDto> = info
             .audio_tracks
@@ -658,7 +643,6 @@ impl WorkerContext {
             film_clock: FilmClock::default(),
             pending_video: VecDeque::new(),
             pending_audio: VecDeque::new(),
-            local_audio_seq: 0,
             last_action: None,
             last_broadcast: Instant::now()
                 .checked_sub(STATE_HEARTBEAT)
@@ -711,7 +695,6 @@ struct PlaybackLoop<'a> {
     film_clock: FilmClock,
     pending_video: VecDeque<ReadyVideo>,
     pending_audio: VecDeque<EncodedAudioFrame>,
-    local_audio_seq: u16,
     last_action: Option<CinemaActionDto>,
     last_broadcast: Instant,
     drop_cooldown: KeyframeCooldown,
@@ -782,7 +765,7 @@ impl PlaybackLoop<'_> {
                 awaiting_still: false,
             };
             self.film_clock.hold_at(Duration::from_millis(frame.pts_ms));
-            self.present_video(&frame, false);
+            self.present_video(&frame);
             self.broadcast_state();
         }
         if self.last_broadcast.elapsed() >= STATE_HEARTBEAT {
@@ -982,14 +965,6 @@ impl PlaybackLoop<'_> {
                 .film_clock
                 .stamp_of(Duration::from_millis(frame.pts_ms));
             let _ = self.uplink.send_sound(stamp, &frame.opus);
-            let seq = self.local_audio_seq;
-            self.local_audio_seq = self.local_audio_seq.wrapping_add(1);
-            // Schaut der Host gerade einem anderen Film zu, hoert er nur den.
-            if self.ctx.clock.shows(self.stream_id) {
-                self.ctx
-                    .audio_out
-                    .push(self.stream_id, seq, stamp, &frame.opus);
-            }
         }
     }
 
@@ -1004,12 +979,12 @@ impl PlaybackLoop<'_> {
         let Some(frame) = self.pending_video.pop_front() else {
             return false;
         };
-        self.present_video(&frame, true);
+        self.present_video(&frame);
         self.last_presented = Some(Instant::now());
         true
     }
 
-    fn present_video(&mut self, frame: &ReadyVideo, update_clock: bool) {
+    fn present_video(&mut self, frame: &ReadyVideo) {
         let stamp = self
             .film_clock
             .stamp_of(Duration::from_millis(frame.pts_ms));
@@ -1026,18 +1001,6 @@ impl PlaybackLoop<'_> {
         if queued == Queued::Dropped && self.drop_cooldown.on_drop(Instant::now()) {
             self.ctrl.request_keyframe();
         }
-        let bgra = i420_to_bgra(&frame.preview);
-        if let Some(image) = into_render_image(DecodedPicture {
-            width: frame.width,
-            height: frame.height,
-            bgra,
-        }) {
-            *self.ctx.preview.lock() = Some(image);
-        }
-        if update_clock {
-            self.ctx.clock.update(self.stream_id, stamp);
-        }
-        self.ctx.wake.wake();
     }
 
     fn sleep_duration(&self) -> Duration {

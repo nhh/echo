@@ -18,6 +18,7 @@ use parking_lot::Mutex;
 
 use super::CinemaPictureClock;
 use crate::screen::into_render_image;
+use crate::stream_stats::{RxPacketSample, RxStatsTracker, StreamStats};
 use crate::voice::WakeCell;
 
 /// Groesse der Netz->Decoder-Warteschlange (~1 s bei 60 fps, ~2 s bei 30 fps).
@@ -251,6 +252,7 @@ struct Shared {
     gap_pending: AtomicBool,
     restart_pending: AtomicBool,
     latest: Mutex<Option<Arc<RenderImage>>>,
+    stats: Mutex<Option<StreamStats>>,
 }
 
 /// Kino-Zuschauer mit eigenem Decoder- und Ausgabe-Thread.
@@ -280,6 +282,7 @@ impl CinemaViewer {
             gap_pending: AtomicBool::new(false),
             restart_pending: AtomicBool::new(false),
             latest: Mutex::new(None),
+            stats: Mutex::new(None),
         });
         let (work, inbox) = mpsc::sync_channel(DECODE_QUEUE);
         let incoming = {
@@ -319,6 +322,7 @@ impl CinemaViewer {
         self.shared.restart_pending.store(true, Ordering::Release);
         self.shared.gap_pending.store(false, Ordering::Release);
         *self.shared.latest.lock() = None;
+        *self.shared.stats.lock() = None;
         if id == 0 {
             self.clock.clear();
         } else {
@@ -338,6 +342,10 @@ impl CinemaViewer {
     pub(super) fn picture(&self) -> Option<Arc<RenderImage>> {
         self.shared.latest.lock().clone()
     }
+
+    pub(super) fn stats(&self) -> Option<StreamStats> {
+        self.shared.stats.lock().clone()
+    }
 }
 
 fn decode_and_present(
@@ -350,6 +358,7 @@ fn decode_and_present(
     let mut decoder = ScreenDecoder::new();
     let mut gate = KeyframeGate::default();
     let mut presenter = Presenter::default();
+    let mut stats = RxStatsTracker::default();
 
     loop {
         let paused = shared.paused.load(Ordering::Acquire);
@@ -383,6 +392,7 @@ fn decode_and_present(
             &mut decoder,
             &mut gate,
             &mut presenter,
+            &mut stats,
         );
     }
 }
@@ -394,15 +404,19 @@ fn handle_work(
     decoder: &mut ScreenDecoder,
     gate: &mut KeyframeGate,
     presenter: &mut Presenter,
+    stats: &mut RxStatsTracker,
 ) {
     if shared.restart_pending.swap(false, Ordering::AcqRel) {
         decoder.reset();
         gate.restart();
         presenter.clear();
+        stats.reset();
+        *shared.stats.lock() = None;
     }
     if shared.gap_pending.swap(false, Ordering::AcqRel) {
         decoder.signal_data_loss();
         gate.broken();
+        stats.note_drop();
     }
     let Work::Frame(video) = work else {
         return;
@@ -410,15 +424,35 @@ fn handle_work(
     if video.sender != shared.watched.load(Ordering::Acquire) {
         return;
     }
-    let (decode, ask) = gate.admit(video.keyframe, Instant::now());
+    let now = Instant::now();
+    let (decode, ask) = gate.admit(video.keyframe, now);
     if ask {
+        stats.note_keyframe_request();
         session.request_keyframe(video.sender);
     }
+    let mut pkt = RxPacketSample {
+        codec: video.codec,
+        sequence: video.sequence,
+        timestamp_ms: video.timestamp_ms,
+        bytes: video.payload.len(),
+        width: u32::from(video.width),
+        height: u32::from(video.height),
+    };
+    stats.set_buffer_ms(Some(presenter.buffered_span_ms()));
     if !decode {
+        stats.note_drop();
+        stats.record_packet(now, pkt, decoder.backend(), None);
+        if let Some(snap) = stats.maybe_snapshot(now) {
+            *shared.stats.lock() = Some(snap);
+        }
         return;
     }
-    match decoder.decode(video.codec, &video.payload) {
+    let started = Instant::now();
+    let decode_dur = match decoder.decode(video.codec, &video.payload) {
         Ok(Some(picture)) => {
+            let dur = started.elapsed();
+            pkt.width = picture.width;
+            pkt.height = picture.height;
             if let Some(image) = into_render_image(picture) {
                 presenter.push(ReadyFrame {
                     stream_id: video.sender,
@@ -426,12 +460,21 @@ fn handle_work(
                     picture: image,
                 });
             }
+            Some(dur)
         }
-        Ok(None) => {}
+        Ok(None) => None,
         Err(_) => {
             decoder.signal_data_loss();
             gate.broken();
+            stats.note_drop();
+            None
         }
+    };
+    let done = Instant::now();
+    stats.set_buffer_ms(Some(presenter.buffered_span_ms()));
+    stats.record_packet(done, pkt, decoder.backend(), decode_dur);
+    if let Some(snap) = stats.maybe_snapshot(done) {
+        *shared.stats.lock() = Some(snap);
     }
 }
 

@@ -20,6 +20,7 @@ pub use echo_media::video::{DecodedPicture, VideoQuality};
 pub use gpui_kit::RenderImage;
 
 use crate::screen::into_render_image;
+use crate::stream_stats::StreamStats;
 use echo_media::voice::PictureClock;
 pub use echo_protocol::{AudioTrackDto, CinemaActionDto, CinemaCommand, CinemaStateDto};
 
@@ -185,6 +186,10 @@ pub trait Cinema {
     /// Das Bild fuer die Buehne: der Film, dem man zuschaut, sonst die
     /// Vorschau des eigenen.
     fn picture(&self) -> Option<Arc<RenderImage>>;
+    /// Aktuelle Diagnosewerte des Kinostreams auf der Buehne.
+    fn stats(&self) -> Option<StreamStats> {
+        None
+    }
     /// Zustand des Films auf der Buehne (Titel, Zeit, Pause, Tonspuren).
     fn state(&self) -> Option<CinemaStateDto>;
     /// Zustand irgendeines Films im Kanal, fuer die Uebersicht.

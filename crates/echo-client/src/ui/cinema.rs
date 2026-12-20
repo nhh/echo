@@ -32,6 +32,7 @@ use super::radio_dialog;
 use super::screen::StageImage;
 use super::typography::Typography as _;
 use crate::client::{Client, StreamSource, VideoStream};
+use crate::stream_stats::{StreamStats, codec_label, decoder_label, encoder_label, format_bitrate};
 
 pub(super) const STAGE_BAR_H: f32 = 44.0;
 /// So viele Zeichen des Titels passen auf den Knopf im Kanalkopf.
@@ -167,6 +168,8 @@ pub(super) struct CinemaUi {
     popout: PopoutState,
     /// Der Host sieht die Uebersicht, waehrend sein Film weiterlaeuft.
     overview: bool,
+    /// Blendet das Debug-/Statistik-Overlay (Codec, Bitrate, FPS, Jitter, Loss) ein.
+    show_stats: bool,
     syncing_sliders: bool,
     last_duration_ms: u64,
     last_seek_permille: f32,
@@ -233,6 +236,7 @@ impl CinemaUi {
             focus: cx.focus_handle(),
             popout: PopoutState::Closed,
             overview: false,
+            show_stats: false,
             syncing_sliders: false,
             last_duration_ms: 0,
             last_seek_permille: 0.0,
@@ -925,6 +929,8 @@ fn render_stage(
     } else {
         StageLayout::Windowed { narrow }
     };
+    let show_stats = view.cinema_ui.show_stats;
+    let metrics = show_stats.then(|| view.client.stage_stats()).flatten();
     Some(stage(
         &StageProps {
             stream,
@@ -935,6 +941,8 @@ fn render_stage(
             volume,
             muted,
             layout,
+            show_stats,
+            stats: metrics,
             focus: view.cinema_ui.focus.clone(),
             seek_slider: &view.cinema_ui.seek_slider,
             volume_slider: &view.cinema_ui.volume_slider,
@@ -1002,6 +1010,8 @@ struct StageProps<'a> {
     volume: f32,
     muted: bool,
     layout: StageLayout,
+    show_stats: bool,
+    stats: Option<StreamStats>,
     focus: FocusHandle,
     seek_slider: &'a Entity<SliderState>,
     volume_slider: &'a Entity<SliderState>,
@@ -1025,6 +1035,7 @@ fn popped_out_stage(
             fullscreen: false,
             narrow,
             show_window_actions: false,
+            show_stats: None,
         },
         cx,
     );
@@ -1074,11 +1085,41 @@ fn popped_out_stage(
         .into_any_element()
 }
 
+/// Zustand des einblendbaren Diagnose-Overlays auf der Videobuehne.
+#[derive(Clone, Copy)]
+pub(super) enum StatsOverlay<'a> {
+    Hidden,
+    Waiting,
+    Ready(&'a StreamStats),
+}
+
+impl<'a> StatsOverlay<'a> {
+    pub(super) const fn new(visible: bool, stats: Option<&'a StreamStats>) -> Self {
+        if !visible {
+            Self::Hidden
+        } else if let Some(stats) = stats {
+            Self::Ready(stats)
+        } else {
+            Self::Waiting
+        }
+    }
+}
+
 fn stage(props: &StageProps<'_>, cx: &mut Context<ClientView>) -> AnyElement {
     let paused = props.state.is_some_and(|s| s.paused);
     let waiting = stage_waiting(props.role);
     let fullscreen = props.layout.is_fullscreen();
-    let canvas = stage_canvas(props.image.clone(), waiting, paused, fullscreen, cx);
+    let stats_overlay = StatsOverlay::new(props.show_stats, props.stats.as_ref());
+    let shift_top_overlay = fullscreen && props.layout.show_controls();
+    let canvas = stage_canvas(
+        props.image.clone(),
+        waiting,
+        paused,
+        fullscreen,
+        stats_overlay,
+        shift_top_overlay,
+        cx,
+    );
     if fullscreen {
         return fullscreen_stage(props, canvas, cx);
     }
@@ -1166,6 +1207,7 @@ struct StageBarInput<'a> {
     fullscreen: bool,
     narrow: bool,
     show_window_actions: bool,
+    show_stats: Option<bool>,
 }
 
 fn stage_bar(props: &StageProps<'_>, cx: &mut Context<ClientView>) -> AnyElement {
@@ -1180,6 +1222,7 @@ fn stage_bar(props: &StageProps<'_>, cx: &mut Context<ClientView>) -> AnyElement
             fullscreen: props.layout.is_fullscreen(),
             narrow: props.layout.is_narrow(),
             show_window_actions: true,
+            show_stats: Some(props.show_stats),
         },
         cx,
     )
@@ -1195,6 +1238,7 @@ fn stage_bar_content(input: &StageBarInput<'_>, cx: &mut Context<ClientView>) ->
         fullscreen,
         narrow,
         show_window_actions,
+        show_stats,
     } = *input;
     let paused = state.is_some_and(|s| s.paused);
     let title = stage_title(stream, state, role);
@@ -1244,6 +1288,10 @@ fn stage_bar_content(input: &StageBarInput<'_>, cx: &mut Context<ClientView>) ->
         && !narrow
     {
         bar = bar.child(action_pill(action, cx));
+    }
+
+    if let Some(active) = show_stats {
+        bar = bar.child(stats_toggle_button(active, cx));
     }
 
     match role {
@@ -1369,25 +1417,50 @@ fn stop_screen_button(cx: &mut Context<ClientView>) -> AnyElement {
         .into_any_element()
 }
 
+/// Blendet das Debug-/Statistik-Overlay im Stream ein oder aus.
+fn stats_toggle_button(active: bool, cx: &mut Context<ClientView>) -> AnyElement {
+    Button::new("cinema-stats-toggle")
+        .ghost()
+        .small()
+        .icon(IconName::Info)
+        .selected(active)
+        .tooltip(t!("ui_cinema.stats_tooltip"))
+        .on_click(cx.listener(|v, _, _, cx| {
+            v.cinema_ui.show_stats = !v.cinema_ui.show_stats;
+            cx.notify();
+        }))
+        .into_any_element()
+}
+
 fn stage_canvas(
     image: Option<Arc<RenderImage>>,
     waiting: SharedString,
     paused: bool,
     fullscreen: bool,
+    stats_overlay: StatsOverlay<'_>,
+    shift_top_overlay: bool,
     cx: &mut Context<ClientView>,
 ) -> AnyElement {
-    stage_canvas_frame(image, waiting, paused, !fullscreen, cx)
-        .on_mouse_down(
-            MouseButton::Left,
-            cx.listener(|v, event: &gpui_kit::MouseDownEvent, window, cx| {
-                window.focus(&v.cinema_ui.focus, cx);
-                if event.click_count >= 2 {
-                    v.cinema_ui.toggle_fullscreen(window, cx);
-                    cx.notify();
-                }
-            }),
-        )
-        .into_any_element()
+    stage_canvas_frame(
+        image,
+        waiting,
+        paused,
+        !fullscreen,
+        stats_overlay,
+        shift_top_overlay,
+        cx,
+    )
+    .on_mouse_down(
+        MouseButton::Left,
+        cx.listener(|v, event: &gpui_kit::MouseDownEvent, window, cx| {
+            window.focus(&v.cinema_ui.focus, cx);
+            if event.click_count >= 2 {
+                v.cinema_ui.toggle_fullscreen(window, cx);
+                cx.notify();
+            }
+        }),
+    )
+    .into_any_element()
 }
 
 /// Gemeinsame Videobuehne fuer Haupt- und Pop-out-Fenster.
@@ -1396,6 +1469,8 @@ pub(super) fn stage_canvas_frame(
     waiting: SharedString,
     paused: bool,
     rounded: bool,
+    stats_overlay: StatsOverlay<'_>,
+    shift_top_overlay: bool,
     cx: &App,
 ) -> gpui_kit::Stateful<gpui_kit::Div> {
     let picture = match image {
@@ -1439,6 +1514,123 @@ pub(super) fn stage_canvas_frame(
                     .child(t!("ui_cinema.paused_badge")),
             )
         })
+        .when_some(
+            match stats_overlay {
+                StatsOverlay::Hidden => None,
+                StatsOverlay::Waiting => Some(None),
+                StatsOverlay::Ready(s) => Some(Some(s)),
+            },
+            |d, stats| d.child(stream_stats_overlay(stats, shift_top_overlay)),
+        )
+}
+
+/// Kompaktes Diagnose-Overlay fuer Codec, GPU/CPU-Pfad, Aufloesung, FPS,
+/// Bitrate, Jitter, Paketverlust und Latenz.
+fn stream_stats_overlay(stats: Option<&StreamStats>, shift_top: bool) -> AnyElement {
+    let top_px = if shift_top { STAGE_BAR_H + 12.0 } else { 12.0 };
+    let mut panel = v_flex()
+        .absolute()
+        .top(px(top_px))
+        .right_3()
+        .min_w(px(220.0))
+        .px_3()
+        .py_2()
+        .gap_1()
+        .rounded_md()
+        .border_1()
+        .border_color(rgb(0x00ff_ffff).opacity(0.14))
+        .bg(rgb(0x000b_0d12).opacity(0.84))
+        .text_xs();
+
+    let Some(s) = stats else {
+        return panel
+            .child(
+                div()
+                    .text_color(rgb(0x00a1_a1aa))
+                    .child(t!("ui_cinema.stats_waiting")),
+            )
+            .into_any_element();
+    };
+
+    let codec_val = match (s.encoder_backend, s.decoder_backend) {
+        (Some(enc), Some(dec)) => format!(
+            "{} · Enc {} / Dec {}",
+            codec_label(s.codec),
+            encoder_label(enc),
+            decoder_label(dec),
+        ),
+        (None, Some(dec)) => format!("{} · {}", codec_label(s.codec), decoder_label(dec)),
+        (Some(enc), None) => format!("{} · Enc {}", codec_label(s.codec), encoder_label(enc)),
+        (None, None) => codec_label(s.codec).to_owned(),
+    };
+    panel = panel.child(stats_row(t!("ui_cinema.stats_codec"), codec_val, false));
+
+    if s.width > 0 && s.height > 0 {
+        panel = panel.child(stats_row(
+            t!("ui_cinema.stats_resolution"),
+            format!("{}×{}", s.width, s.height),
+            false,
+        ));
+    }
+
+    let fps_val = match s.tx_fps {
+        Some(tx) => format!("{:.1} (TX {:.1})", s.fps, tx),
+        None => format!("{:.1}", s.fps),
+    };
+    panel = panel.child(stats_row(t!("ui_cinema.stats_fps"), fps_val, false));
+
+    let bitrate_val = match s.tx_kbps {
+        Some(tx) => format!(
+            "RX {} · TX {}",
+            format_bitrate(s.rx_kbps),
+            format_bitrate(tx)
+        ),
+        None => format_bitrate(s.rx_kbps),
+    };
+    panel = panel.child(stats_row(t!("ui_cinema.stats_bitrate"), bitrate_val, false));
+
+    panel = panel.child(stats_row(
+        t!("ui_cinema.stats_jitter"),
+        format!("{:.1} ms", s.jitter_ms),
+        s.jitter_ms > 25.0,
+    ));
+
+    let loss_warn = s.loss_percent > 1.0 || s.frames_lost > 0 || s.frames_dropped > 0;
+    let loss_val = format!(
+        "{:.1}% ({}) · Drops {} · KF {}",
+        s.loss_percent, s.frames_lost, s.frames_dropped, s.keyframe_requests
+    );
+    panel = panel.child(stats_row(t!("ui_cinema.stats_loss"), loss_val, loss_warn));
+
+    let timing_val = match s.encode_ms {
+        Some(enc) => format!("Enc {enc:.1} ms · Dec {:.1} ms", s.decode_ms),
+        None => format!("Dec {:.1} ms", s.decode_ms),
+    };
+    panel = panel.child(stats_row(t!("ui_cinema.stats_timing"), timing_val, false));
+
+    if let Some(buf_ms) = s.buffer_ms {
+        panel = panel.child(stats_row(
+            t!("ui_cinema.stats_buffer"),
+            format!("{buf_ms} ms"),
+            false,
+        ));
+    }
+
+    panel.into_any_element()
+}
+
+fn stats_row(label: impl Into<SharedString>, value: String, warn: bool) -> AnyElement {
+    let val_color = if warn {
+        rgb(0x00fb_bf24)
+    } else {
+        rgb(0x00f4_f4f5)
+    };
+    h_flex()
+        .justify_between()
+        .gap_4()
+        .child(div().text_color(rgb(0x00a1_a1aa)).child(label.into()))
+        .child(div().text_color(val_color).strong().child(value))
+        .into_any_element()
 }
 
 fn transport_bar(props: &StageProps<'_>, cx: &mut Context<ClientView>) -> AnyElement {
@@ -1873,6 +2065,10 @@ fn on_cinema_key(
         }
         "f" => {
             view.cinema_ui.toggle_fullscreen(window, cx);
+            cx.notify();
+        }
+        "i" => {
+            view.cinema_ui.show_stats = !view.cinema_ui.show_stats;
             cx.notify();
         }
         _ => {
