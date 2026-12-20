@@ -1011,6 +1011,35 @@ fn channels_are_created_edited_moved_and_deleted() {
 }
 
 #[test]
+fn others_are_moved_and_the_own_person_joins_instead() {
+    let mut h = Harness::new(true, Store::memory());
+    let snapshot = demo::snapshot();
+    let own = snapshot.own_channel().unwrap().id;
+    let target = snapshot
+        .channels
+        .iter()
+        .find(|c| c.id != own && !c.is_spacer() && !c.has_password)
+        .unwrap()
+        .id;
+    let other = snapshot.clients.iter().find(|c| !c.is_self).unwrap().id;
+    h.client.move_to(other, target);
+    h.client.move_to(snapshot.own_client_id, target);
+    assert_eq!(
+        h.actions(),
+        [
+            Action::MoveClient {
+                client: other,
+                channel: target
+            },
+            Action::JoinChannel {
+                channel: target,
+                password: None
+            },
+        ]
+    );
+}
+
+#[test]
 fn people_are_poked_fetched_promoted_kicked_and_banned() {
     let mut h = Harness::new(true, Store::memory());
     let snapshot = demo::snapshot();

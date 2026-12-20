@@ -1441,6 +1441,16 @@ impl Client {
     /// Holt `client` in den eigenen Kanal.
     pub fn fetch(&mut self, client: u16) {
         if let Some(channel) = self.link.snapshot().own_channel().map(|c| c.id) {
+            self.move_to(client, channel);
+        }
+    }
+
+    /// Verschiebt `client` nach `channel` (echo-341). Die eigene Person geht
+    /// den normalen Beitrittsweg, damit ein Kanalpasswort abgefragt wird.
+    pub fn move_to(&mut self, client: u16, channel: u64) {
+        if client == self.link.snapshot().own_client_id {
+            self.join(channel);
+        } else {
             self.link.perform(Action::MoveClient { client, channel });
         }
     }

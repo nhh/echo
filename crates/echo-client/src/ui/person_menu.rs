@@ -1,25 +1,31 @@
 //! Das Kontextmenue einer Person im Baum (echo-277), wie im C#-Client:
-//! Kontakt, Holen, Rollen, Moderation. Es zeigt nur, was
+//! Kontakt, Holen, Verschieben, Rollen, Moderation. Es zeigt nur, was
 //! `people::person_rights` erlaubt; die Dialoge liegen in `people_dialog`.
 
 use echo_core::ClientInfo;
 use echo_protocol::Role;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
-use gpui_kit::{App, Entity, SharedString, Window};
+use gpui_kit::{App, Context, Entity, SharedString, Window};
 use rust_i18n::t;
 
 use super::ClientView;
 use super::people_dialog::{self, Ask};
 use crate::client::Client;
 use crate::people::{PersonRights, role_action};
+use crate::tree::move_targets;
+
+/// Einrueckung je Ebene im Untermenue "Verschieben nach", damit die
+/// Kanalstruktur ohne Baum lesbar bleibt.
+const MOVE_INDENT: &str = "\u{2003}";
 
 pub(super) fn build(
     menu: PopupMenu,
     client: &ClientInfo,
     rights: &PersonRights,
     owner: &Entity<ClientView>,
-    cx: &App,
+    window: &mut Window,
+    cx: &mut Context<PopupMenu>,
 ) -> PopupMenu {
     let mut menu = menu;
     if rights.contact {
@@ -34,6 +40,9 @@ pub(super) fn build(
             Client::fetch,
         ));
     }
+    if rights.move_to {
+        menu = move_submenu(menu, client, owner, window, cx);
+    }
     if !rights.roles.is_empty() {
         menu = menu.separator();
         for role in &rights.roles {
@@ -44,6 +53,51 @@ pub(super) fn build(
         menu = moderation(menu.separator(), client, owner);
     }
     menu
+}
+
+/// "Verschieben nach" mit allen Kanaelen ausser dem aktuellen (echo-341);
+/// fuer Touch und schmale Fenster, wo Ziehen im Baum muehsam ist.
+fn move_submenu(
+    menu: PopupMenu,
+    client: &ClientInfo,
+    owner: &Entity<ClientView>,
+    window: &mut Window,
+    cx: &mut Context<PopupMenu>,
+) -> PopupMenu {
+    let targets: Vec<(u64, String)> =
+        move_targets(&owner.read(cx).client().snapshot(), client.channel)
+            .into_iter()
+            .map(|(channel, depth)| {
+                (
+                    channel.id,
+                    MOVE_INDENT.repeat(depth) + channel.display_name(),
+                )
+            })
+            .collect();
+    if targets.is_empty() {
+        return menu;
+    }
+    let (owner, id) = (owner.clone(), client.id);
+    menu.submenu_with_icon(
+        Some(IconName::ArrowRightLeft.into()),
+        t!("ui_person_menu.move_to"),
+        window,
+        cx,
+        move |mut sub, _, _| {
+            for (channel, label) in &targets {
+                let (owner, channel) = (owner.clone(), *channel);
+                sub = sub.item(
+                    PopupMenuItem::new(label.clone()).on_click(move |_, window, cx| {
+                        owner.update(cx, |v, cx| {
+                            v.client_mut().move_to(id, channel);
+                            v.after_change(window, cx);
+                        });
+                    }),
+                );
+            }
+            sub
+        },
+    )
 }
 
 /// Ein Eintrag, der sofort etwas am Client tut.

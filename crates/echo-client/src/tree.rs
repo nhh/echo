@@ -190,6 +190,32 @@ fn walk<'a>(
     }
 }
 
+/// Wohin man jemanden verschieben kann (echo-341): alle Kanaele in
+/// Baumreihenfolge mit ihrer Tiefe, ohne Spacer und ohne `current`. In Deep
+/// Channels geht es nicht hinab; deren Unterkanaele erreicht man erst drinnen.
+#[must_use]
+pub fn move_targets(snapshot: &ServerSnapshot, current: u64) -> Vec<(&ChannelInfo, usize)> {
+    fn collect<'a>(
+        snapshot: &'a ServerSnapshot,
+        parent: u64,
+        depth: usize,
+        current: u64,
+        out: &mut Vec<(&'a ChannelInfo, usize)>,
+    ) {
+        for channel in children_of(&snapshot.channels, parent) {
+            if !channel.is_spacer() && channel.id != current {
+                out.push((channel, depth));
+            }
+            if !channel.is_deep {
+                collect(snapshot, channel.id, depth + 1, current, out);
+            }
+        }
+    }
+    let mut out = Vec::new();
+    collect(snapshot, 0, 0, current, &mut out);
+    out
+}
+
 /// "3/25" mit Grenze, sonst die Zahl, leer ohne Leute.
 #[must_use]
 pub fn occupancy(channel: &ChannelInfo, clients: usize) -> String {
@@ -308,6 +334,43 @@ mod tests {
                 Row::Client { client, depth } => format!("{depth}@{}", client.name),
             })
             .collect()
+    }
+
+    #[test]
+    fn move_targets_skip_spacers_the_current_channel_and_deep_insides() {
+        let mut snap = demo::snapshot();
+        for ch in &mut snap.channels {
+            if ch.id == 4 {
+                ch.is_deep = true;
+            }
+        }
+        let current = snap.own_channel().unwrap().id;
+        let ids: Vec<u64> = move_targets(&snap, current)
+            .iter()
+            .map(|(c, _)| c.id)
+            .collect();
+        assert!(!ids.contains(&current));
+        assert!(
+            snap.channels
+                .iter()
+                .filter(|c| c.is_spacer())
+                .all(|c| !ids.contains(&c.id))
+        );
+        assert!(ids.contains(&4), "der Deep Channel selbst ist ein Ziel");
+        let inside_deep: Vec<u64> = children_of(&snap.channels, 4)
+            .iter()
+            .map(|c| c.id)
+            .collect();
+        assert!(!inside_deep.is_empty() && inside_deep.iter().all(|id| !ids.contains(id)));
+        // Tiefe folgt dem Baum: Kinder stehen eine Ebene tiefer als ihr Elternkanal.
+        for (channel, depth) in move_targets(&snap, current) {
+            if let Some((_, parent_depth)) = move_targets(&snap, current)
+                .into_iter()
+                .find(|(c, _)| c.id == channel.parent)
+            {
+                assert_eq!(depth, parent_depth + 1);
+            }
+        }
     }
 
     #[test]

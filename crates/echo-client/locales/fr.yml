@@ -180,6 +180,7 @@ ui_people_dialog:
   ban: Bannir
 ui_person_menu:
   fetch: Amener dans mon salon
+  move_to: Déplacer vers
   message: Écrire un message
   poke_menu: Poker …
   mute_local: "Couper pour moi"

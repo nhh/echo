@@ -1,5 +1,6 @@
 //! Was der eigene Nutzer mit einer anderen Person tun darf (echo-277), ohne
-//! Fenster gerechnet: Nachricht, Anstupsen, Holen, Rollen, Werfen, Bannen.
+//! Fenster gerechnet: Nachricht, Anstupsen, Holen, Verschieben, Rollen,
+//! Werfen, Bannen.
 //! Dieselben Regeln (`Rights`) erzwingt der Server; das Menue bietet nur an,
 //! was er nicht ablehnen wuerde.
 
@@ -30,6 +31,8 @@ pub struct PersonRights {
     pub contact: bool,
     /// In den eigenen Kanal holen.
     pub fetch: bool,
+    /// In einen beliebigen Kanal verschieben (echo-341).
+    pub move_to: bool,
     /// Aus dem Kanal werfen, vom Server werfen, bannen.
     pub moderate: bool,
     /// Die Rollen, die man ihr geben darf.
@@ -57,6 +60,7 @@ pub fn person_rights(snapshot: &ServerSnapshot, target: &ClientInfo) -> PersonRi
     PersonRights {
         contact: true,
         fetch: Rights::may_move_others(own) && own_channel.is_some_and(|c| c != target.channel),
+        move_to: Rights::may_move_others(own),
         moderate: above && Rights::may_moderate(own),
         roles,
     }
@@ -118,7 +122,7 @@ mod tests {
             .find(|c| c.id != s.own_client_id && c.channel != me.channel)
             .unwrap();
         let rights = person_rights(&s, other);
-        assert!(rights.contact && rights.fetch && rights.moderate);
+        assert!(rights.contact && rights.fetch && rights.move_to && rights.moderate);
         assert!(rights.roles.contains(&Role::Admin));
         assert!(!rights.roles.contains(&other.role));
         assert!(may_manage_emojis(&s));
@@ -135,7 +139,8 @@ mod tests {
             .cloned()
             .unwrap();
         let member = person_rights(&s, &other);
-        assert!(member.contact && !member.fetch && !member.moderate && member.roles.is_empty());
+        assert!(member.contact && !member.fetch && !member.move_to && !member.moderate);
+        assert!(member.roles.is_empty());
         assert!(!may_manage_emojis(&s));
 
         s.own_role = Some(Role::Admin);

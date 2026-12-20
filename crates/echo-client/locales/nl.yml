@@ -180,6 +180,7 @@ ui_people_dialog:
   ban: Verbannen
 ui_person_menu:
   fetch: Naar mijn kanaal halen
+  move_to: Verplaatsen naar
   message: Bericht sturen
   poke_menu: Porren …
   mute_local: "Dempen voor mij"

@@ -270,12 +270,20 @@ fn with_menu(
         }
         Row::Client { client, .. } => {
             let rights = person_rights(snapshot, client);
+            // Sich selbst zieht jeder (= Kanal betreten), andere nur mit Recht.
+            let line = if client.is_self || rights.move_to {
+                line.on_drag(DraggedPerson::of(client), |d, _, _, cx| {
+                    cx.new(|_| d.clone())
+                })
+            } else {
+                line
+            };
             if rights == PersonRights::default() {
                 return line.into_any_element();
             }
             let info = (*client).clone();
-            line.context_menu(move |menu, _, cx| {
-                person_menu::build(menu, &info, &rights, &owner, cx)
+            line.context_menu(move |menu, window, cx| {
+                person_menu::build(menu, &info, &rights, &owner, window, cx)
             })
             .into_any_element()
         }
@@ -296,7 +304,30 @@ impl Render for DraggedChannel {
     }
 }
 
-/// Jede Kanalzeile nimmt gezogene Kanaele an; ziehen laesst sich nur, was
+/// Eine gezogene Person (echo-341); faellt sie auf eine Kanalzeile, wird sie
+/// dorthin verschoben.
+#[derive(Debug, Clone)]
+struct DraggedPerson {
+    id: u16,
+    name: SharedString,
+}
+
+impl DraggedPerson {
+    fn of(client: &ClientInfo) -> Self {
+        Self {
+            id: client.id,
+            name: SharedString::from(client.name.clone()),
+        }
+    }
+}
+
+impl Render for DraggedPerson {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        super::drag::drag_chip(IconName::User, self.name.clone(), cx)
+    }
+}
+
+/// Jede Kanalzeile nimmt gezogene Kanaele und Personen an; ziehen laesst sich nur, was
 /// der Nutzer aendern darf.
 fn draggable(
     line: Stateful<Div>,
@@ -327,6 +358,13 @@ fn draggable(
             v.client.drop_channel(dragged.id, id, zone);
             v.after_change(window, cx);
             cx.notify();
+        }))
+        .drag_over::<DraggedPerson>(|s, _, _, cx| {
+            s.bg(cx.theme().primary.opacity(layout::DROP_TARGET_TINT))
+        })
+        .on_drop(cx.listener(move |v, dragged: &DraggedPerson, window, cx| {
+            v.client.move_to(dragged.id, id);
+            v.after_change(window, cx);
         }))
         // Eintraege des Dateibereichs ziehen in die Wurzel dieses Kanals.
         .drag_over::<DraggedFiles>(|s, _, _, cx| {

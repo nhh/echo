@@ -180,6 +180,7 @@ ui_people_dialog:
   ban: Banna
 ui_person_menu:
   fetch: Porta nel mio canale
+  move_to: Sposta in
   message: Scrivi un messaggio
   poke_menu: Richiama …
   mute_local: "Silenzia per me"
