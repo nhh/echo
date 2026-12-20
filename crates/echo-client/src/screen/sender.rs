@@ -32,7 +32,7 @@ use echo_media::video::{
 use echo_media::voice::{
     MAX_PACKET_BYTES, MUSIC_BITRATE, Opus, StreamKind as VoiceStreamKind, VoiceCodec as _,
 };
-use echo_protocol::StreamKind;
+use echo_protocol::{StreamKind, VideoCodec};
 use gpui_kit::RenderImage;
 use parking_lot::Mutex;
 
@@ -134,6 +134,7 @@ pub(super) struct Encoding {
 pub(super) struct EncodedRef<'a> {
     pub(super) data: &'a [u8],
     pub(super) keyframe: bool,
+    pub(super) codec: VideoCodec,
     pub(super) size: VideoSize,
 }
 
@@ -179,9 +180,10 @@ impl Encoding {
         Some(
             encoder
                 .encode_i420(picture)
-                .map(|(data, keyframe)| EncodedRef {
-                    data,
-                    keyframe,
+                .map(|chunk| EncodedRef {
+                    data: chunk.data,
+                    keyframe: chunk.keyframe,
+                    codec: chunk.codec,
                     size,
                 })
                 .map_err(|e| encoder_failed(&e)),
@@ -428,7 +430,8 @@ impl Pump {
                         u16::try_from(picture.size.width).unwrap_or(u16::MAX),
                         u16::try_from(picture.size.height).unwrap_or(u16::MAX),
                     );
-                    match uplink.send(picture.data, picture.keyframe, width, height) {
+                    match uplink.send(picture.codec, picture.data, picture.keyframe, width, height)
+                    {
                         Queued::Sent => {}
                         Queued::Dropped => {
                             if drop_cooldown.on_drop(Instant::now()) {

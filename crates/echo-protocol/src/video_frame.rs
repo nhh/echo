@@ -25,6 +25,15 @@ const HEADER_SIZE: usize = 16;
 const LENGTH_PREFIX: usize = 4;
 const KIND_VIDEO: u8 = 3;
 const KEYFRAME_BIT: u8 = 1;
+const CODEC_H265_BIT: u8 = 2;
+
+/// Video-Codec einer kodierten Access Unit (in Byte 11 Bit 1 von [`VideoFrame`]).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub enum VideoCodec {
+    #[default]
+    H264,
+    H265,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct VideoFrame<'a> {
@@ -32,6 +41,7 @@ pub struct VideoFrame<'a> {
     pub sequence: u32,
     pub timestamp_ms: u32,
     pub keyframe: bool,
+    pub codec: VideoCodec,
     pub width: u16,
     pub height: u16,
     pub payload: &'a [u8],
@@ -78,7 +88,14 @@ impl<'a> VideoFrame<'a> {
         bytes.extend_from_slice(&self.sender.to_le_bytes());
         bytes.extend_from_slice(&self.sequence.to_le_bytes());
         bytes.extend_from_slice(&self.timestamp_ms.to_le_bytes());
-        bytes.push(if self.keyframe { KEYFRAME_BIT } else { 0 });
+        let mut flags = 0u8;
+        if self.keyframe {
+            flags |= KEYFRAME_BIT;
+        }
+        if self.codec == VideoCodec::H265 {
+            flags |= CODEC_H265_BIT;
+        }
+        bytes.push(flags);
         bytes.extend_from_slice(&self.width.to_le_bytes());
         bytes.extend_from_slice(&self.height.to_le_bytes());
         bytes.extend_from_slice(self.payload);
@@ -102,6 +119,11 @@ impl<'a> VideoFrame<'a> {
             sequence: u32::from_le_bytes([header[3], header[4], header[5], header[6]]),
             timestamp_ms: u32::from_le_bytes([header[7], header[8], header[9], header[10]]),
             keyframe: header[11] & KEYFRAME_BIT != 0,
+            codec: if header[11] & CODEC_H265_BIT != 0 {
+                VideoCodec::H265
+            } else {
+                VideoCodec::H264
+            },
             width: u16::from_le_bytes([header[12], header[13]]),
             height: u16::from_le_bytes([header[14], header[15]]),
             payload,
@@ -141,6 +163,7 @@ mod tests {
             sequence: 0x0304_0506,
             timestamp_ms: 0x0708_090a,
             keyframe: true,
+            codec: VideoCodec::H264,
             width: 1280,
             height: 720,
             payload,
@@ -209,11 +232,13 @@ mod tests {
             sequence: u32,
             timestamp_ms: u32,
             keyframe: bool,
+            h265: bool,
             width: u16,
             height: u16,
             payload in proptest::collection::vec(any::<u8>(), 1..400),
         ) {
-            let frame = VideoFrame { sender, sequence, timestamp_ms, keyframe, width, height, payload: &payload };
+            let codec = if h265 { VideoCodec::H265 } else { VideoCodec::H264 };
+            let frame = VideoFrame { sender, sequence, timestamp_ms, keyframe, codec, width, height, payload: &payload };
             let bytes = frame.to_bytes();
             prop_assert_eq!(VideoFrame::parse(&bytes).unwrap(), frame);
         }

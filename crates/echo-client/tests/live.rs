@@ -257,7 +257,13 @@ fn a_shared_screen_arrives_decoded_at_the_viewer() {
         // Der Server reicht ab dem ersten Keyframe nach dem Zuschauen weiter.
         coder.request_keyframe();
         let packet = coder.encode(&picture).unwrap();
-        uplink.send(&packet.data, packet.keyframe, 64, 48);
+        uplink.send(
+            echo_protocol::VideoCodec::H264,
+            &packet.data,
+            packet.keyframe,
+            64,
+            48,
+        );
         if let Some(shown) = screen.picture() {
             break shown;
         }

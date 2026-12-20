@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use common::{TIMEOUT, TestClient, TestServer, settings, until};
 use echo_core::{Queued, ReceivedVideo};
-use echo_protocol::StreamKind;
+use echo_protocol::{StreamKind, VideoCodec};
 use tokio::sync::mpsc;
 
 /// So oft schickt der Sender ein Bild, bis beim Zuschauer eines ankommt:
@@ -48,7 +48,10 @@ async fn a_viewer_sees_the_pictures_of_a_shared_screen() {
 
     let picture = tokio::time::timeout(TIMEOUT, async {
         loop {
-            assert_eq!(uplink.send(&[0, 0, 1, 0x65, 7], true, 64, 48), Queued::Sent);
+            assert_eq!(
+                uplink.send(VideoCodec::H264, &[0, 0, 1, 0x65, 7], true, 64, 48),
+                Queued::Sent
+            );
             tokio::select! {
                 Some(picture) = pictures.recv() => break picture,
                 () = tokio::time::sleep(FRAME_INTERVAL) => {}
@@ -59,13 +62,17 @@ async fn a_viewer_sees_the_pictures_of_a_shared_screen() {
     .unwrap();
     assert_eq!(picture.sender, uplink.stream_id());
     assert!(picture.keyframe);
+    assert_eq!(picture.codec, VideoCodec::H264);
     assert_eq!((picture.width, picture.height), (64, 48));
     assert_eq!(picture.payload.as_ref(), [0, 0, 1, 0x65, 7]);
 
     // Zweites GOP oeffnet einen neuen QUIC-Stream; nachfolgende Bilder kommen an.
-    assert_eq!(uplink.send(&[0, 0, 1, 0x65, 9], true, 64, 48), Queued::Sent);
     assert_eq!(
-        uplink.send(&[0, 0, 1, 0x41, 10], false, 64, 48),
+        uplink.send(VideoCodec::H264, &[0, 0, 1, 0x65, 9], true, 64, 48),
+        Queued::Sent
+    );
+    assert_eq!(
+        uplink.send(VideoCodec::H264, &[0, 0, 1, 0x41, 10], false, 64, 48),
         Queued::Sent
     );
     let next = tokio::time::timeout(TIMEOUT, async {

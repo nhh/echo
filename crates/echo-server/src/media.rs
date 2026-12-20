@@ -297,6 +297,7 @@ mod tests {
             sequence: 1,
             timestamp_ms: 2,
             keyframe: true,
+            codec: echo_protocol::VideoCodec::H264,
             width: 4,
             height: 4,
             payload: b"h264",

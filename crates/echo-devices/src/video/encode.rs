@@ -8,19 +8,20 @@
 
 use std::num::NonZeroU32;
 use std::sync::mpsc::{self, Receiver};
-use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use echo_media::video::{
     I420, KEYFRAME_INTERVAL, VideoEncoder, VideoError, VideoSize, bitrate, i420_to_nv12_into,
     is_keyframe,
 };
+use echo_protocol::VideoCodec;
 use gpu_video::parameters::{
     ColorRange, ColorSpace, EncoderOutputParameters, EncoderParametersH264, EncoderPreset,
-    EncoderUsage, ProfileH264, RateControl, VideoAdapterDescriptor, VideoDeviceDescriptor,
-    VideoInstanceDescriptor, VideoParameters,
+    EncoderUsage, ProfileH264, RateControl, VideoParameters,
 };
-use gpu_video::{BytesEncoderH264, EncodedOutputChunk, InputFrame, RawFrameRef, VideoDevice};
+use gpu_video::{BytesEncoderH264, EncodedOutputChunk, InputFrame, RawFrameRef};
+
+use super::gpu::shared_video_device;
 
 /// Maximale Wartezeit auf einen synchron eingereichten Hardware-Encode-Chunk.
 const CHUNK_TIMEOUT: Duration = Duration::from_secs(2);
@@ -28,45 +29,14 @@ const CHUNK_TIMEOUT: Duration = Duration::from_secs(2);
 /// Pufferfenster fuer die Hardware-Bitratensteuerung (kurz fuer niedrige Latenz).
 const RATE_CONTROL_WINDOW: Duration = Duration::from_secs(1);
 
-/// Welcher H.264-Encoder-Pfad aktiv ist.
+/// Welcher Encoder-Pfad aktiv ist (`gpu264 -> cpu264`, vorbereitet fuer
+/// `gpu265`, sobald `gpu-video` Hardware-H.265-Decode unterstuetzt).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EncoderBackend {
     /// GPU-ASIC ueber Vulkan Video (Windows/Linux) oder VideoToolbox (macOS).
     Hardware,
     /// Software-Fallback ueber `rusty_h264` (CPU).
     Software,
-}
-
-/// Prozessweit einmalig geoeffnetes `gpu_video::VideoDevice`, damit Qualitaets-
-/// und FPS-Wechsel sofort und ohne erneute Vulkan-/Adapter-Initialisierung
-/// stattfinden.
-fn shared_video_device() -> Result<Arc<VideoDevice>, String> {
-    static DEVICE: OnceLock<Result<Arc<VideoDevice>, String>> = OnceLock::new();
-    DEVICE
-        .get_or_init(|| {
-            let instance = gpu_video::VideoInstance::new(&VideoInstanceDescriptor {
-                enable_validations: false,
-                ..Default::default()
-            })
-            .map_err(|e| e.to_string())?;
-            let adapter = instance
-                .create_adapter(&VideoAdapterDescriptor::default())
-                .map_err(|e| e.to_string())?;
-            let device = adapter
-                .create_device(&VideoDeviceDescriptor::default())
-                .map_err(|e| e.to_string())?;
-            if device.encode_capabilities().h264.is_none() {
-                return Err("GPU unterstuetzt kein Hardware-H.264-Encoding".into());
-            }
-            Ok(Arc::new(device))
-        })
-        .clone()
-}
-
-/// Ob diese Maschine ein Hardware-H.264-Encode-Geraet bereitstellt.
-#[must_use]
-pub fn hardware_h264_available() -> bool {
-    shared_video_device().is_ok()
 }
 
 /// Ein einzelner Hardware-H.264-Encoder fuer feste Groesse und Bildrate.
@@ -97,6 +67,9 @@ impl HardwareVideoEncoder {
         let width = NonZeroU32::new(size.width).ok_or("Breite muss > 0 sein")?;
         let height = NonZeroU32::new(size.height).ok_or("Hoehe muss > 0 sein")?;
         let device = shared_video_device()?;
+        if device.encode_capabilities().h264.is_none() {
+            return Err("GPU unterstuetzt kein Hardware-H.264-Encoding".into());
+        }
         let target_bps = u64::from(bitrate(size, fps));
         let max_bps = target_bps.saturating_mul(3) / 2;
         let idr_frames = u32::try_from(KEYFRAME_INTERVAL.as_secs())
@@ -239,6 +212,14 @@ enum ActiveEncoder {
     Software(Box<VideoEncoder>),
 }
 
+/// Ein geliehenes kodiertes Bild aus dem Puffer des Encoders (null Allokation).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct EncodedChunk<'a> {
+    pub data: &'a [u8],
+    pub keyframe: bool,
+    pub codec: VideoCodec,
+}
+
 /// Einheitlicher Bildschirm-/Game-Encoder: nutzt Hardware-H.264 wenn
 /// verfuegbar und faellt bei fehlender GPU oder Laufzeitfehler nahtlos auf
 /// `rusty_h264` (CPU) zurueck.
@@ -298,6 +279,13 @@ impl ScreenEncoder {
     }
 
     #[must_use]
+    pub fn codec(&self) -> VideoCodec {
+        match self.active {
+            ActiveEncoder::Hardware { .. } | ActiveEncoder::Software(_) => VideoCodec::H264,
+        }
+    }
+
+    #[must_use]
     pub fn size(&self) -> VideoSize {
         self.size
     }
@@ -316,7 +304,7 @@ impl ScreenEncoder {
 
     /// Kodiert ein `I420`-Bild; bei einem Hardware-Laufzeitfehler wird
     /// automatisch und ohne Stream-Abbruch auf Software umgeschaltet.
-    pub fn encode_i420(&mut self, picture: &I420) -> Result<(&[u8], bool), VideoError> {
+    pub fn encode_i420(&mut self, picture: &I420) -> Result<EncodedChunk<'_>, VideoError> {
         let hw_failed = match &mut self.active {
             ActiveEncoder::Hardware { encoder, nv12 } => {
                 i420_to_nv12_into(picture, nv12);
@@ -333,9 +321,20 @@ impl ScreenEncoder {
         match &mut self.active {
             ActiveEncoder::Hardware { encoder, .. } => {
                 let keyframe = is_keyframe(&encoder.last_chunk);
-                Ok((&encoder.last_chunk, keyframe))
+                Ok(EncodedChunk {
+                    data: &encoder.last_chunk,
+                    keyframe,
+                    codec: VideoCodec::H264,
+                })
             }
-            ActiveEncoder::Software(encoder) => encoder.encode_borrowed(picture),
+            ActiveEncoder::Software(encoder) => {
+                let (data, keyframe) = encoder.encode_borrowed(picture)?;
+                Ok(EncodedChunk {
+                    data,
+                    keyframe,
+                    codec: VideoCodec::H264,
+                })
+            }
         }
     }
 }
@@ -344,6 +343,7 @@ impl ScreenEncoder {
 mod tests {
     use echo_media::video::{Bgra, VideoDecoder, bgra_to_i420};
 
+    use super::super::gpu::hardware_h264_available;
     use super::*;
 
     fn test_picture(width: u32, height: u32, shade: u8) -> I420 {
@@ -386,17 +386,18 @@ mod tests {
                 encoder.request_keyframe();
             }
             let frame = test_picture(size.width, size.height, i * 30);
-            let (annex_b, keyframe) = encoder.encode_i420(&frame).expect("Encode klappt");
-            assert_ne!(annex_b, b"");
+            let chunk = encoder.encode_i420(&frame).expect("Encode klappt");
+            assert_ne!(chunk.data, b"");
+            assert_eq!(chunk.codec, VideoCodec::H264);
             if i == 0 || i == 3 {
                 assert!(
-                    keyframe,
+                    chunk.keyframe,
                     "Frame {i} muss Keyframe sein ({:?})",
                     encoder.backend()
                 );
             }
             let picture = decoder
-                .decode(annex_b)
+                .decode(chunk.data)
                 .expect("rusty_h264 dekodiert Bitstream")
                 .expect("ein Bild je Frame");
             assert_eq!((picture.width, picture.height), (size.width, size.height));
@@ -412,8 +413,9 @@ mod tests {
         let mut encoder = ScreenEncoder::new_software(size, 30).expect("Software-Encoder");
         assert_eq!(encoder.backend(), EncoderBackend::Software);
         let frame = test_picture(size.width, size.height, 42);
-        let (data, keyframe) = encoder.encode_i420(&frame).expect("Encode");
-        assert_ne!(data, b"");
-        assert!(keyframe);
+        let chunk = encoder.encode_i420(&frame).expect("Encode");
+        assert_ne!(chunk.data, b"");
+        assert!(chunk.keyframe);
+        assert_eq!(chunk.codec, VideoCodec::H264);
     }
 }

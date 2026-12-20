@@ -30,7 +30,9 @@ use echo_media::video::{
     DecodedPicture, EncodedPicture, I420, KeyframeCooldown, VideoQuality, VideoSize, i420_to_bgra,
 };
 use echo_media::voice::PictureClock as _;
-use echo_protocol::{AudioTrackDto, CinemaActionDto, CinemaCommand, CinemaStateDto, StreamKind};
+use echo_protocol::{
+    AudioTrackDto, CinemaActionDto, CinemaCommand, CinemaStateDto, StreamKind, VideoCodec,
+};
 use gpui_kit::RenderImage;
 use parking_lot::Mutex;
 
@@ -1013,9 +1015,14 @@ impl PlaybackLoop<'_> {
             .stamp_of(Duration::from_millis(frame.pts_ms));
         let w = u16::try_from(frame.width).unwrap_or(u16::MAX);
         let h = u16::try_from(frame.height).unwrap_or(u16::MAX);
-        let queued = self
-            .uplink
-            .send_at(stamp, &frame.encoded.data, frame.encoded.keyframe, w, h);
+        let queued = self.uplink.send_at(
+            stamp,
+            VideoCodec::H264,
+            &frame.encoded.data,
+            frame.encoded.keyframe,
+            w,
+            h,
+        );
         if queued == Queued::Dropped && self.drop_cooldown.on_drop(Instant::now()) {
             self.ctrl.request_keyframe();
         }

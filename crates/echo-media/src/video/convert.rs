@@ -480,6 +480,108 @@ pub fn i420_to_nv12_into(src: &I420, out: &mut Vec<u8>) {
     }
 }
 
+/// Geliehene NV12-Ebenen fuer Wandlung ohne Umzug.
+#[derive(Clone, Copy)]
+struct Nv12Planes<'a> {
+    width: usize,
+    y: &'a [u8],
+    uv: &'a [u8],
+}
+
+/// Wandelt ein semi-planares `NV12`-Bild (`Y` gefolgt von verschraenktem `UV`,
+/// Ausgabe von Hardware-Decodern) nach BT.601 direkt in den wiederverwendbaren
+/// BGRA-Puffer `out`.
+pub fn nv12_to_bgra_into(width: usize, height: usize, nv12: &[u8], out: &mut Vec<u8>) {
+    let y_len = width * height;
+    let uv_row_bytes = width.div_ceil(2) * 2;
+    let uv_len = height.div_ceil(2) * uv_row_bytes;
+    if width == 0 || height == 0 || nv12.len() < y_len + uv_len {
+        out.clear();
+        return;
+    }
+    let needed = width * height * BYTES_PER_PIXEL;
+    out.resize(needed, 0);
+    let (y, uv) = nv12.split_at(y_len);
+    let planes = Nv12Planes {
+        width,
+        y,
+        uv: &uv[..uv_len],
+    };
+    if width * height >= PARALLEL_CONVERT_PIXELS
+        && let Some(pool) = convert_pool()
+    {
+        let strip_rows = (height.div_ceil(CONVERT_STRIPS) + 1) & !1;
+        let row_bytes = width * BYTES_PER_PIXEL;
+        pool.scope(|scope| {
+            let mut y_start = 0;
+            for dst_strip in out.chunks_mut(strip_rows * row_bytes) {
+                let rows = dst_strip.len() / row_bytes;
+                let y_end = (y_start + rows).min(height);
+                scope.spawn(move |_| {
+                    nv12_rows_to_bgra(planes, y_start..y_end, dst_strip);
+                });
+                y_start = y_end;
+            }
+        });
+    } else {
+        nv12_rows_to_bgra(planes, 0..height, out);
+    }
+}
+
+#[allow(
+    clippy::many_single_char_names,
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss
+)]
+fn nv12_rows_to_bgra(picture: Nv12Planes<'_>, rows: std::ops::Range<usize>, dst: &mut [u8]) {
+    let width = picture.width;
+    let uv_row_bytes = width.div_ceil(2) * 2;
+    let row_bytes = width * BYTES_PER_PIXEL;
+
+    for (local_y, y) in rows.enumerate() {
+        let y_row = &picture.y[y * width..y * width + width];
+        let c_off = (y / 2) * uv_row_bytes;
+        let uv_row = &picture.uv[c_off..c_off + uv_row_bytes];
+        let dst_row = &mut dst[local_y * row_bytes..local_y * row_bytes + row_bytes];
+
+        let (dst_pairs, dst_rem) = dst_row.as_chunks_mut::<{ BYTES_PER_PIXEL * 2 }>();
+        let (y_pairs, y_rem) = y_row.as_chunks::<2>();
+        let (uv_pairs, _) = uv_row.as_chunks::<2>();
+        for ((dst_pair, y_pair), &[u, v]) in dst_pairs.iter_mut().zip(y_pairs).zip(uv_pairs) {
+            let d = i32::from(u) - 128;
+            let e = i32::from(v) - 128;
+            let b_add = 516 * d + 128;
+            let g_add = -100 * d - 208 * e + 128;
+            let r_add = 409 * e + 128;
+
+            let c0 = 298 * (i32::from(y_pair[0]) - 16);
+            dst_pair[0] = ((c0 + b_add) >> 8).clamp(0, 255) as u8;
+            dst_pair[1] = ((c0 + g_add) >> 8).clamp(0, 255) as u8;
+            dst_pair[2] = ((c0 + r_add) >> 8).clamp(0, 255) as u8;
+            dst_pair[3] = u8::MAX;
+
+            let c1 = 298 * (i32::from(y_pair[1]) - 16);
+            dst_pair[4] = ((c1 + b_add) >> 8).clamp(0, 255) as u8;
+            dst_pair[5] = ((c1 + g_add) >> 8).clamp(0, 255) as u8;
+            dst_pair[6] = ((c1 + r_add) >> 8).clamp(0, 255) as u8;
+            dst_pair[7] = u8::MAX;
+        }
+
+        if let (Some(&y_last), Some(dst_last)) = (y_rem.first(), dst_rem.get_mut(..BYTES_PER_PIXEL))
+        {
+            let u = uv_row[uv_row_bytes - 2];
+            let v = uv_row[uv_row_bytes - 1];
+            let d = i32::from(u) - 128;
+            let e = i32::from(v) - 128;
+            let c = 298 * (i32::from(y_last) - 16);
+            dst_last[0] = ((c + 516 * d + 128) >> 8).clamp(0, 255) as u8;
+            dst_last[1] = ((c - 100 * d - 208 * e + 128) >> 8).clamp(0, 255) as u8;
+            dst_last[2] = ((c + 409 * e + 128) >> 8).clamp(0, 255) as u8;
+            dst_last[3] = u8::MAX;
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -638,5 +740,34 @@ mod tests {
         i420_to_nv12_into(&yuv, &mut nv12);
         assert_eq!(nv12.as_ptr(), ptr);
         assert_eq!(nv12.capacity(), cap);
+    }
+
+    #[test]
+    fn nv12_to_bgra_into_matches_i420_for_small_and_parallel_sizes() {
+        for (w, h) in [(4u32, 4u32), (640, 360)] {
+            let color = [40, 120, 200, 255];
+            let src = solid(w, h, color);
+            let mut yuv = I420::black(w as usize, h as usize);
+            bgra_to_i420(
+                &Bgra {
+                    width: w,
+                    height: h,
+                    data: &src,
+                },
+                &mut yuv,
+            );
+            let expected = i420_to_bgra(&yuv);
+            let mut nv12 = Vec::new();
+            i420_to_nv12_into(&yuv, &mut nv12);
+            let mut actual = Vec::new();
+            nv12_to_bgra_into(w as usize, h as usize, &nv12, &mut actual);
+            assert_eq!(actual, expected);
+            let ptr = actual.as_ptr();
+            nv12_to_bgra_into(w as usize, h as usize, &nv12, &mut actual);
+            assert_eq!(actual.as_ptr(), ptr);
+        }
+        let mut short = vec![1, 2, 3];
+        nv12_to_bgra_into(4, 4, &[0; 4], &mut short);
+        assert!(short.is_empty());
     }
 }

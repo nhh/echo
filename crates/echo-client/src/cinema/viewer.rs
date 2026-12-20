@@ -11,7 +11,8 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender};
 use std::time::{Duration, Instant};
 
 use echo_core::{ReceivedVideo, Session};
-use echo_media::video::{KeyframeGate, VideoDecoder};
+use echo_devices::video::ScreenDecoder;
+use echo_media::video::KeyframeGate;
 use gpui_kit::RenderImage;
 use parking_lot::Mutex;
 
@@ -346,7 +347,7 @@ fn decode_and_present(
     session: &Session,
     wake: &WakeCell,
 ) {
-    let mut decoder = VideoDecoder::default();
+    let mut decoder = ScreenDecoder::new();
     let mut gate = KeyframeGate::default();
     let mut presenter = Presenter::default();
 
@@ -390,16 +391,17 @@ fn handle_work(
     work: Work,
     shared: &Shared,
     session: &Session,
-    decoder: &mut VideoDecoder,
+    decoder: &mut ScreenDecoder,
     gate: &mut KeyframeGate,
     presenter: &mut Presenter,
 ) {
     if shared.restart_pending.swap(false, Ordering::AcqRel) {
-        *decoder = VideoDecoder::default();
+        decoder.reset();
         gate.restart();
         presenter.clear();
     }
     if shared.gap_pending.swap(false, Ordering::AcqRel) {
+        decoder.signal_data_loss();
         gate.broken();
     }
     let Work::Frame(video) = work else {
@@ -415,7 +417,7 @@ fn handle_work(
     if !decode {
         return;
     }
-    match decoder.decode(&video.payload) {
+    match decoder.decode(video.codec, &video.payload) {
         Ok(Some(picture)) => {
             if let Some(image) = into_render_image(picture) {
                 presenter.push(ReadyFrame {
@@ -426,7 +428,10 @@ fn handle_work(
             }
         }
         Ok(None) => {}
-        Err(_) => gate.broken(),
+        Err(_) => {
+            decoder.signal_data_loss();
+            gate.broken();
+        }
     }
 }
 

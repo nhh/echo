@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicBool, AtomicU16, AtomicU32, Ordering};
 use std::time::Instant;
 
 use bytes::{Bytes, BytesMut};
-use echo_protocol::{FrameKind, Message, StreamKind, VideoFrame, VoiceFrame};
+use echo_protocol::{FrameKind, Message, StreamKind, VideoCodec, VideoFrame, VoiceFrame};
 use parking_lot::Mutex;
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
@@ -58,6 +58,7 @@ pub struct ReceivedVideo {
     pub sequence: u32,
     pub timestamp_ms: u32,
     pub keyframe: bool,
+    pub codec: VideoCodec,
     pub width: u16,
     pub height: u16,
     /// Eine Access Unit in Annex B.
@@ -103,9 +104,16 @@ impl VideoUplink {
 
     /// Reiht ein kodiertes Bild ein; blockiert nie, darf vom Encoder-Thread
     /// gerufen werden.
-    pub fn send(&self, payload: &[u8], keyframe: bool, width: u16, height: u16) -> Queued {
+    pub fn send(
+        &self,
+        codec: VideoCodec,
+        payload: &[u8],
+        keyframe: bool,
+        width: u16,
+        height: u16,
+    ) -> Queued {
         let timestamp_ms = u32::try_from(self.started.elapsed().as_millis()).unwrap_or(u32::MAX);
-        self.send_at(timestamp_ms, payload, keyframe, width, height)
+        self.send_at(timestamp_ms, codec, payload, keyframe, width, height)
     }
 
     /// Reiht ein kodiertes Bild mit festem Zeitstempel ein (z. B. FilmClock
@@ -113,6 +121,7 @@ impl VideoUplink {
     pub fn send_at(
         &self,
         timestamp_ms: u32,
+        codec: VideoCodec,
         payload: &[u8],
         keyframe: bool,
         width: u16,
@@ -123,6 +132,7 @@ impl VideoUplink {
             sequence: self.sequence.fetch_add(1, Ordering::Relaxed),
             timestamp_ms,
             keyframe,
+            codec,
             width,
             height,
             payload,
@@ -275,6 +285,7 @@ impl Session {
             sequence: frame.sequence,
             timestamp_ms: frame.timestamp_ms,
             keyframe: frame.keyframe,
+            codec: frame.codec,
             width: frame.width,
             height: frame.height,
             payload,

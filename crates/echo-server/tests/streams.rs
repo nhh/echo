@@ -45,6 +45,7 @@ impl Media {
             sequence,
             timestamp_ms: sequence * 33,
             keyframe,
+            codec: echo_protocol::VideoCodec::H264,
             width: 64,
             height: 36,
             payload: b"h264",

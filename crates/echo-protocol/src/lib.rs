@@ -28,6 +28,6 @@ pub use messages::{
     ReactionDto, ReactorDto, Role, ShapeDto, StreamDto, StreamKind,
 };
 pub use rights::Rights;
-pub use video_frame::VideoFrame;
+pub use video_frame::{VideoCodec, VideoFrame};
 pub use voice_frame::{FrameKind, VoiceFrame};
 pub use wire::Wire;

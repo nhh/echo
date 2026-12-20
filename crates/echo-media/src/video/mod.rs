@@ -11,6 +11,8 @@ mod quality;
 pub use codec::{
     DecodedPicture, EncodedPicture, VideoDecoder, VideoEncoder, VideoError, is_keyframe,
 };
-pub use convert::{Bgra, I420, bgra_to_i420, i420_to_bgra, i420_to_bgra_into, i420_to_nv12_into};
+pub use convert::{
+    Bgra, I420, bgra_to_i420, i420_to_bgra, i420_to_bgra_into, i420_to_nv12_into, nv12_to_bgra_into,
+};
 pub use flow::{DROP_KEYFRAME_COOLDOWN, KEYFRAME_RETRY, KeyframeCooldown, KeyframeGate};
 pub use quality::{FRAME_RATES, KEYFRAME_INTERVAL, STANDARD_FPS, VideoQuality, VideoSize, bitrate};

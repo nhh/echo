@@ -2168,6 +2168,7 @@ version = "0.4.9"
 dependencies = [
  "cpal",
  "echo-media",
+ "echo-protocol",
  "gpu-video",
  "proptest",
  "thiserror 2.0.21",

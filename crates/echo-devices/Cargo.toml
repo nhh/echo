@@ -11,6 +11,7 @@ publish.workspace = true
 
 [dependencies]
 echo-media.workspace = true
+echo-protocol.workspace = true
 thiserror.workspace = true
 
 # Nur Windows: Process Loopback und Bildschirmaufnahme; anderswo `Unsupported`.
