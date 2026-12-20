@@ -1094,40 +1094,38 @@ impl Render for ChatPane {
                     .pt_2()
                     .child(upload_progress::render("chat-upload", progress, cx))
             }))
+            // Schwebt wie die Command-Bar unter dem Baum und liegt mit ihr
+            // auf einer Linie (echo-348).
             .child(
-                h_flex()
-                    .min_h(px(layout::BAR_FOOTER_H))
-                    .flex_none()
-                    .items_end()
-                    .px(inset)
-                    .py_3()
-                    .gap_2()
-                    .border_t_1()
-                    .border_color(cx.theme().border)
-                    .child(
-                        Button::new("image")
-                            .ghost()
-                            .mb_0p5()
-                            .icon(IconName::ImagePlus)
-                            .tooltip(t!("ui_chat.send_image"))
-                            .on_click(cx.listener(|_, _, _, cx| Self::pick_images(cx))),
-                    )
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .capture_action(cx.listener(|_, _: &Paste, _, cx| Self::paste(cx)))
-                            .child(Textarea::new(&self.input)),
-                    )
-                    .child(
-                        Button::new("send")
-                            .primary()
-                            .mb_0p5()
-                            .icon(IconName::SendHorizontal)
-                            .tooltip(t!("ui_chat.send"))
-                            .disabled(!has_text)
-                            .on_click(cx.listener(|this, _, window, cx| this.send(window, cx))),
-                    ),
+                layout::floating_bar_slot().child(
+                    layout::floating_bar(cx)
+                        .items_end()
+                        .py_1p5()
+                        .child(
+                            Button::new("image")
+                                .ghost()
+                                .mb_0p5()
+                                .icon(IconName::ImagePlus)
+                                .tooltip(t!("ui_chat.send_image"))
+                                .on_click(cx.listener(|_, _, _, cx| Self::pick_images(cx))),
+                        )
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .capture_action(cx.listener(|_, _: &Paste, _, cx| Self::paste(cx)))
+                                .child(Textarea::new(&self.input).appearance(false)),
+                        )
+                        .child(
+                            Button::new("send")
+                                .primary()
+                                .mb_0p5()
+                                .icon(IconName::SendHorizontal)
+                                .tooltip(t!("ui_chat.send"))
+                                .disabled(!has_text)
+                                .on_click(cx.listener(|this, _, window, cx| this.send(window, cx))),
+                        ),
+                ),
             )
     }
 }

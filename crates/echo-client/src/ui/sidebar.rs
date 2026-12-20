@@ -16,7 +16,7 @@ use gpui_kit::component::{
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::{
     AnyElement, Context, IntoElement, ParentElement as _, Styled as _, Window, div,
-    prelude::FluentBuilder as _, px,
+    prelude::FluentBuilder as _,
 };
 
 use rust_i18n::t;
@@ -382,17 +382,9 @@ fn voice_buttons(me: &Me, cx: &mut Context<ClientView>) -> impl IntoElement {
 /// Knoepfe, die man im Spiel braucht. Als leicht erhabene Karte ueber den
 /// Kanaelen, damit sie vom Baum abgesetzt ist, ohne eine Linie zu ziehen.
 fn command_bar(me: &Me, cx: &mut Context<ClientView>) -> impl IntoElement {
-    div().flex_none().p(px(layout::COMMAND_BAR_INSET)).child(
-        h_flex()
-            .h(px(layout::COMMAND_BAR_H))
-            .px_2()
-            .gap_2()
+    layout::floating_bar_slot().child(
+        layout::floating_bar(cx)
             .items_center()
-            .rounded_lg()
-            .border_1()
-            .border_color(cx.theme().sidebar_border)
-            .bg(cx.theme().background)
-            .shadow_md()
             .child(user_avatar(&me.name, user_avatar::SMALL, cx))
             .child(identity(me, cx))
             .child(voice_buttons(me, cx)),

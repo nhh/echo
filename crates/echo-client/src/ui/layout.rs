@@ -154,6 +154,26 @@ pub(super) fn footer_bar(border: Hsla) -> Div {
         .border_color(border)
 }
 
+/// Schwebende Leiste unten (echo-348): Command-Bar unter dem Baum und
+/// Chat-Eingabe teilen Hoehe, Rand, Rundung und Schatten, damit sie auf
+/// einer Linie liegen. `slot` ist der Abstand zum Rand drumherum.
+pub(super) fn floating_bar_slot() -> Div {
+    div().flex_none().p(px(COMMAND_BAR_INSET))
+}
+
+/// Die Karte selbst, siehe [`floating_bar_slot`].
+pub(super) fn floating_bar(cx: &App) -> Div {
+    h_flex()
+        .min_h(px(COMMAND_BAR_H))
+        .px_2()
+        .gap_2()
+        .rounded_lg()
+        .border_1()
+        .border_color(cx.theme().sidebar_border)
+        .bg(cx.theme().background)
+        .shadow_md()
+}
+
 /// Einheitliche Karte mit Rahmen, Rundung, Hintergrund und Innenabstand
 /// (Timeline-Composer, Post-Karten).
 pub(super) fn card(cx: &App) -> Div {
