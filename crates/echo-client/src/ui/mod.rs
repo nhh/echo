@@ -4,6 +4,7 @@
 //! [`Client`]; was der Client meldet, zeigt sie, was der Nutzer tut, ruft
 //! sie dort auf. Gezeichnet wird nur, wenn die Session oder der Ton weckt.
 
+mod app_footer;
 mod approvals_dialog;
 mod channel_dialog;
 mod chat;
@@ -641,12 +642,14 @@ impl Render for ClientView {
 }
 
 impl ClientView {
+    /// Kanalkopf und Inhalt der gewaehlten App. Breit steht der Kopf in der
+    /// Top-Navigation, schmal ueber dem Inhalt (echo-348).
     fn connected_main(
         &mut self,
         snapshot: &echo_core::ServerSnapshot,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> gpui_kit::AnyElement {
+    ) -> (gpui_kit::AnyElement, gpui_kit::AnyElement) {
         self.chat
             .update(cx, |pane, cx| pane.sync(&self.client, window, cx));
         self.timeline_ui.sync_emojis(&self.client, cx);
@@ -696,13 +699,43 @@ impl ClientView {
         let actions =
             (self.feature == Feature::Files).then(|| files::header_actions(self, narrow, cx));
         let header = welcome::channel_header(snapshot, buttons, actions, narrow, cx);
-        let content = v_flex()
-            .flex_1()
-            .min_w_0()
+        // Die Apps fuellen ihren Platz mit `flex_1`; das greift nur in einer
+        // Flex-Spalte.
+        let body = v_flex()
+            .size_full()
             .min_h_0()
-            .child(header)
-            .child(body);
-        content.size_full().into_any_element()
+            .min_w_0()
+            .child(body)
+            .into_any_element();
+        (header.into_any_element(), body)
+    }
+
+    /// Breit oben ueber Baum und Inhalt (echo-348): links der Server, dann
+    /// der Kanal mit Streams und Mitgliedern, frei fliessend in einer Zeile.
+    fn top_nav(
+        &self,
+        snapshot: &echo_core::ServerSnapshot,
+        channel: Option<gpui_kit::AnyElement>,
+        cx: &mut Context<Self>,
+    ) -> gpui_kit::AnyElement {
+        let has_channel = channel.is_some();
+        h_flex()
+            .h(layout::bar_header_h(false))
+            .flex_none()
+            .w_full()
+            .items_center()
+            .border_b_1()
+            .border_color(cx.theme().border)
+            .bg(cx.theme().sidebar)
+            .child(
+                div()
+                    .flex_none()
+                    .max_w(px(MAX_SIDEBAR))
+                    .child(sidebar::server_block(self, snapshot, false, cx)),
+            )
+            .when(has_channel, |row| row.child(layout::header_divider(cx)))
+            .children(channel.map(|c| div().flex_1().min_w_0().child(c)))
+            .into_any_element()
     }
 
     /// Alles ausser der Bildansicht, die darueber liegt.
@@ -713,31 +746,52 @@ impl ClientView {
             || self.client.hosting_cinema()
             || self.client.sharing()
             || self.client.sharing_radio();
-        let main = if connected {
-            self.connected_main(&snapshot, window, cx)
+        let (channel_header, main) = if connected {
+            let (header, body) = self.connected_main(&snapshot, window, cx);
+            (Some(header), body)
         } else {
-            welcome::render(self.client.favorites(), cx).into_any_element()
+            (
+                None,
+                welcome::render(self.client.favorites(), cx).into_any_element(),
+            )
         };
         let width = window.viewport_size().width;
-        if crate::dock::is_narrow(f32::from(width)) {
+        let narrow = crate::dock::is_narrow(f32::from(width));
+        let footer = app_footer::render(
+            &self.client.server_info(&snapshot),
+            self.client.activity(),
+            narrow,
+            cx,
+        );
+        if narrow {
             let tabs = self.narrow_nav_bar(has_live_stream, cx);
-            return div()
+            let content = v_flex()
+                .size_full()
+                .min_h_0()
+                .children(channel_header.map(|header| {
+                    div()
+                        .border_b_1()
+                        .border_color(cx.theme().border)
+                        .child(header)
+                }))
+                .child(div().flex_1().min_h_0().child(main))
+                .into_any_element();
+            return v_flex()
                 .id("client")
                 .size_full()
                 .bg(cx.theme().background)
                 .text_color(cx.theme().foreground)
-                .child(sidebar::render(
+                .child(div().flex_1().min_h_0().child(sidebar::render(
                     self,
                     &snapshot,
-                    Some(sidebar::NarrowMain {
-                        tabs,
-                        content: main,
-                    }),
+                    Some(sidebar::NarrowMain { tabs, content }),
                     window,
                     cx,
-                ))
+                )))
+                .child(footer)
                 .into_any_element();
         }
+        let top = self.top_nav(&snapshot, channel_header, cx);
         let sidebar = sidebar::render(self, &snapshot, None, window, cx);
         let apps = connected.then(|| self.app_rail(has_live_stream, cx));
         let share = self.client.settings().tree_share;
@@ -751,28 +805,38 @@ impl ClientView {
             .text_color(cx.theme().foreground)
             .children(apps)
             .child(
-                div().flex_1().min_w_0().h_full().child(
-                    h_resizable("split")
-                        .on_resize(move |state, window, cx| {
-                            let total = f32::from(window.viewport_size().width);
-                            let Some(first) = state.read(cx).sizes().first().copied() else {
-                                return;
-                            };
-                            if total > 0.0 {
-                                let share = f64::from(f32::from(first) / total);
-                                // Das Fenster kann schon zu sein; dann gibt es nichts zu merken.
-                                let _ =
-                                    view.update(cx, |this, _| this.client.set_tree_share(share));
-                            }
-                        })
-                        .child(
-                            resizable_panel()
-                                .size(px(side))
-                                .size_range(px(MIN_SIDEBAR)..px(MAX_SIDEBAR))
-                                .child(sidebar),
-                        )
-                        .child(resizable_panel().child(div().size_full().child(main))),
-                ),
+                v_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .h_full()
+                    .child(top)
+                    .child(
+                        div().flex_1().min_h_0().w_full().child(
+                            h_resizable("split")
+                                .on_resize(move |state, window, cx| {
+                                    let total = f32::from(window.viewport_size().width);
+                                    let Some(first) = state.read(cx).sizes().first().copied()
+                                    else {
+                                        return;
+                                    };
+                                    if total > 0.0 {
+                                        let share = f64::from(f32::from(first) / total);
+                                        // Das Fenster kann schon zu sein; dann gibt es nichts zu merken.
+                                        let _ = view.update(cx, |this, _| {
+                                            this.client.set_tree_share(share);
+                                        });
+                                    }
+                                })
+                                .child(
+                                    resizable_panel()
+                                        .size(px(side))
+                                        .size_range(px(MIN_SIDEBAR)..px(MAX_SIDEBAR))
+                                        .child(sidebar),
+                                )
+                                .child(resizable_panel().child(div().size_full().child(main))),
+                        ),
+                    )
+                    .child(footer),
             )
             .into_any_element()
     }

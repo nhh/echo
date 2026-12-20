@@ -1,6 +1,7 @@
-//! Die Seitenleiste: oben der Server mit Status und Menue, direkt darunter
-//! die Knoepfe fuer Mikrofon, Ton, Abwesend und Einstellungen (echo-321),
-//! dann der Baum und ganz unten, wer man ist.
+//! Die Seitenleiste: der Kanalbaum und unten, immer sichtbar, die
+//! Command-Bar mit dem eigenen Namen und den Knoepfen fuer Mikrofon, Ton,
+//! Abwesend und Einstellungen (echo-348). Der Server-Block steht breit in
+//! der Top-Navigation, schmal oben in dieser Leiste.
 
 use echo_core::{ConnectionState, ServerSnapshot};
 use gpui_kit::assets::IconName;
@@ -14,7 +15,7 @@ use gpui_kit::component::{
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::{
     AnyElement, Context, IntoElement, ParentElement as _, Styled as _, Window, div,
-    prelude::FluentBuilder as _,
+    prelude::FluentBuilder as _, px,
 };
 
 use rust_i18n::t;
@@ -43,7 +44,6 @@ pub(super) fn render(
     window: &mut Window,
     cx: &mut Context<ClientView>,
 ) -> AnyElement {
-    let info = view.client.server_info(snapshot);
     let me = view.client.me(snapshot);
     // Ohne Verbindung gibt es keinen Baum; dann gleich die Favoriten.
     let connected = view.client.connected();
@@ -60,6 +60,7 @@ pub(super) fn render(
         }
         None => (None, super::tree::render(view, snapshot, window, cx)),
     };
+    let server = is_narrow.then(|| server_block(view, snapshot, true, cx));
     v_flex()
         .size_full()
         .bg(cx.theme().sidebar)
@@ -67,21 +68,32 @@ pub(super) fn render(
         .when(!is_narrow, |col| {
             col.border_r_1().border_color(cx.theme().sidebar_border)
         })
-        .child(header(
-            &info,
-            panel_state(view),
-            top_level_rights(snapshot),
-            manages_emojis(view, snapshot),
-            manages_approvals(view, snapshot),
-            view.client.pending_approvals(),
-            is_narrow,
-            cx,
-        ))
-        .child(action_bar(&me, !is_narrow || !connected, cx))
+        .children(server)
         .children(narrow_tabs)
         .child(div().flex_1().min_h_0().child(middle))
-        .child(self_bar(&me, cx))
+        .child(command_bar(&me, cx))
         .into_any_element()
+}
+
+/// Server mit Avatar, Name, Status und Menue: breit links in der
+/// Top-Navigation, schmal oben in der Seitenleiste.
+pub(super) fn server_block(
+    view: &ClientView,
+    snapshot: &ServerSnapshot,
+    narrow: bool,
+    cx: &mut Context<ClientView>,
+) -> AnyElement {
+    header(
+        &view.client.server_info(snapshot),
+        panel_state(view),
+        top_level_rights(snapshot),
+        manages_emojis(view, snapshot),
+        manages_approvals(view, snapshot),
+        view.client.pending_approvals(),
+        narrow,
+        cx,
+    )
+    .into_any_element()
 }
 
 /// Ob im schmalen Fenster der Kanalbaum oder die aktive App zu sehen ist.
@@ -298,18 +310,12 @@ fn identity(me: &Me, cx: &mut Context<ClientView>) -> impl IntoElement {
         })
 }
 
-/// Die Knoepfe direkt unter dem Server-Kopf (echo-321), linksbuendig ohne
-/// Luecken. Nur wenn darunter keine Mobile-Tableiste folgt, schliesst sie
-/// die Kopfzone mit einer Trennlinie ab.
-fn action_bar(me: &Me, bottom_border: bool, cx: &mut Context<ClientView>) -> impl IntoElement {
+/// Mikrofon, Ton, Abwesend und Einstellungen (echo-321), rechts in der
+/// Command-Bar.
+fn voice_buttons(me: &Me, cx: &mut Context<ClientView>) -> impl IntoElement {
     h_flex()
-        .px_3()
-        .pt_0p5()
-        .pb_2()
-        .gap_1()
-        .when(bottom_border, |row| {
-            row.border_b_1().border_color(cx.theme().sidebar_border)
-        })
+        .flex_none()
+        .gap_0p5()
         .child(
             Button::new("mic")
                 .ghost()
@@ -369,15 +375,23 @@ fn action_bar(me: &Me, bottom_border: bool, cx: &mut Context<ClientView>) -> imp
         )
 }
 
-/// Unten unter dem Baum, wie man es aus Sprachchats kennt: wer man ist.
-/// Ohne harte Oberkante, damit kein Linienversatz zur Chat-Eingabe entsteht.
-fn self_bar(me: &Me, cx: &mut Context<ClientView>) -> impl IntoElement {
-    h_flex()
-        .h(gpui_kit::px(layout::BAR_FOOTER_H))
-        .flex_none()
-        .items_center()
-        .px_3()
-        .gap_2p5()
-        .child(user_avatar(&me.name, user_avatar::SMALL, cx))
-        .child(identity(me, cx))
+/// Unten unter dem Baum und immer sichtbar (echo-348): wer man ist und die
+/// Knoepfe, die man im Spiel braucht. Als leicht erhabene Karte ueber den
+/// Kanaelen, damit sie vom Baum abgesetzt ist, ohne eine Linie zu ziehen.
+fn command_bar(me: &Me, cx: &mut Context<ClientView>) -> impl IntoElement {
+    div().flex_none().p(px(layout::COMMAND_BAR_INSET)).child(
+        h_flex()
+            .h(px(layout::COMMAND_BAR_H))
+            .px_2()
+            .gap_2()
+            .items_center()
+            .rounded_lg()
+            .border_1()
+            .border_color(cx.theme().sidebar_border)
+            .bg(cx.theme().background)
+            .shadow_md()
+            .child(user_avatar(&me.name, user_avatar::SMALL, cx))
+            .child(identity(me, cx))
+            .child(voice_buttons(me, cx)),
+    )
 }

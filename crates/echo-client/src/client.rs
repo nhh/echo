@@ -136,20 +136,26 @@ pub struct ServerInfo {
 }
 
 impl ServerInfo {
-    /// Die Zeile unter dem Namen des Servers.
+    /// Die Zeile unter dem Namen des Servers; den Ping zeigt der Footer
+    /// (echo-348).
     #[must_use]
     pub fn status(&self) -> String {
         match self.state {
             ConnectionState::Connecting => t!("client.connecting").into_owned(),
-            ConnectionState::Connected => match self.round_trip {
-                Some(rtt) => {
-                    let ms = rtt.as_millis().max(1);
-                    t!("client.status_ping", online = self.online, ms = ms).into_owned()
-                }
-                None => t!("client.status_online", online = self.online).into_owned(),
-            },
+            ConnectionState::Connected => {
+                t!("client.status_online", online = self.online).into_owned()
+            }
             ConnectionState::Disconnected => t!("client.disconnected").into_owned(),
         }
+    }
+
+    /// Die letzte Laufzeit zum Server in ganzen Millisekunden, nur verbunden.
+    #[must_use]
+    pub fn ping_ms(&self) -> Option<u128> {
+        (self.state == ConnectionState::Connected)
+            .then_some(self.round_trip)
+            .flatten()
+            .map(|rtt| rtt.as_millis().max(1))
     }
 }
 
@@ -1707,6 +1713,15 @@ impl Client {
             }
         }
         self
+    }
+
+    /// Was der Footer an laufenden Uebertragungen nennt (echo-348).
+    #[must_use]
+    pub fn activity(&self) -> crate::app_status::Activity {
+        crate::app_status::Activity {
+            images: crate::upload_batch::combined_all(&self.upload_batches),
+            files: self.transfers().len(),
+        }
     }
 
     /// Wie weit die Bilder fuer dieses Ziel sind; `None`, wenn dort nichts

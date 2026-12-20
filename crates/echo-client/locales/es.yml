@@ -196,7 +196,6 @@ ui_person_menu:
   ban_menu: Banear …
 client:
   connecting: Conectando …
-  status_ping: Conectado · %{online} en línea · %{ms} ms
   status_online: Conectado · %{online} en línea
   disconnected: Sin conexión
   image_unavailable: Imagen no disponible.
@@ -582,3 +581,9 @@ ui_upload:
   sending_one: "Enviando imagen …"
   sending_many: "Enviando imagen %{current} de %{total} …"
   failed: "%{n} fallidas"
+ui_footer:
+  connected: "Conectado"
+  ping: "Ping %{ms} ms"
+  images: "Imágenes %{done}/%{total}"
+  files_one: "1 transferencia"
+  files_many: "%{n} transferencias"

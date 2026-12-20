@@ -535,11 +535,18 @@ fn status_line_and_connect_defaults() {
         online: 3,
         round_trip: Some(Duration::from_micros(200)),
     };
-    assert_eq!(info.status(), "Verbunden · 3 online · 1 ms");
-    info.round_trip = None;
     assert_eq!(info.status(), "Verbunden · 3 online");
+    assert_eq!(
+        info.ping_ms(),
+        Some(1),
+        "unter einer Millisekunde zaehlt als 1"
+    );
+    info.round_trip = None;
+    assert_eq!(info.ping_ms(), None);
     info.state = ConnectionState::Connecting;
+    info.round_trip = Some(Duration::from_millis(30));
     assert_eq!(info.status(), "Verbinde …");
+    assert_eq!(info.ping_ms(), None, "ohne Verbindung kein Ping");
     info.state = ConnectionState::Disconnected;
     assert_eq!(info.status(), "Nicht verbunden");
 

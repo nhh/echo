@@ -24,6 +24,15 @@ pub(super) const BAR_HEADER_NARROW_H: f32 = 56.0;
 /// damit auch unten eine durchgehende Linie entsteht.
 pub(super) const BAR_FOOTER_H: f32 = 64.0;
 
+/// Hoehe der Command-Bar unten in der Seitenleiste (echo-348).
+pub(super) const COMMAND_BAR_H: f32 = 52.0;
+/// Abstand der Command-Bar zum Rand der Seitenleiste.
+pub(super) const COMMAND_BAR_INSET: f32 = 8.0;
+/// Hoehe des App-Footers: eine Zeile kleiner Schrift (echo-348).
+pub(super) const APP_FOOTER_H: f32 = 26.0;
+/// Groesse des Verbindungspunkts im Footer.
+pub(super) const STATUS_DOT: f32 = 7.0;
+
 /// Breite der senkrechten App-Leiste.
 pub(super) const APP_BAR_W: f32 = 52.0;
 /// Hoehe der waagerechten App-Leiste im schmalen Fenster.
@@ -122,17 +131,16 @@ pub(super) fn header_divider(cx: &App) -> Div {
         .bg(cx.theme().border)
 }
 
-/// Einheitliche Kopfleiste (Serverkopf und Kanalkopf): gleiche Hoehe,
-/// vertikaler Innenabstand und untere Trennlinie.
-pub(super) fn header_bar(narrow: bool, border: Hsla) -> Div {
+/// Einheitliche Kopfleiste: gleiche Hoehe und vertikaler Innenabstand. Die
+/// untere Linie zieht, wer die Leiste traegt: breit die Top-Navigation,
+/// schmal der Inhalt.
+pub(super) fn header_bar(narrow: bool) -> Div {
     h_flex()
         .h(bar_header_h(narrow))
         .flex_none()
         .py_1p5()
         .gap_3()
         .items_center()
-        .border_b_1()
-        .border_color(border)
 }
 
 /// Einheitliche Fussleiste (Eigenleiste und Dateifuss): feste Hoehe,

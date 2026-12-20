@@ -196,7 +196,6 @@ ui_person_menu:
   ban_menu: Bannen …
 client:
   connecting: Verbinde …
-  status_ping: Verbunden · %{online} online · %{ms} ms
   status_online: Verbunden · %{online} online
   disconnected: Nicht verbunden
   image_unavailable: Bild nicht verfügbar.
@@ -582,3 +581,9 @@ ui_upload:
   sending_one: "Bild wird gesendet …"
   sending_many: "Bild %{current} von %{total} wird gesendet …"
   failed: "%{n} fehlgeschlagen"
+ui_footer:
+  connected: "Verbunden"
+  ping: "Ping %{ms} ms"
+  images: "Bilder %{done}/%{total}"
+  files_one: "1 Übertragung"
+  files_many: "%{n} Übertragungen"

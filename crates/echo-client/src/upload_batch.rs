@@ -101,11 +101,17 @@ impl UploadBatch {
 /// nichts hochgeht.
 #[must_use]
 pub fn combined(batches: &[UploadBatch], target: UploadTarget) -> Option<BatchProgress> {
-    let mine: Vec<BatchProgress> = batches
-        .iter()
-        .filter(|b| b.target == target)
-        .map(UploadBatch::progress)
-        .collect();
+    sum(batches.iter().filter(|b| b.target == target))
+}
+
+/// Alle offenen Sendungen zusammen, fuer den Footer (echo-348).
+#[must_use]
+pub fn combined_all(batches: &[UploadBatch]) -> Option<BatchProgress> {
+    sum(batches.iter())
+}
+
+fn sum<'a>(batches: impl Iterator<Item = &'a UploadBatch>) -> Option<BatchProgress> {
+    let mine: Vec<BatchProgress> = batches.map(UploadBatch::progress).collect();
     if mine.is_empty() {
         return None;
     }
@@ -183,6 +189,8 @@ mod tests {
         assert!((chat.fraction - 0.25).abs() < 1e-6);
         assert_eq!(combined(&all, UploadTarget::Post).unwrap().total, 3);
         assert_eq!(combined(&all, UploadTarget::Comment(7)), None);
+        assert_eq!(combined_all(&all).unwrap().total, 7);
+        assert_eq!(combined_all(&[]), None);
         assert_eq!(all[2].target(), UploadTarget::Post);
     }
 }
