@@ -63,17 +63,21 @@ async fn first_key_owns_the_server_and_others_see_who_joins() {
 }
 
 #[tokio::test]
-async fn refuses_other_versions_with_a_readable_reason() {
+async fn refuses_other_versions_with_its_own_version() {
     let server = TestServer::start(settings());
     let (_endpoint, _connection, _send, mut recv) = open(server.address(), 1).await;
-    let Message::Reply {
-        ok: false,
-        error: Some(error),
+    let Message::Challenge {
+        nonce,
+        version,
+        app_version,
+        ..
     } = read(&mut recv).await.message
     else {
-        panic!("Ablehnung erwartet");
+        panic!("Challenge mit der Version des Servers erwartet");
     };
-    assert!(error.contains("Client ist älter"), "{error}");
+    assert_eq!(version, Wire::VERSION);
+    assert_eq!(app_version, env!("CARGO_PKG_VERSION"));
+    assert!(nonce.is_empty());
 }
 
 #[tokio::test]

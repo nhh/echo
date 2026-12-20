@@ -181,8 +181,12 @@ async fn challenge(
         Message::Open { version } => Some(version),
         _ => None,
     };
-    if version != Some(Wire::VERSION) {
-        refuse(send, recv, open.request_id, version_mismatch(version)).await?;
+    let Some(version) = version else {
+        refuse(send, recv, open.request_id, not_a_client()).await?;
+        return Ok(None);
+    };
+    if version != Wire::VERSION {
+        refuse_version(state, send, recv, open.request_id).await?;
         return Ok(None);
     }
 
@@ -310,21 +314,46 @@ async fn refuse(
     Ok(())
 }
 
-/// Sagt, welche Seite aelter ist und was zu tun ist; der Nutzer sieht den
-/// Text unveraendert im Client.
-fn version_mismatch(client: Option<u32>) -> String {
-    let server = format!(
-        "Der Server spricht Protokoll {} (echo-server {SERVER_VERSION})",
+/// Der Nutzer sieht den Text unveraendert im Client.
+fn not_a_client() -> String {
+    format!(
+        "Der Server spricht Protokoll {} (echo-server {SERVER_VERSION}). Der Client hat sich nicht als echo-Client gemeldet.",
         Wire::VERSION
-    );
-    match client {
-        None => format!("{server}. Der Client hat sich nicht als echo-Client gemeldet."),
-        Some(version) if version < Wire::VERSION => format!(
-            "{server}, der Client Protokoll {version}. Der Client ist älter — bitte aktualisieren."
-        ),
-        Some(version) => format!(
-            "{server}, der Client Protokoll {version}. Der Server ist älter — bitte den Server aktualisieren."
-        ),
+    )
+}
+
+/// Lehnt eine andere Protokollversion mit einer `Challenge` ab statt mit
+/// Text (echo-358): `Open`, `Challenge` und `Reply` sind eingefroren, also
+/// liest jeder Client daraus Version und App-Version des Servers und kann
+/// anbieten, genau diese zu installieren. Die leere Nonce nimmt der Server
+/// nie an; danach legt er auf wie bei [`refuse`].
+async fn refuse_version(
+    state: &ServerState,
+    send: &mut quinn::SendStream,
+    recv: &mut quinn::RecvStream,
+    request_id: u32,
+) -> Result<(), ConnectionError> {
+    let challenge = Envelope {
+        request_id,
+        message: version_challenge(state),
+    };
+    write_message(send, &challenge).await?;
+    let _ = send.finish();
+    let _ = tokio::time::timeout(REFUSAL_GRACE, async {
+        let mut rest = [0u8; 64];
+        while let Ok(Some(_)) = recv.read(&mut rest).await {}
+    })
+    .await;
+    Ok(())
+}
+
+fn version_challenge(state: &ServerState) -> Message {
+    Message::Challenge {
+        nonce: String::new(),
+        server_name: state.server_name(),
+        version: Wire::VERSION,
+        app_version: SERVER_VERSION.into(),
+        needs_password: state.needs_password(),
     }
 }
 
@@ -860,10 +889,8 @@ mod tests {
     }
 
     #[test]
-    fn version_mismatch_says_which_side_is_older() {
-        assert!(version_mismatch(None).contains("nicht als echo-Client"));
-        assert!(version_mismatch(Some(1)).contains("Client ist älter"));
-        assert!(version_mismatch(Some(Wire::VERSION + 1)).contains("Server ist älter"));
+    fn strangers_are_told_they_are_no_echo_client() {
+        assert!(not_a_client().contains("nicht als echo-Client"));
     }
 
     #[test]
