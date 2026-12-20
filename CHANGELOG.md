@@ -2,6 +2,105 @@
 
 All notable changes to **echo** are documented in this file.
 
+## v0.6.0 — 2026-12-20
+
+Sends many images as one chat message without timeouts, shows how far image uploads are, and reworks the main layout into a single top navigation, a sticky command bar and a small app footer. **Wire version `34` → `35`: update server and clients together.**
+
+### TL;DR
+
+- **40 images, one message:** images go up one after another and appear together as one message with text, instead of 40 single messages where many timed out.
+- **Upload progress:** chat, new post and comment box show "Image 13 of 40", failures and a bar over all images.
+- **Cinema like YouTube:** the movie controls lie in the picture and fade out when the mouse rests.
+- **New layout:** one top navigation (server, channel, streams, members), the voice buttons in a command bar at the bottom of the tree, and an app footer with connection, live ping, transfers and version.
+
+### Summary of Changes
+
+- **Chat Albums (`protocol`, `server`, `storage`, `session`, `ui`)**
+  - Uploading many chat images no longer starts all uploads at once; each upload ticket is fetched only when its upload starts, so none expires after 60 s.
+  - The server holds uploaded images until the client sends one `SendChat` naming them; text and up to 50 images form a single message (more are split into several). A refused image drops out with its file name, the rest still appears.
+  - The archive keeps the first image in `messages.image` and the others in the new `message_images` table, so existing archives open unchanged.
+  - The chat shows such a message as text above an image grid with "+N"; a click opens the viewer and pages through all images.
+  - `WIRE_VERSION` is now `35` (echo-345).
+- **Upload Progress (`ui`)**
+  - Above the chat input, the post composer and the comment box: spinner, "Image 13 of 40 is being sent …", failures in red and a progress bar across all images. The duplicate "28 images are being sent …" placeholder is gone (echo-346).
+- **Cinema Controls as Overlay (`ui`)**
+  - The movie transport bar (seek, play/pause, skip, audio track, volume, pop-out, fullscreen) now lies inside the video like on YouTube and fades out 2.5 s after the mouse stops moving over the picture; it stays while hovered or paused. Fullscreen already worked this way. In the narrow window the video runs edge to edge (echo-352).
+- **Layout Rework (`ui`)**
+  - **Top navigation:** server block (avatar, name, status, menu) and channel header (name, path, streams, members) share one row above tree and content, with room for dropdowns such as the upcoming notification bell. Both halves are the heads of the splitter's two columns, so the divider is the tree's own edge and moves with it.
+  - **Command bar:** own avatar and name plus microphone, sound, away and settings sit together in a raised card at the bottom of the channel tree, always visible. The separate button row at the top and the name row at the bottom are gone. The chat input uses the same floating card (height, border, radius, shadow) and lines up with it.
+  - **App footer:** one line of small text below everything: connection dot, live ping, running image uploads and file transfers, a text of the active app (Files: used storage) and the client version. The ping moved there from the server status line; the storage bar left the files view, which now shows a bottom strip only while a transfer runs.
+  - **Welcome page:** without a connection there is no tree, server block or command bar any more, only the favorites, a settings button and the footer. "Not connected" is gone from the server header, the command bar and the footer.
+  - **Narrow window (400 px):** server on top, tabs, the same command bar at the bottom and a compact footer with the ping only (echo-348).
+
+### Before / After Detail Comparisons
+
+#### Desktop Chat: Top Navigation, Command Bar, App Footer and Albums
+Server and channel share one top row, the voice buttons move into the command bar at the bottom of the tree, and the new footer shows connection and ping. Jaina's three screenshots arrive as one message with text and an image grid.
+
+| Before | After |
+| :---: | :---: |
+| ![Desktop chat before the layout rework](docs/changelog/v0.6.0/chat-desktop-before.png) | ![Desktop chat with top navigation, command bar, app footer and an album message](docs/changelog/v0.6.0/chat-desktop-after.png) |
+
+#### Desktop Timeline
+The timeline keeps its content; the channel header joins the top navigation and the command bar and footer frame the window.
+
+| Before | After |
+| :---: | :---: |
+| ![Desktop timeline before the layout rework](docs/changelog/v0.6.0/timeline-desktop-before.png) | ![Desktop timeline after the layout rework](docs/changelog/v0.6.0/timeline-desktop-after.png) |
+
+#### Desktop Files and Cinema
+Files actions and the stream button stay on the right of the top navigation; the used storage moves from the files view into the footer. The cinema stage keeps its full height above the footer.
+
+| Before (Files) | After (Files) |
+| :---: | :---: |
+| ![Desktop files before](docs/changelog/v0.6.0/dateien-desktop-before.png) | ![Desktop files after](docs/changelog/v0.6.0/dateien-desktop-after.png) |
+
+| Before (Cinema) | After (Cinema) |
+| :---: | :---: |
+| ![Desktop cinema before](docs/changelog/v0.6.0/kino-desktop-before.png) | ![Desktop cinema with controls as overlay in the video](docs/changelog/v0.6.0/kino-desktop-after.png) |
+
+| Before (Narrow Cinema) | After (Narrow Cinema) |
+| :---: | :---: |
+| ![Narrow cinema before](docs/changelog/v0.6.0/kino-mobile-before.png) | ![Narrow cinema edge to edge with overlay controls](docs/changelog/v0.6.0/kino-mobile-after.png) |
+
+#### Welcome (Not Connected)
+Without a connection the empty tree, server block and command bar disappear; only the favorites, a settings button and the footer with the version remain.
+
+| Before | After |
+| :---: | :---: |
+| ![Desktop welcome before](docs/changelog/v0.6.0/getrennt-desktop-before.png) | ![Desktop welcome after](docs/changelog/v0.6.0/getrennt-desktop-after.png) |
+
+| Before (Narrow) | After (Narrow) |
+| :---: | :---: |
+| ![Narrow welcome before](docs/changelog/v0.6.0/getrennt-mobile-before.png) | ![Narrow welcome after](docs/changelog/v0.6.0/getrennt-mobile-after.png) |
+
+#### Narrow Window: Command Bar and Compact Footer
+The button row under the server header is gone; the command bar sits at the bottom, the footer shows the ping.
+
+| Before (Channel Tree) | After (Channel Tree) |
+| :---: | :---: |
+| ![Narrow channel tree before](docs/changelog/v0.6.0/tree-mobile-before.png) | ![Narrow channel tree after](docs/changelog/v0.6.0/tree-mobile-after.png) |
+
+| Before (Chat) | After (Chat) |
+| :---: | :---: |
+| ![Narrow chat before](docs/changelog/v0.6.0/chat-mobile-before.png) | ![Narrow chat after](docs/changelog/v0.6.0/chat-mobile-after.png) |
+
+| Before (Timeline) | After (Timeline) |
+| :---: | :---: |
+| ![Narrow timeline before](docs/changelog/v0.6.0/timeline-mobile-before.png) | ![Narrow timeline after](docs/changelog/v0.6.0/timeline-mobile-after.png) |
+
+#### New: Upload Progress
+40 images going up as one message: image 13 is on its way, one failed, the bar covers all of them. The footer sums it up as "Images 12/40".
+
+| Desktop | Narrow |
+| :---: | :---: |
+| ![Upload progress above the chat input on desktop](docs/changelog/v0.6.0/senden-desktop.png) | ![Upload progress above the chat input in the narrow window](docs/changelog/v0.6.0/senden-mobile.png) |
+
+### Known Limitations
+
+- The footer does not show voice jitter and packet loss yet (echo-349), and clicking it opens no details yet.
+- The notification bell in the top navigation follows with the notification center (echo-350); the approvals button stays in the channel header until then.
+
 ## v0.5.1 — 2026-12-20
 
 Server-only fix. Clients of v0.5.0 keep working; wire version stays `34`.
