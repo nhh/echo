@@ -294,29 +294,37 @@ async fn keyframe_requests_reach_the_sender_at_most_twice_a_second() {
 }
 
 #[tokio::test]
-async fn radio_reaches_listeners_and_its_owner_over_both_ways() {
+async fn radio_reaches_listeners_over_both_ways_but_not_its_owner() {
     let server = TestServer::start(settings());
     let mut alice = connect(&server, Login::named("Alice")).await.unwrap();
     let mut bob = connect(&server, Login::named("Bob")).await.unwrap();
     let (id, media) = start_stream(&mut alice, server.address(), StreamKind::Radio).await;
     started(&mut bob).await;
 
-    // Der Besitzer hoert immer mit, die anderen erst, wenn sie reinhoeren.
+    // Niemand hoert, bevor er reinhoert; der Besitzer hoert seinen Ton
+    // lokal und bekommt ihn nie zurueck (echo-343).
     media.send_sound(1).await;
-    assert_eq!(sound(&alice, TIMEOUT).await, Some((id, 1)));
     assert_eq!(sound(&bob, QUIET).await, None);
+    assert_eq!(sound(&alice, QUIET).await, None);
 
     bob.ask(Message::WatchStream { stream_id: id })
         .await
         .unwrap();
     media.send_sound(2).await;
     assert_eq!(sound(&bob, TIMEOUT).await, Some((id, 2)));
-    assert_eq!(sound(&alice, TIMEOUT).await, Some((id, 2)));
+    alice
+        .ask(Message::WatchStream { stream_id: id })
+        .await
+        .unwrap();
 
     // Als Datagramm ueber die Steuerverbindung, mit der Kennung des Streams.
     alice.connection.send_datagram(music(id, 3).into()).unwrap();
     assert_eq!(sound(&bob, TIMEOUT).await, Some((id, 3)));
-    assert_eq!(sound(&alice, TIMEOUT).await, Some((id, 3)));
+    assert_eq!(
+        sound(&alice, QUIET).await,
+        None,
+        "auch als Zuhoerer kein Rueckweg"
+    );
 
     // Fremde Streams und erfundene Kennungen kommen nicht durch.
     bob.connection.send_datagram(music(id, 4).into()).unwrap();
@@ -339,7 +347,6 @@ async fn radio_reaches_listeners_and_its_owner_over_both_ways() {
     bob.event(|m| matches!(m, Message::ClientChanged { client } if client.output_muted))
         .await;
     media.send_sound(6).await;
-    assert_eq!(sound(&alice, TIMEOUT).await, Some((id, 6)));
     assert_eq!(sound(&bob, QUIET).await, None);
 
     // Nach dem Ende kommt auch ueber Datagramme nichts mehr.

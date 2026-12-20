@@ -158,14 +158,16 @@ impl MediaStream {
     }
 
     /// Bekommt `member` diesen Ton? Filmton bekommen alle Zuschauer (inkl.
-    /// Host fuer seine Netz-Vorschau), Bildschirmton nur fremde Zuschauer
-    /// (kein lokales Echo beim Sender), Radio alle Zuhoerer und immer der
-    /// Besitzer: er soll hoeren, was ankommt.
+    /// Host fuer seine Netz-Vorschau, dort laeuft der Film sonst stumm).
+    /// Bildschirm- und Radioton nur fremde Zuhoerer: der Sender hoert seinen
+    /// System- oder Programmton schon lokal, ein Rueckweg waere ein Echo
+    /// mit Netzverzoegerung (echo-343).
     #[must_use]
     pub(crate) fn wants_sound(&self, viewers: &HashSet<u16>, member: u16) -> bool {
         match self.kind {
-            StreamKind::Radio => viewers.contains(&member) || member == self.owner,
-            StreamKind::Screen => member != self.owner && viewers.contains(&member),
+            StreamKind::Radio | StreamKind::Screen => {
+                member != self.owner && viewers.contains(&member)
+            }
             StreamKind::Kino => viewers.contains(&member),
         }
     }
@@ -437,7 +439,7 @@ mod tests {
     }
 
     #[test]
-    fn sound_goes_to_viewers_and_the_radio_owner() {
+    fn sound_goes_to_viewers_but_never_back_to_a_radio_or_screen_owner() {
         let mut registry = StreamRegistry::default();
         issue(&mut registry, "r", 7, StreamKind::Radio);
         issue(&mut registry, "k", 8, StreamKind::Kino);
@@ -446,7 +448,8 @@ mod tests {
         let kino = registry.start(registry.pending["k"].clone(), 3);
         let screen = registry.start(registry.pending["s"].clone(), 3);
         let viewers = HashSet::from([1, 2]);
-        assert!(radio.wants_sound(&viewers, 1));
+        // Besitzer ist 1: er hoert seinen Ton lokal, auch als Zuhoerer kein Rueckweg.
+        assert!(!radio.wants_sound(&viewers, 1));
         assert!(radio.wants_sound(&viewers, 2));
         assert!(!radio.wants_sound(&viewers, 3));
         // Eigene Kino-Vorschau bekommt Filmton ueber das Netz; fremde Zuschauer auch.
