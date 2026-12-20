@@ -14,7 +14,7 @@ use gpui_kit::RenderImage;
 use super::sender::{Sharing, StartConfig};
 use super::viewer::Viewer;
 use super::{Screen, ScreenChoice};
-use crate::cinema::CinemaAudioOut;
+use crate::cinema::{CinemaAudioOut, CinemaPictureClock};
 use crate::stream_stats::StreamStats;
 use crate::stream_subscription::StreamSubscription;
 use crate::voice::WakeCell;
@@ -58,10 +58,13 @@ impl LiveScreen {
         session: Session,
         runtime: tokio::runtime::Handle,
         audio_out: Arc<dyn CinemaAudioOut>,
+        clock: Arc<CinemaPictureClock>,
         wake: Arc<WakeCell>,
     ) -> Self {
         let (errors, error_inbox) = mpsc::channel();
-        let viewer = Viewer::new(&session, Arc::clone(&wake));
+        // Dieselbe Bild-Uhr wie im Kino: die Buehne zeigt immer nur einen
+        // Stream, und nach ihm richtet sich der Ton (echo-360).
+        let viewer = Viewer::new(&session, clock, Arc::clone(&wake));
         let subscription = StreamSubscription::new(
             StreamKind::Screen,
             session.clone(),

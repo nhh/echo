@@ -138,6 +138,7 @@ fn run(args: &Args) -> anyhow::Result<ExitCode> {
         started.session.clone(),
         runtime.handle().clone(),
         Arc::clone(&audio_out),
+        Arc::clone(&cinema_clock),
         Arc::clone(&wake),
     );
     let cinema = LiveCinema::new(

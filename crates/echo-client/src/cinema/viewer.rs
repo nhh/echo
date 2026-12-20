@@ -317,14 +317,16 @@ impl CinemaViewer {
 
     pub(super) fn watch(&self, stream: Option<u16>) {
         let id = stream.unwrap_or(0);
-        self.shared.watched.store(id, Ordering::Release);
+        let previous = self.shared.watched.swap(id, Ordering::AcqRel);
         self.shared.paused.store(false, Ordering::Release);
         self.shared.restart_pending.store(true, Ordering::Release);
         self.shared.gap_pending.store(false, Ordering::Release);
         *self.shared.latest.lock() = None;
         *self.shared.stats.lock() = None;
         if id == 0 {
-            self.clock.clear();
+            // Nur den eigenen Film freigeben: die Uhr kann gerade einem
+            // Bildschirm gehoeren (echo-360).
+            self.clock.release(previous);
         } else {
             self.clock.activate(id);
         }

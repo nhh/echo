@@ -4,6 +4,7 @@
 //! Tests [`NoScreen`].
 
 mod live;
+mod playout;
 mod sender;
 mod viewer;
 
