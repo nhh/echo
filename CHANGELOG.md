@@ -2,6 +2,25 @@
 
 All notable changes to **echo** are documented in this file.
 
+## v0.8.0 — 2026-12-20
+
+Makes watching a shared screen smooth: the picture keeps its full frame rate while a game has the focus, and short hiccups on the line no longer stutter. **Wire version stays `35`.** Update through the dialog, server and clients together.
+
+### TL;DR
+
+- **Full frame rate in the background:** the stream preview showed about 25 fps while another window had the focus, although 55 fps arrived. It now draws every frame.
+- **Smooth screens:** foreign screens play a little behind the line, 400 ms at first and up to 5 s on a bad line, so bursts and short gaps no longer stutter. The sound plays with the delayed picture.
+
+### Summary of Changes
+
+- **Frame Rate (`ui`)**
+  - GPUI throttles inactive windows to about 30 fps. The main window and the cinema pop-out turn that off, so a preview next to a focused game shows every frame instead of ~25 uneven ones (echo-359).
+- **Screen Playback (`client`, `audio`)**
+  - Encoded packets wait on a timeline that follows the sender's clock. It starts at 400 ms, grows by the lateness of a packet that misses its slot (at most 5 s) and shrinks again after calm phases. A still screen sends nothing and is no stall (echo-360).
+  - The viewer drives the picture clock, so the stream's sound follows the delayed picture. The screen sound is now stamped on the video's clock, and the music mixer holds up to 6.4 s of sound waiting for its picture.
+  - Missing packets ask for a keyframe at once, not only when the gap comes up on the timeline.
+  - The overlay shows the current delay as buffer.
+
 ## v0.7.0 — 2026-12-20
 
 Lets the client update itself to the version a newer server runs, with one click, and replaces the native title bar with one in echo's own colors. **Wire version stays `35`.** This is the first version with the updater: everyone installs it by hand once, later versions come through the dialog.
