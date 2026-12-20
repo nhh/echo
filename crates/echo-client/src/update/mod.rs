@@ -40,6 +40,12 @@ impl Version {
         }
     }
 
+    /// Die naechste Minor-Version, etwa 0.7.0 nach 0.6.3.
+    #[must_use]
+    pub const fn next_minor(self) -> Self {
+        Self::new(self.major, self.minor + 1, 0)
+    }
+
     /// Liest `0.7.0` oder `v0.7.0`; alles andere ist `None`.
     #[must_use]
     pub fn parse(text: &str) -> Option<Self> {
@@ -367,6 +373,7 @@ mod tests {
         assert!(Version::parse("1.2.3.4").is_none());
         assert!(Version::parse("eins").is_none());
         assert!(v("0.10.0") > v("0.9.9"));
+        assert_eq!(v("0.6.3").next_minor(), v("0.7.0"));
     }
 
     #[test]

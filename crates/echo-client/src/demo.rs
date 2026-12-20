@@ -821,8 +821,14 @@ impl Voice for DemoVoice {
     }
 }
 
-/// Die Version, die der erfundene Server in `--shot` verlangt (echo-358).
-pub const DEMO_UPDATE: crate::update::Version = crate::update::Version::new(0, 7, 0);
+/// Die Version, die der erfundene Server in `--shot` verlangt (echo-358):
+/// immer eine neuer als die eigene, damit das Bild zu jedem Stand passt.
+#[must_use]
+pub fn demo_update() -> crate::update::Version {
+    crate::update::Version::parse(crate::app_status::VERSION)
+        .unwrap_or(crate::update::Version::new(0, 0, 0))
+        .next_minor()
+}
 
 /// Steht fuer `--shot` mitten im Download.
 #[derive(Debug, Default)]

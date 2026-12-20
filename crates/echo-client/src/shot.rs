@@ -17,7 +17,7 @@ use gpui_kit::{
 use crate::cinema::DemoCinema;
 use crate::client::{Client, HostKeyPrompt, Prompt};
 use crate::demo::{
-    DEMO_CINEMA, DEMO_SCREEN, DEMO_UPDATE, DemoLink, DemoScreen, DemoUpdater, DemoVoice,
+    DEMO_CINEMA, DEMO_SCREEN, DemoLink, DemoScreen, DemoUpdater, DemoVoice, demo_update,
 };
 use crate::settings::Appearance;
 use crate::ui::setup::{SETUP_WINDOW, SetupStep, SetupView};
@@ -342,7 +342,7 @@ impl View {
         }
         if self == View::UpdateDownloading {
             client = client.with_updater(Box::new(DemoUpdater::default()));
-            client.start_update(DEMO_UPDATE);
+            client.start_update(demo_update());
             client.pump();
         }
         if self == View::PhotoTimeline {
@@ -389,7 +389,7 @@ impl View {
 
     fn prompt(self) -> Option<Prompt> {
         if matches!(self, View::Update | View::UpdateDownloading) {
-            return Some(Prompt::Update(DEMO_UPDATE));
+            return Some(Prompt::Update(demo_update()));
         }
         (self == View::HostKey).then(|| {
             Prompt::HostKey(Box::new(HostKeyPrompt {
