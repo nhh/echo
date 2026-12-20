@@ -1026,6 +1026,8 @@ impl ClientView {
                 ..TitlebarOptions::default()
             }),
             focus: true,
+            // Wie das Hauptfenster: Video auch ohne Fokus fluessig (echo-359).
+            inactive_frame_interval: None,
             ..WindowOptions::default()
         };
         let task = gpui_kit::open_window(options, cx, move |window, cx| {

@@ -189,6 +189,9 @@ fn show_window(client: echo_client::client::Client, notify: Arc<Notify>) {
                     title: Some("echo".into()),
                     ..TitleBar::title_bar_options()
                 }),
+                // Die Vorschau laeuft meist neben einem Spiel mit Fokus; GPUI
+                // drosselte inaktive Fenster sonst auf ~30 fps (echo-359).
+                inactive_frame_interval: None,
                 ..TitleBar::window_options()
             };
             gpui_kit::open_window(options, cx, move |window, cx| {
