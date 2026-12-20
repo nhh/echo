@@ -2,6 +2,36 @@
 
 All notable changes to **echo** are documented in this file.
 
+## Unreleased
+
+Moves screen and game streaming onto the GPU's video engine: hardware H.265/H.264 encode and decode via Vulkan Video (Windows/Linux) and VideoToolbox (macOS), with a CPU fallback for H.264. Adds a stream info overlay and routes your own stream preview through the server. **Wire version `33` → `34`: update server and clients together.** Details: [docs/hardware-video.md](docs/hardware-video.md).
+
+### TL;DR
+
+- **Encode `gpu265 → gpu264 → cpu264`**, decode H.265 `gpu265` and H.264 `gpu264 → cpu264`. Everything stays in Rust: no FFmpeg, no Media Foundation, no DLL.
+- **Measured** on an RTX 4090 at 1080p60 with a local server: ~56 fps, 1.7 ms encode, 2.6 ms decode, ~1.75 Mbit/s.
+- **Stream info overlay** (`i` or the info button): codec, GPU/CPU per side, resolution, FPS, RX/TX bitrate, RFC 3550 jitter, loss, drops, keyframe requests, encode/decode time and cinema buffer.
+
+### Summary of Changes
+
+- **Hardware Video Encode & Decode (`video`)**
+  - Hardware H.264 and H.265 encoding through `gpu-video`, falling back mid-stream to the next stage if the hardware encoder fails.
+  - Hardware H.264 and H.265 decoding with automatic codec switching per packet; H.264 falls back to `rusty_h264` on the CPU.
+  - The GPU device and its capabilities are probed once per process, so quality, FPS and stream changes do not reinitialize Vulkan.
+- **Codec Signaling (`protocol`)**
+  - Every `VideoFrame` carries its codec (byte 11, bit 1). `WIRE_VERSION` is now `34`.
+- **Own Preview Over the Network (`client`, `server`)**
+  - Your own screen and cinema preview now go through the server and the regular viewer decoder, so you see exactly what viewers see.
+  - The server no longer sends your own screen audio back to you (no echo); cinema hosts still get picture and film audio in sync.
+- **Dependencies (`deps`)**
+  - `gpu-video` comes from the fork `nhh/smelter` until H.265 decoding ([software-mansion/smelter#2395](https://github.com/software-mansion/smelter/pull/2395)) is merged upstream.
+
+### Known Limitations
+
+- A viewer without hardware H.265 decoding cannot watch an H.265 stream yet; there is no `cpu265` and the sender does not fall back to H.264 for such viewers (echo-340).
+- The cinema host still encodes on the CPU (`rusty_h264`).
+- Tested on Windows/NVIDIA (end to end) and Apple M5 (gpu-video tests only); Linux, AMD and Intel are not tested yet.
+
 ## v0.4.9 — 2026-12-19
 
 Cleans up redundant borders across the UI following a surface-or-border hierarchy, moves the desktop app navigation rail to the far left edge, and unifies the sidebar and mobile header chrome. Wire version stays at `32`; no server update required.

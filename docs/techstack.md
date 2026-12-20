@@ -47,7 +47,7 @@ Was der Rust-Port von echo benutzt und warum (echo-224).
 | Resampling | `rubato` | |
 | Musik dekodieren | `symphonia` | mp3, aac, flac, ogg, wav, mp4, mkv |
 | AC-3, E-AC-3, DTS | eigener Port | aus `WowTs3.Core/Audio/Dolby` und `Dts` |
-| Video im Netz | `rusty_h264` (Constrained Baseline, ohne Lookahead) | Bildschirm teilen (echo-264) nach der Messung echo-234: ein Paket je Bild ohne Verzoegerung, Keyframe alle 2 s und auf Anfrage. AV1 bleibt verworfen, H.265 hat in Rust nur Decoder |
+| Video im Netz | `gpu-video` (Fork `nhh/smelter`, Vulkan Video / VideoToolbox), Rueckfall `rusty_h264` (Constrained Baseline, ohne Lookahead) | echo-28: Kette `gpu265 → gpu264 → cpu264`, Decode H.265 nur in Hardware, H.264 mit CPU-Rueckfall; siehe [hardware-video.md](hardware-video.md). Ein Paket je Bild ohne Verzoegerung, Keyframe alle 2 s und auf Anfrage (echo-264, Messung echo-234). AV1 bleibt verworfen; einen echtzeitfaehigen H.265-Encoder gibt es in Rust nicht, daher kein `cpu265` |
 | H.264 aus Dateien | `rusty_h264` (nur Decoder, `default-features = false`) | bit-genau zu ffmpeg, bis 180 fps bei 1080p. Ohne `global-alloc`, das bremst rav1e um 30–45 %. Film geht als 720p24 ins Netz; 1080p schafft rav1e nicht in Echtzeit |
 | Videodateien | `mp4`, `matroska-demuxer` | Bildrate aus Timescale und Sample-Dauern rechnen, `frame_rate()` rundet falsch; Ton ueber symphonia und die eigenen Decoder |
 | YUV, Skalieren | `yuvutils-rs` | reines Rust, BGRA → I420 bei 1080p in 1 ms |
