@@ -2,9 +2,22 @@
 
 All notable changes to **echo** are documented in this file.
 
+## v0.8.1 — 2026-12-21
+
+Gives screen sharing a second try when Windows refuses to start the capture. **Wire version stays `35`.** Install it by hand: the update dialog only appears when the wire version differs. Includes everything from v0.8.0.
+
+### TL;DR
+
+- **Second try for screen sharing:** if the capture does not start with echo's settings, echo starts it once more without them instead of giving up.
+
+### Summary of Changes
+
+- **Screen Capture (`video`)**
+  - If the capture does not start with echo's cursor, border and update interval settings, it starts once more with the Windows defaults. The yellow border may then be visible; echo still keeps the frame rate itself (echo-354).
+
 ## v0.8.0 — 2026-12-20
 
-Makes watching a shared screen smooth: the picture keeps its full frame rate while a game has the focus, and short hiccups on the line no longer stutter. **Wire version stays `35`.** Update through the dialog, server and clients together.
+Makes watching a shared screen smooth: the picture keeps its full frame rate while a game has the focus, and short hiccups on the line no longer stutter. **Wire version stays `35`.** Install it by hand: the update dialog only appears when the wire version differs.
 
 ### TL;DR
 
