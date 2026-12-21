@@ -1147,3 +1147,50 @@ async fn approval_gate_knocks_denies_and_then_allows_unknown_keys() {
 
     server.server.stop().await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_history_page_carries_each_message_with_its_own_reactions() {
+    let server = TestServer::start(settings());
+    let mut alice = connect(&server, Login::named("Alice")).await.unwrap();
+    for text in ["eins", "zwei", "drei"] {
+        alice
+            .tell(Message::SendChat {
+                scope: ChatScope::Channel,
+                target: 0,
+                text: text.into(),
+                images: Vec::new(),
+            })
+            .await;
+    }
+    let room = ArchiveRef {
+        scope: ChatScope::Channel,
+        channel: 1,
+        peer: String::new(),
+    };
+    for (seq, emoji) in [(3, "👍"), (1, "🎉"), (1, "👍")] {
+        alice
+            .ask(Message::React {
+                archive: room.clone(),
+                seq,
+                emoji: emoji.into(),
+                on: true,
+            })
+            .await
+            .unwrap();
+    }
+
+    let Message::ChatHistory { messages, .. } = alice
+        .request(Message::SyncChat {
+            archive: room,
+            after_seq: 0,
+        })
+        .await
+    else {
+        panic!("Verlauf erwartet")
+    };
+    let seen: Vec<(&str, usize)> = messages
+        .iter()
+        .map(|m| (m.text.as_str(), m.reactions.len()))
+        .collect();
+    assert_eq!(seen, [("eins", 2), ("zwei", 0), ("drei", 1)]);
+}

@@ -534,6 +534,32 @@ impl ChannelArchive {
             .collect()
     }
 
+    /// Die Reaktionen aller Nachrichten von `first` bis `last` (beide
+    /// eingeschlossen), je Nachricht in der Reihenfolge, in der sie kamen.
+    /// Eine Abfrage fuer eine ganze Seite des Verlaufs statt einer je Nachricht.
+    pub fn reactions_between(
+        &self,
+        first: i64,
+        last: i64,
+    ) -> Result<Vec<ArchivedReaction>, StorageError> {
+        let rows = self.archive.read(|c| {
+            c.query(
+                "SELECT seq, emoji, author, author_name FROM reactions WHERE seq BETWEEN ?1 AND ?2 ORDER BY seq, time, emoji, author",
+                &[param::int(first), param::int(last)],
+            )
+        })?;
+        rows.iter()
+            .map(|row| {
+                Ok(ArchivedReaction {
+                    seq: row.int(0)?,
+                    emoji: row.text(1)?.to_owned(),
+                    author: row.text(2)?.to_owned(),
+                    author_name: row.text(3)?.to_owned(),
+                })
+            })
+            .collect()
+    }
+
     // --- Eigene Emojis (echo-284) ---------------------------------------------
 
     /// Alle eigenen Emojis, nach Namen.

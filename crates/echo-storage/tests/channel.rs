@@ -443,3 +443,33 @@ fn posts_of_older_archives_get_an_empty_tag() {
         assert_eq!(posts[0].tag, ChannelTag::default());
     }
 }
+
+#[test]
+fn reactions_of_a_page_come_in_one_query_grouped_by_message() {
+    let (_dir, archive) = archive();
+    let seqs: Vec<i64> = (0..4)
+        .map(|_| archive.append(T0, ALICE, "Alice", "gg", &[]).unwrap().seq)
+        .collect();
+    let by = |seq: i64, emoji: &str, author: &str| echo_storage::ArchivedReaction {
+        seq,
+        emoji: emoji.into(),
+        author: author.into(),
+        author_name: author.into(),
+    };
+    // Spaeter reagiert, aber auf die fruehere Nachricht.
+    archive.react(&by(seqs[2], "👍", "b"), true, 1).unwrap();
+    archive.react(&by(seqs[1], "🎉", "b"), true, 2).unwrap();
+    archive.react(&by(seqs[1], "👍", "a"), true, 3).unwrap();
+    // Ausserhalb der Seite.
+    archive.react(&by(seqs[0], "👍", "a"), true, 4).unwrap();
+    archive.react(&by(seqs[3], "👍", "a"), true, 5).unwrap();
+
+    assert_eq!(
+        archive.reactions_between(seqs[1], seqs[2]).unwrap(),
+        [
+            by(seqs[1], "🎉", "b"),
+            by(seqs[1], "👍", "a"),
+            by(seqs[2], "👍", "b"),
+        ]
+    );
+}

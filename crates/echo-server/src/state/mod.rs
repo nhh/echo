@@ -14,7 +14,7 @@ mod timeline;
 
 pub(crate) use files::{EmojiRequest, ImageRequest, UploadRequest};
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -749,7 +749,7 @@ impl ServerState {
             (true, true) => page.into_iter().skip(1).collect(),
             (true, false) => page.into_iter().take(HISTORY_PAGE as usize).collect(),
         };
-        let messages = shown.iter().map(|m| to_dto(&store, m)).collect();
+        let messages = page_dtos(&store, &shown);
         Ok(Message::ChatHistory {
             archive,
             messages,
@@ -1263,7 +1263,8 @@ fn publish(
         text,
         images,
     )?;
-    let dto = to_dto(&route.archive, &message);
+    // Eine neue Nachricht hat noch keine Reaktionen.
+    let dto = to_dto(&route.archive, &message, Vec::new());
     for (to, archive) in &route.recipients {
         to.send(Message::ChatEvent {
             archive: archive.clone(),
@@ -1282,7 +1283,33 @@ fn publish(
     Ok(())
 }
 
-fn to_dto(store: &ChannelArchive, message: &ArchivedMessage) -> ChatMessageDto {
+/// Eine Seite des Verlaufs, aufsteigend nach Nummer. Die Reaktionen kommen
+/// in einer Abfrage: der Abruf haelt die Sperre des ganzen Servers. Ein
+/// Lesefehler zeigt keine.
+fn page_dtos(store: &ChannelArchive, page: &[ArchivedMessage]) -> Vec<ChatMessageDto> {
+    let (Some(first), Some(last)) = (page.first(), page.last()) else {
+        return Vec::new();
+    };
+    let mut by_message: HashMap<i64, Vec<ArchivedReaction>> = HashMap::new();
+    for reaction in store
+        .reactions_between(first.seq, last.seq)
+        .unwrap_or_default()
+    {
+        by_message.entry(reaction.seq).or_default().push(reaction);
+    }
+    page.iter()
+        .map(|message| {
+            let reactions = by_message.remove(&message.seq).unwrap_or_default();
+            to_dto(store, message, reaction_dtos(reactions))
+        })
+        .collect()
+}
+
+fn to_dto(
+    store: &ChannelArchive,
+    message: &ArchivedMessage,
+    reactions: Vec<ReactionDto>,
+) -> ChatMessageDto {
     ChatMessageDto {
         seq: message.seq,
         time: message.time,
@@ -1290,7 +1317,7 @@ fn to_dto(store: &ChannelArchive, message: &ArchivedMessage) -> ChatMessageDto {
         author_name: message.author_name.clone(),
         text: message.text.clone(),
         images: image_dtos(store, &message.images),
-        reactions: reactions(store, message.seq),
+        reactions,
     }
 }
 
