@@ -2,6 +2,21 @@
 
 All notable changes to **echo** are documented in this file.
 
+## v0.8.2 — 2026-12-21
+
+Makes the server lighter: chat history loads faster and shared screens need less memory per viewer. **Wire version stays `35`.** Only the server changes; clients from v0.8.1 can stay.
+
+### TL;DR
+
+- **Faster chat history:** a full page of 200 messages takes about 0.5 ms on the server instead of 7 ms, and no longer holds up everyone else for that long.
+- **Less memory per viewer:** all viewers of a stream share one copy of each picture.
+
+### Summary of Changes
+
+- **Server (`server`)**
+  - The reactions of a history page come from one query instead of one per message (echo-363).
+  - Pictures and control messages are handed to QUIC without a copy per receiver; stream sound sent as datagrams is forwarded without a copy (echo-363).
+
 ## v0.8.1 — 2026-12-21
 
 Gives screen sharing a second try when Windows refuses to start the capture. **Wire version stays `35`.** Install it by hand: the update dialog only appears when the wire version differs. Includes everything from v0.8.0.
