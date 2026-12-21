@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<canvas xmlns="https://picasso.net/ns/2/canvas" title="Galerie" stand="2026-12-20">
+  <screen id="galerie" title="Bildergalerie" width="1280px" height="800px" position="relative" overflow="hidden" background="oklch(0.0000 0.0000 0.0)" font="400 14px/22.65px @ui">
+    <frame id="galerie-titlebar1" position="absolute" left="0px" top="0px" width="1280px" height="33px" background="oklch(0.9791 0.0000 0.0)"/>
+    <frame id="galerie-titlebar-line2" position="absolute" left="0px" top="33px" width="1280px" height="1px" background="oklch(0.9219 0.0000 0.0)"/>
+    <text id="galerie-t3" position="absolute" left="12px" top="7px" font="400 12px/19.42px @ui" color="oklch(0.5555 0.0000 0.0)" white-space="nowrap">echo</text>
+    <path id="galerie-win-min4" position="absolute" left="1190px" top="11px" width="10px" height="10px" d="M0 5.5H10" viewBox="0 0 10 10" fill="transparent" stroke="oklch(0.2520 0.0000 0.0)" stroke-width="1px"/>
+    <path id="galerie-win-max5" position="absolute" left="1224px" top="11px" width="10px" height="10px" d="M1 .5h8a.5.5 0 0 1 .5.5v8a.5.5 0 0 1-.5.5H1a.5.5 0 0 1-.5-.5V1A.5.5 0 0 1 1 .5Z" viewBox="0 0 10 10" fill="transparent" stroke="oklch(0.2520 0.0000 0.0)" stroke-width="1px"/>
+    <path id="galerie-win-close6" position="absolute" left="1258px" top="11px" width="10px" height="10px" d="M.5 .5 9.5 9.5M9.5 .5 .5 9.5" viewBox="0 0 10 10" fill="transparent" stroke="oklch(0.2520 0.0000 0.0)" stroke-width="1px"/>
+    <image id="galerie-backdrop7" position="absolute" left="0px" top="34px" width="1280px" height="766px" src="images/galerie/hintergrund.png"/>
+    <image id="galerie-photo8" position="absolute" left="72px" top="142px" width="1136px" height="639px" src="images/galerie/bild.png"/>
+    <text id="galerie-t9" position="absolute" left="16px" top="50px" font="400 16px/25.89px @ui" color="oklch(1.0000 0.0000 0.0)" white-space="nowrap">2 / 6</text>
+    <path id="galerie-i10" position="absolute" left="1199px" top="53px" width="18px" height="18px" d="M15 3h6v6 M10 14 21 3 M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" viewBox="0 0 24 24" fill="transparent" stroke="oklch(1.0000 0.0000 0.0)" stroke-width="2px" stroke-linecap="round" stroke-linejoin="round"/>
+    <path id="galerie-i11" position="absolute" left="1239px" top="53px" width="18px" height="18px" d="M18 6 6 18 M6 6l12 12" viewBox="0 0 24 24" fill="transparent" stroke="oklch(1.0000 0.0000 0.0)" stroke-width="2px" stroke-linecap="round" stroke-linejoin="round"/>
+    <path id="galerie-i12" position="absolute" left="22px" top="452px" width="20px" height="20px" d="M15 18l-6-6 6-6" viewBox="0 0 24 24" fill="transparent" stroke="oklch(1.0000 0.0000 0.0)" stroke-width="2px" stroke-linecap="round" stroke-linejoin="round"/>
+    <path id="galerie-i13" position="absolute" left="1238px" top="452px" width="20px" height="20px" d="M9 18l6-6-6-6" viewBox="0 0 24 24" fill="transparent" stroke="oklch(1.0000 0.0000 0.0)" stroke-width="2px" stroke-linecap="round" stroke-linejoin="round"/>
+  </screen>
+</canvas>

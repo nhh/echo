@@ -17,3 +17,6 @@ lcov.info
 *.swp
 .DS_Store
 Thumbs.db
+
+# Picasso: Fensterzustand des einzelnen Nutzers
+/.picasso/local.xml

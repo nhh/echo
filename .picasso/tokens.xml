@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<tokens xmlns="https://picasso.net/ns/2/style">
+  <font id="ui" family="Selawik"/>
+  <!-- Ersatz fuer Consolas (mono_font_family von gpui-kit unter Windows) -->
+  <font id="mono" family="Cascadia Mono"/>
+  <!-- Ersatz fuer Segoe UI Emoji (Twemoji, Grafiken CC-BY 4.0) -->
+  <font id="emoji" family="Twemoji Mozilla"/>
+</tokens>

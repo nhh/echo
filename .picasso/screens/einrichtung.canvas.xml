@@ -1,0 +1,188 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<canvas xmlns="https://picasso.net/ns/2/canvas" title="Einrichtung und Installer" stand="2026-12-20">
+  <screen id="einrichten" title="Einrichtung: Willkommen" width="520px" height="640px" position="relative" overflow="hidden" background="oklch(1.0000 0.0000 0.0)" font="400 14px/22.65px @ui">
+    <frame id="einrichten-titlebar1" position="absolute" left="0px" top="0px" width="520px" height="33px" background="oklch(0.9791 0.0000 0.0)"/>
+    <frame id="einrichten-titlebar-line2" position="absolute" left="0px" top="33px" width="520px" height="1px" background="oklch(0.9219 0.0000 0.0)"/>
+    <text id="einrichten-t3" position="absolute" left="12px" top="7px" font="400 12px/19.42px @ui" color="oklch(0.5555 0.0000 0.0)" white-space="nowrap">echo</text>
+    <path id="einrichten-win-min4" position="absolute" left="430px" top="11px" width="10px" height="10px" d="M0 5.5H10" viewBox="0 0 10 10" fill="transparent" stroke="oklch(0.2520 0.0000 0.0)" stroke-width="1px"/>
+    <path id="einrichten-win-max5" position="absolute" left="464px" top="11px" width="10px" height="10px" d="M1 .5h8a.5.5 0 0 1 .5.5v8a.5.5 0 0 1-.5.5H1a.5.5 0 0 1-.5-.5V1A.5.5 0 0 1 1 .5Z" viewBox="0 0 10 10" fill="transparent" stroke="oklch(0.2520 0.0000 0.0)" stroke-width="1px"/>
+    <path id="einrichten-win-close6" position="absolute" left="498px" top="11px" width="10px" height="10px" d="M.5 .5 9.5 9.5M9.5 .5 .5 9.5" viewBox="0 0 10 10" fill="transparent" stroke="oklch(0.2520 0.0000 0.0)" stroke-width="1px"/>
+    <image id="einrichten-logo7" position="absolute" left="216px" top="121px" width="88px" height="88px" src="images/brand/echo-256.png"/>
+    <text id="einrichten-t8" position="absolute" left="0px" top="233px" font="600 24px/38.83px @ui" color="oklch(0.1448 0.0000 0.0)" width="520px" text-align="center">Willkommen bei echo</text>
+    <text id="einrichten-t9" position="absolute" left="0px" top="281px" font="400 14px/22.65px @ui" color="oklch(0.5555 0.0000 0.0)" width="520px" text-align="center">Sprache, Chat und Bildschirm teilen – auf deinem eigenen Server.</text>
+    <frame id="einrichten-target10" position="absolute" left="40px" top="326px" width="440px" height="80px" background="oklch(1.0000 0.0000 0.0)" border-width="1px" border-color="oklch(0.9219 0.0000 0.0)" border-radius="8px"/>
+    <text id="einrichten-t11" position="absolute" left="57px" top="342px" font="400 12px/19.42px @ui" color="oklch(0.5555 0.0000 0.0)" white-space="nowrap">Wird installiert nach</text>
+    <text id="einrichten-t12" position="absolute" left="57px" top="366px" font="600 16px/25.89px @ui" color="oklch(0.1448 0.0000 0.0)" white-space="nowrap">%LOCALAPPDATA%\Programs\echo</text>
+    <frame id="einrichten-button13" position="absolute" left="40px" top="430px" width="440px" height="40px" background="oklch(0.2046 0.0000 0.0)" border-radius="6px"/>
+    <text id="einrichten-t14" position="absolute" left="0px" top="440px" font="400 14px/22.65px @ui" color="oklch(1.0000 0.0000 0.0)" width="520px" text-align="center">Installieren</text>
+    <text id="einrichten-t15" position="absolute" left="0px" top="483px" font="400 14px/22.65px @ui" color="oklch(0.1448 0.0000 0.0)" width="520px" text-align="center">Ohne Installation starten</text>
+    <text id="einrichten-t16" position="absolute" left="0px" top="534px" font="400 12px/19.42px @ui" color="oklch(0.5555 0.0000 0.0)" width="520px" text-align="center">Version 0.8.0</text>
+  </screen>
+  <screen id="einrichten-du" title="Einrichtung: Du" width="520px" height="640px" position="relative" overflow="hidden" background="oklch(1.0000 0.0000 0.0)" font="400 14px/22.65px @ui">
+    <frame id="einrichten-du-titlebar1" position="absolute" left="0px" top="0px" width="520px" height="33px" background="oklch(0.9791 0.0000 0.0)"/>
+    <frame id="einrichten-du-titlebar-line2" position="absolute" left="0px" top="33px" width="520px" height="1px" background="oklch(0.9219 0.0000 0.0)"/>
+    <text id="einrichten-du-t3" position="absolute" left="12px" top="7px" font="400 12px/19.42px @ui" color="oklch(0.5555 0.0000 0.0)" white-space="nowrap">echo</text>
+    <path id="einrichten-du-win-min4" position="absolute" left="430px" top="11px" width="10px" height="10px" d="M0 5.5H10" viewBox="0 0 10 10" fill="transparent" stroke="oklch(0.2520 0.0000 0.0)" stroke-width="1px"/>
+    <path id="einrichten-du-win-max5" position="absolute" left="464px" top="11px" width="10px" height="10px" d="M1 .5h8a.5.5 0 0 1 .5.5v8a.5.5 0 0 1-.5.5H1a.5.5 0 0 1-.5-.5V1A.5.5 0 0 1 1 .5Z" viewBox="0 0 10 10" fill="transparent" stroke="oklch(0.2520 0.0000 0.0)" stroke-width="1px"/>
+    <path id="einrichten-du-win-close6" position="absolute" left="498px" top="11px" width="10px" height="10px" d="M.5 .5 9.5 9.5M9.5 .5 .5 9.5" viewBox="0 0 10 10" fill="transparent" stroke="oklch(0.2520 0.0000 0.0)" stroke-width="1px"/>
+    <frame id="einrichten-du-step-line7" position="absolute" left="104px" top="66px" width="92px" height="2px" background="oklch(0.2046 0.0000 0.0)"/>
+    <frame id="einrichten-du-step-line8" position="absolute" left="214px" top="66px" width="92px" height="2px" background="oklch(0.9219 0.0000 0.0)"/>
+    <frame id="einrichten-du-step-line9" position="absolute" left="324px" top="66px" width="92px" height="2px" background="oklch(0.9219 0.0000 0.0)"/>
+    <frame id="einrichten-du-dot10" position="absolute" left="86.0px" top="58.0px" width="18px" height="18px" background="oklch(0.2046 0.0000 0.0)" border-radius="18px"/>
+    <text id="einrichten-du-t11" position="absolute" left="86px" top="59px" font="600 10px/16.18px @ui" color="oklch(1.0000 0.0000 0.0)" width="18px" text-align="center">1</text>
+    <text id="einrichten-du-t12" position="absolute" left="45px" top="80px" font="400 12px/19.42px @ui" color="oklch(0.1448 0.0000 0.0)" width="100px" text-align="center">Willkommen</text>
+    <frame id="einrichten-du-dot13" position="absolute" left="196.0px" top="58.0px" width="18px" height="18px" background="oklch(0.2046 0.0000 0.0)" border-radius="18px"/>
+    <text id="einrichten-du-t14" position="absolute" left="196px" top="59px" font="600 10px/16.18px @ui" color="oklch(1.0000 0.0000 0.0)" width="18px" text-align="center">2</text>
+    <text id="einrichten-du-t15" position="absolute" left="155px" top="80px" font="400 12px/19.42px @ui" color="oklch(0.1448 0.0000 0.0)" width="100px" text-align="center">Du</text>
+    <frame id="einrichten-du-dot16" position="absolute" left="306.0px" top="58.0px" width="18px" height="18px" background="oklch(0.9219 0.0000 0.0)" border-radius="18px"/>
+    <text id="einrichten-du-t17" position="absolute" left="306px" top="59px" font="600 10px/16.18px @ui" color="oklch(0.5555 0.0000 0.0)" width="18px" text-align="center">3</text>
+    <text id="einrichten-du-t18" position="absolute" left="265px" top="80px" font="400 12px/19.42px @ui" color="oklch(0.1448 0.0000 0.0)" width="100px" text-align="center">Audio</text>
+    <frame id="einrichten-du-dot19" position="absolute" left="416.0px" top="58.0px" width="18px" height="18px" background="oklch(0.9219 0.0000 0.0)" border-radius="18px"/>
+    <text id="einrichten-du-t20" position="absolute" left="416px" top="59px" font="600 10px/16.18px @ui" color="oklch(0.5555 0.0000 0.0)" width="18px" text-align="center">4</text>
+    <text id="einrichten-du-t21" position="absolute" left="375px" top="80px" font="400 12px/19.42px @ui" color="oklch(0.1448 0.0000 0.0)" width="100px" text-align="center">Fertig</text>
+    <text id="einrichten-du-t22" position="absolute" left="40px" top="216px" font="600 24px/38.83px @ui" color="oklch(0.1448 0.0000 0.0)" white-space="nowrap">Wie sollen dich andere sehen?</text>
+    <text id="einrichten-du-t23" position="absolute" left="40px" top="264px" font="400 14px/22.65px @ui" color="oklch(0.5555 0.0000 0.0)" white-space="nowrap">Dein Name steht im Kanal und neben deinen Nachrichten.</text>
+    <frame id="einrichten-du-avatar24" position="absolute" left="40px" top="310px" width="64px" height="64px" background="oklch(0.9583 0.0171 256.3)" border-width="1px" border-color="oklch(0.9014 0.0377 257.0)" border-radius="64px"/>
+    <text id="einrichten-du-t25" position="absolute" left="40px" top="331px" font="400 14px/22.65px @ui" color="oklch(0.5873 0.1217 259.4)" width="64px" text-align="center">TH</text>
+    <text id="einrichten-du-t26" position="absolute" left="120px" top="320px" font="600 16px/25.89px @ui" color="oklch(0.1448 0.0000 0.0)" white-space="nowrap">Thrall</text>
+    <text id="einrichten-du-t27" position="absolute" left="120px" top="348px" font="400 12px/19.42px @ui" color="oklch(0.5555 0.0000 0.0)" white-space="nowrap">Deine Identität wird auf diesem Gerät erzeugt.</text>
+    <text id="einrichten-du-t28" position="absolute" left="40px" top="399px" font="600 14px/22.65px @ui" color="oklch(0.1448 0.0000 0.0)" white-space="nowrap">Name</text>
+    <frame id="einrichten-du-input29" position="absolute" left="40px" top="423px" width="440px" height="32px" background="oklch(1.0000 0.0000 0.0)" border-width="1px" border-color="oklch(0.9219 0.0000 0.0)" border-radius="6px"/>
+    <text id="einrichten-du-t30" position="absolute" left="51px" top="428px" font="400 14px/22.65px @ui" color="oklch(0.1448 0.0000 0.0)" white-space="nowrap">Thrall</text>
+    <frame id="einrichten-du-line31" position="absolute" left="40px" top="575px" width="440px" height="1px" background="oklch(0.9219 0.0000 0.0)"/>
+    <text id="einrichten-du-t32" position="absolute" left="50px" top="594px" font="400 14px/22.65px @ui" color="oklch(0.1448 0.0000 0.0)" white-space="nowrap">Zurück</text>
+    <frame id="einrichten-du-button33" position="absolute" left="419px" top="588px" width="61px" height="32px" background="oklch(0.2046 0.0000 0.0)" border-radius="6px"/>
+    <text id="einrichten-du-t34" position="absolute" left="419px" top="593px" font="400 14px/22.65px @ui" color="oklch(1.0000 0.0000 0.0)" width="61px" text-align="center">Weiter</text>
+  </screen>
+  <screen id="einrichten-audio" title="Einrichtung: Audio" width="520px" height="640px" position="relative" overflow="hidden" background="oklch(1.0000 0.0000 0.0)" font="400 14px/22.65px @ui">
+    <frame id="einrichten-audio-titlebar1" position="absolute" left="0px" top="0px" width="520px" height="33px" background="oklch(0.9791 0.0000 0.0)"/>
+    <frame id="einrichten-audio-titlebar-line2" position="absolute" left="0px" top="33px" width="520px" height="1px" background="oklch(0.9219 0.0000 0.0)"/>
+    <text id="einrichten-audio-t3" position="absolute" left="12px" top="7px" font="400 12px/19.42px @ui" color="oklch(0.5555 0.0000 0.0)" white-space="nowrap">echo</text>
+    <path id="einrichten-audio-win-min4" position="absolute" left="430px" top="11px" width="10px" height="10px" d="M0 5.5H10" viewBox="0 0 10 10" fill="transparent" stroke="oklch(0.2520 0.0000 0.0)" stroke-width="1px"/>
+    <path id="einrichten-audio-win-max5" position="absolute" left="464px" top="11px" width="10px" height="10px" d="M1 .5h8a.5.5 0 0 1 .5.5v8a.5.5 0 0 1-.5.5H1a.5.5 0 0 1-.5-.5V1A.5.5 0 0 1 1 .5Z" viewBox="0 0 10 10" fill="transparent" stroke="oklch(0.2520 0.0000 0.0)" stroke-width="1px"/>
+    <path id="einrichten-audio-win-close6" position="absolute" left="498px" top="11px" width="10px" height="10px" d="M.5 .5 9.5 9.5M9.5 .5 .5 9.5" viewBox="0 0 10 10" fill="transparent" stroke="oklch(0.2520 0.0000 0.0)" stroke-width="1px"/>
+    <frame id="einrichten-audio-step-line7" position="absolute" left="104px" top="66px" width="92px" height="2px" background="oklch(0.2046 0.0000 0.0)"/>
+    <frame id="einrichten-audio-step-line8" position="absolute" left="214px" top="66px" width="92px" height="2px" background="oklch(0.2046 0.0000 0.0)"/>
+    <frame id="einrichten-audio-step-line9" position="absolute" left="324px" top="66px" width="92px" height="2px" background="oklch(0.9219 0.0000 0.0)"/>
+    <frame id="einrichten-audio-dot10" position="absolute" left="86.0px" top="58.0px" width="18px" height="18px" background="oklch(0.2046 0.0000 0.0)" border-radius="18px"/>
+    <text id="einrichten-audio-t11" position="absolute" left="86px" top="59px" font="600 10px/16.18px @ui" color="oklch(1.0000 0.0000 0.0)" width="18px" text-align="center">1</text>
+    <text id="einrichten-audio-t12" position="absolute" left="45px" top="80px" font="400 12px/19.42px @ui" color="oklch(0.1448 0.0000 0.0)" width="100px" text-align="center">Willkommen</text>
+    <frame id="einrichten-audio-dot13" position="absolute" left="196.0px" top="58.0px" width="18px" height="18px" background="oklch(0.2046 0.0000 0.0)" border-radius="18px"/>
+    <text id="einrichten-audio-t14" position="absolute" left="196px" top="59px" font="600 10px/16.18px @ui" color="oklch(1.0000 0.0000 0.0)" width="18px" text-align="center">2</text>
+    <text id="einrichten-audio-t15" position="absolute" left="155px" top="80px" font="400 12px/19.42px @ui" color="oklch(0.1448 0.0000 0.0)" width="100px" text-align="center">Du</text>
+    <frame id="einrichten-audio-dot16" position="absolute" left="306.0px" top="58.0px" width="18px" height="18px" background="oklch(0.2046 0.0000 0.0)" border-radius="18px"/>
+    <text id="einrichten-audio-t17" position="absolute" left="306px" top="59px" font="600 10px/16.18px @ui" color="oklch(1.0000 0.0000 0.0)" width="18px" text-align="center">3</text>
+    <text id="einrichten-audio-t18" position="absolute" left="265px" top="80px" font="400 12px/19.42px @ui" color="oklch(0.1448 0.0000 0.0)" width="100px" text-align="center">Audio</text>
+    <frame id="einrichten-audio-dot19" position="absolute" left="416.0px" top="58.0px" width="18px" height="18px" background="oklch(0.9219 0.0000 0.0)" border-radius="18px"/>
+    <text id="einrichten-audio-t20" position="absolute" left="416px" top="59px" font="600 10px/16.18px @ui" color="oklch(0.5555 0.0000 0.0)" width="18px" text-align="center">4</text>
+    <text id="einrichten-audio-t21" position="absolute" left="375px" top="80px" font="400 12px/19.42px @ui" color="oklch(0.1448 0.0000 0.0)" width="100px" text-align="center">Fertig</text>
+    <text id="einrichten-audio-t22" position="absolute" left="40px" top="220px" font="600 24px/38.83px @ui" color="oklch(0.1448 0.0000 0.0)" white-space="nowrap">Mikrofon und Lautsprecher</text>
+    <text id="einrichten-audio-t23" position="absolute" left="40px" top="268px" font="400 14px/22.65px @ui" color="oklch(0.5555 0.0000 0.0)" white-space="nowrap">Sprich kurz, um den Pegel zu prüfen.</text>
+    <text id="einrichten-audio-t24" position="absolute" left="40px" top="315px" font="600 14px/22.65px @ui" color="oklch(0.1448 0.0000 0.0)" white-space="nowrap">Mikrofon</text>
+    <frame id="einrichten-audio-select25" position="absolute" left="40px" top="339px" width="440px" height="32px" background="oklch(1.0000 0.0000 0.0)" border-width="1px" border-color="oklch(0.9219 0.0000 0.0)" border-radius="6px"/>
+    <text id="einrichten-audio-t26" position="absolute" left="51px" top="345px" font="400 14px/22.65px @ui" color="oklch(0.1448 0.0000 0.0)" white-space="nowrap">Standardgerät</text>
+    <path id="einrichten-audio-i27" position="absolute" left="454px" top="347px" width="16px" height="16px" d="M6 9l6 6 6-6" viewBox="0 0 24 24" fill="transparent" stroke="oklch(0.1448 0.0000 0.0)" stroke-width="2px" stroke-linecap="round" stroke-linejoin="round"/>
+    <frame id="einrichten-audio-meter28" position="absolute" left="40px" top="379px" width="440px" height="6px" background="oklch(0.9219 0.0000 0.0)" border-radius="3px"/>
+    <frame id="einrichten-audio-level29" position="absolute" left="40px" top="379px" width="272px" height="6px" background="oklch(0.7227 0.1920 149.6)" border-radius="3px"/>
+    <text id="einrichten-audio-t30" position="absolute" left="40px" top="396px" font="600 14px/22.65px @ui" color="oklch(0.1448 0.0000 0.0)" white-space="nowrap">Lautsprecher</text>
+    <frame id="einrichten-audio-select31" position="absolute" left="40px" top="420px" width="320px" height="32px" background="oklch(1.0000 0.0000 0.0)" border-width="1px" border-color="oklch(0.9219 0.0000 0.0)" border-radius="6px"/>
+    <text id="einrichten-audio-t32" position="absolute" left="51px" top="426px" font="400 14px/22.65px @ui" color="oklch(0.1448 0.0000 0.0)" white-space="nowrap">Standardgerät</text>
+    <path id="einrichten-audio-i33" position="absolute" left="334px" top="428px" width="16px" height="16px" d="M6 9l6 6 6-6" viewBox="0 0 24 24" fill="transparent" stroke="oklch(0.1448 0.0000 0.0)" stroke-width="2px" stroke-linecap="round" stroke-linejoin="round"/>
+    <frame id="einrichten-audio-button34" position="absolute" left="369px" top="420px" width="111px" height="32px" background="oklch(1.0000 0.0000 0.0)" border-width="1px" border-color="oklch(0.9219 0.0000 0.0)" border-radius="6px"/>
+    <text id="einrichten-audio-t35" position="absolute" left="369px" top="425px" font="400 14px/22.65px @ui" color="oklch(0.1448 0.0000 0.0)" width="111px" text-align="center">Test abspielen</text>
+    <frame id="einrichten-audio-line36" position="absolute" left="40px" top="575px" width="440px" height="1px" background="oklch(0.9219 0.0000 0.0)"/>
+    <text id="einrichten-audio-t37" position="absolute" left="50px" top="594px" font="400 14px/22.65px @ui" color="oklch(0.1448 0.0000 0.0)" white-space="nowrap">Zurück</text>
+    <frame id="einrichten-audio-button38" position="absolute" left="419px" top="588px" width="61px" height="32px" background="oklch(0.2046 0.0000 0.0)" border-radius="6px"/>
+    <text id="einrichten-audio-t39" position="absolute" left="419px" top="593px" font="400 14px/22.65px @ui" color="oklch(1.0000 0.0000 0.0)" width="61px" text-align="center">Weiter</text>
+  </screen>
+  <screen id="einrichten-fertig" title="Einrichtung: Fertig" width="520px" height="640px" position="relative" overflow="hidden" background="oklch(1.0000 0.0000 0.0)" font="400 14px/22.65px @ui">
+    <frame id="einrichten-fertig-titlebar1" position="absolute" left="0px" top="0px" width="520px" height="33px" background="oklch(0.9791 0.0000 0.0)"/>
+    <frame id="einrichten-fertig-titlebar-line2" position="absolute" left="0px" top="33px" width="520px" height="1px" background="oklch(0.9219 0.0000 0.0)"/>
+    <text id="einrichten-fertig-t3" position="absolute" left="12px" top="7px" font="400 12px/19.42px @ui" color="oklch(0.5555 0.0000 0.0)" white-space="nowrap">echo</text>
+    <path id="einrichten-fertig-win-min4" position="absolute" left="430px" top="11px" width="10px" height="10px" d="M0 5.5H10" viewBox="0 0 10 10" fill="transparent" stroke="oklch(0.2520 0.0000 0.0)" stroke-width="1px"/>
+    <path id="einrichten-fertig-win-max5" position="absolute" left="464px" top="11px" width="10px" height="10px" d="M1 .5h8a.5.5 0 0 1 .5.5v8a.5.5 0 0 1-.5.5H1a.5.5 0 0 1-.5-.5V1A.5.5 0 0 1 1 .5Z" viewBox="0 0 10 10" fill="transparent" stroke="oklch(0.2520 0.0000 0.0)" stroke-width="1px"/>
+    <path id="einrichten-fertig-win-close6" position="absolute" left="498px" top="11px" width="10px" height="10px" d="M.5 .5 9.5 9.5M9.5 .5 .5 9.5" viewBox="0 0 10 10" fill="transparent" stroke="oklch(0.2520 0.0000 0.0)" stroke-width="1px"/>
+    <frame id="einrichten-fertig-step-line7" position="absolute" left="104px" top="66px" width="92px" height="2px" background="oklch(0.2046 0.0000 0.0)"/>
+    <frame id="einrichten-fertig-step-line8" position="absolute" left="214px" top="66px" width="92px" height="2px" background="oklch(0.2046 0.0000 0.0)"/>
+    <frame id="einrichten-fertig-step-line9" position="absolute" left="324px" top="66px" width="92px" height="2px" background="oklch(0.2046 0.0000 0.0)"/>
+    <frame id="einrichten-fertig-dot10" position="absolute" left="86.0px" top="58.0px" width="18px" height="18px" background="oklch(0.2046 0.0000 0.0)" border-radius="18px"/>
+    <text id="einrichten-fertig-t11" position="absolute" left="86px" top="59px" font="600 10px/16.18px @ui" color="oklch(1.0000 0.0000 0.0)" width="18px" text-align="center">1</text>
+    <text id="einrichten-fertig-t12" position="absolute" left="45px" top="80px" font="400 12px/19.42px @ui" color="oklch(0.1448 0.0000 0.0)" width="100px" text-align="center">Willkommen</text>
+    <frame id="einrichten-fertig-dot13" position="absolute" left="196.0px" top="58.0px" width="18px" height="18px" background="oklch(0.2046 0.0000 0.0)" border-radius="18px"/>
+    <text id="einrichten-fertig-t14" position="absolute" left="196px" top="59px" font="600 10px/16.18px @ui" color="oklch(1.0000 0.0000 0.0)" width="18px" text-align="center">2</text>
+    <text id="einrichten-fertig-t15" position="absolute" left="155px" top="80px" font="400 12px/19.42px @ui" color="oklch(0.1448 0.0000 0.0)" width="100px" text-align="center">Du</text>
+    <frame id="einrichten-fertig-dot16" position="absolute" left="306.0px" top="58.0px" width="18px" height="18px" background="oklch(0.2046 0.0000 0.0)" border-radius="18px"/>
+    <text id="einrichten-fertig-t17" position="absolute" left="306px" top="59px" font="600 10px/16.18px @ui" color="oklch(1.0000 0.0000 0.0)" width="18px" text-align="center">3</text>
+    <text id="einrichten-fertig-t18" position="absolute" left="265px" top="80px" font="400 12px/19.42px @ui" color="oklch(0.1448 0.0000 0.0)" width="100px" text-align="center">Audio</text>
+    <frame id="einrichten-fertig-dot19" position="absolute" left="416.0px" top="58.0px" width="18px" height="18px" background="oklch(0.2046 0.0000 0.0)" border-radius="18px"/>
+    <text id="einrichten-fertig-t20" position="absolute" left="416px" top="59px" font="600 10px/16.18px @ui" color="oklch(1.0000 0.0000 0.0)" width="18px" text-align="center">4</text>
+    <text id="einrichten-fertig-t21" position="absolute" left="375px" top="80px" font="400 12px/19.42px @ui" color="oklch(0.1448 0.0000 0.0)" width="100px" text-align="center">Fertig</text>
+    <text id="einrichten-fertig-t22" position="absolute" left="40px" top="247px" font="600 24px/38.83px @ui" color="oklch(0.1448 0.0000 0.0)" white-space="nowrap">Fast fertig</text>
+    <text id="einrichten-fertig-t23" position="absolute" left="40px" top="295px" font="400 14px/22.65px @ui" color="oklch(0.5555 0.0000 0.0)" white-space="nowrap">Alles lässt sich später in den Einstellungen ändern.</text>
+    <frame id="einrichten-fertig-options24" position="absolute" left="40px" top="341px" width="440px" height="86px" background="oklch(1.0000 0.0000 0.0)" border-width="1px" border-color="oklch(0.9219 0.0000 0.0)" border-radius="8px"/>
+    <frame id="einrichten-fertig-switch25" position="absolute" left="57px" top="355px" width="36px" height="20px" background="oklch(0.8699 0.0000 0.0)" border-radius="10px"/>
+    <frame id="einrichten-fertig-dot26" position="absolute" left="59.0px" top="357.0px" width="16px" height="16px" background="oklch(1.0000 0.0000 0.0)" border-radius="16px"/>
+    <text id="einrichten-fertig-t27" position="absolute" left="102px" top="355px" font="400 14px/22.65px @ui" color="oklch(0.1448 0.0000 0.0)" white-space="nowrap">Verknüpfung auf dem Desktop</text>
+    <frame id="einrichten-fertig-switch28" position="absolute" left="57px" top="391px" width="36px" height="20px" background="oklch(0.8699 0.0000 0.0)" border-radius="10px"/>
+    <frame id="einrichten-fertig-dot29" position="absolute" left="59.0px" top="393.0px" width="16px" height="16px" background="oklch(1.0000 0.0000 0.0)" border-radius="16px"/>
+    <text id="einrichten-fertig-t30" position="absolute" left="102px" top="391px" font="400 14px/22.65px @ui" color="oklch(0.1448 0.0000 0.0)" white-space="nowrap">Mit Windows starten</text>
+    <frame id="einrichten-fertig-line31" position="absolute" left="40px" top="575px" width="440px" height="1px" background="oklch(0.9219 0.0000 0.0)"/>
+    <text id="einrichten-fertig-t32" position="absolute" left="50px" top="594px" font="400 14px/22.65px @ui" color="oklch(0.1448 0.0000 0.0)" white-space="nowrap">Zurück</text>
+    <frame id="einrichten-fertig-button33" position="absolute" left="383px" top="588px" width="97px" height="32px" background="oklch(0.2046 0.0000 0.0)" border-radius="6px"/>
+    <text id="einrichten-fertig-t34" position="absolute" left="383px" top="593px" font="400 14px/22.65px @ui" color="oklch(1.0000 0.0000 0.0)" width="97px" text-align="center">echo starten</text>
+  </screen>
+  <screen id="installiert" title="Installer: bereits installiert" width="520px" height="640px" position="relative" overflow="hidden" background="oklch(1.0000 0.0000 0.0)" font="400 14px/22.65px @ui">
+    <frame id="installiert-titlebar1" position="absolute" left="0px" top="0px" width="520px" height="33px" background="oklch(0.9791 0.0000 0.0)"/>
+    <frame id="installiert-titlebar-line2" position="absolute" left="0px" top="33px" width="520px" height="1px" background="oklch(0.9219 0.0000 0.0)"/>
+    <text id="installiert-t3" position="absolute" left="12px" top="7px" font="400 12px/19.42px @ui" color="oklch(0.5555 0.0000 0.0)" white-space="nowrap">echo</text>
+    <path id="installiert-win-min4" position="absolute" left="430px" top="11px" width="10px" height="10px" d="M0 5.5H10" viewBox="0 0 10 10" fill="transparent" stroke="oklch(0.2520 0.0000 0.0)" stroke-width="1px"/>
+    <path id="installiert-win-max5" position="absolute" left="464px" top="11px" width="10px" height="10px" d="M1 .5h8a.5.5 0 0 1 .5.5v8a.5.5 0 0 1-.5.5H1a.5.5 0 0 1-.5-.5V1A.5.5 0 0 1 1 .5Z" viewBox="0 0 10 10" fill="transparent" stroke="oklch(0.2520 0.0000 0.0)" stroke-width="1px"/>
+    <path id="installiert-win-close6" position="absolute" left="498px" top="11px" width="10px" height="10px" d="M.5 .5 9.5 9.5M9.5 .5 .5 9.5" viewBox="0 0 10 10" fill="transparent" stroke="oklch(0.2520 0.0000 0.0)" stroke-width="1px"/>
+    <image id="installiert-logo7" position="absolute" left="232px" top="151px" width="56px" height="56px" src="images/brand/echo-256.png"/>
+    <text id="installiert-t8" position="absolute" left="0px" top="231px" font="600 24px/38.83px @ui" color="oklch(0.1448 0.0000 0.0)" width="520px" text-align="center">echo ist bereits installiert</text>
+    <text id="installiert-t9" position="absolute" left="0px" top="279px" font="400 14px/22.65px @ui" color="oklch(0.5555 0.0000 0.0)" width="520px" text-align="center">Auf diesem Gerät gibt es schon eine Installation.</text>
+    <frame id="installiert-versions10" position="absolute" left="40px" top="325px" width="440px" height="94px" background="oklch(1.0000 0.0000 0.0)" border-width="1px" border-color="oklch(0.9219 0.0000 0.0)" border-radius="8px"/>
+    <text id="installiert-t11" position="absolute" left="58px" top="342px" font="400 14px/22.65px @ui" color="oklch(0.5555 0.0000 0.0)" white-space="nowrap">Installiert</text>
+    <text id="installiert-t12" position="absolute" left="380px" top="340px" font="600 16px/25.89px @ui" color="oklch(0.1448 0.0000 0.0)" width="82px" text-align="end">0.5.2</text>
+    <text id="installiert-t13" position="absolute" left="58px" top="380px" font="400 14px/22.65px @ui" color="oklch(0.5555 0.0000 0.0)" white-space="nowrap">Diese Datei</text>
+    <text id="installiert-t14" position="absolute" left="380px" top="378px" font="600 16px/25.89px @ui" color="oklch(0.1448 0.0000 0.0)" width="82px" text-align="end">0.8.0</text>
+    <frame id="installiert-button15" position="absolute" left="40px" top="443px" width="440px" height="40px" background="oklch(0.2046 0.0000 0.0)" border-radius="6px"/>
+    <text id="installiert-t16" position="absolute" left="0px" top="453px" font="400 14px/22.65px @ui" color="oklch(1.0000 0.0000 0.0)" width="520px" text-align="center">Auf 0.8.0 aktualisieren</text>
+    <text id="installiert-t17" position="absolute" left="0px" top="496px" font="400 14px/22.65px @ui" color="oklch(0.1448 0.0000 0.0)" width="520px" text-align="center">Installierte Version starten</text>
+  </screen>
+  <screen id="aktualisieren" title="Installer: aktualisiert" width="520px" height="640px" position="relative" overflow="hidden" background="oklch(1.0000 0.0000 0.0)" font="400 14px/22.65px @ui">
+    <frame id="aktualisieren-titlebar1" position="absolute" left="0px" top="0px" width="520px" height="33px" background="oklch(0.9791 0.0000 0.0)"/>
+    <frame id="aktualisieren-titlebar-line2" position="absolute" left="0px" top="33px" width="520px" height="1px" background="oklch(0.9219 0.0000 0.0)"/>
+    <text id="aktualisieren-t3" position="absolute" left="12px" top="7px" font="400 12px/19.42px @ui" color="oklch(0.5555 0.0000 0.0)" white-space="nowrap">echo</text>
+    <path id="aktualisieren-win-min4" position="absolute" left="430px" top="11px" width="10px" height="10px" d="M0 5.5H10" viewBox="0 0 10 10" fill="transparent" stroke="oklch(0.2520 0.0000 0.0)" stroke-width="1px"/>
+    <path id="aktualisieren-win-max5" position="absolute" left="464px" top="11px" width="10px" height="10px" d="M1 .5h8a.5.5 0 0 1 .5.5v8a.5.5 0 0 1-.5.5H1a.5.5 0 0 1-.5-.5V1A.5.5 0 0 1 1 .5Z" viewBox="0 0 10 10" fill="transparent" stroke="oklch(0.2520 0.0000 0.0)" stroke-width="1px"/>
+    <path id="aktualisieren-win-close6" position="absolute" left="498px" top="11px" width="10px" height="10px" d="M.5 .5 9.5 9.5M9.5 .5 .5 9.5" viewBox="0 0 10 10" fill="transparent" stroke="oklch(0.2520 0.0000 0.0)" stroke-width="1px"/>
+    <image id="aktualisieren-logo7" position="absolute" left="232px" top="181px" width="56px" height="56px" src="images/brand/echo-256.png"/>
+    <text id="aktualisieren-t8" position="absolute" left="0px" top="261px" font="600 24px/38.83px @ui" color="oklch(0.1448 0.0000 0.0)" width="520px" text-align="center">echo wird aktualisiert</text>
+    <text id="aktualisieren-t9" position="absolute" left="0px" top="309px" font="400 14px/22.65px @ui" color="oklch(0.5555 0.0000 0.0)" width="520px" text-align="center">0.7.0 → 0.8.0</text>
+    <frame id="aktualisieren-progress10" position="absolute" left="40px" top="355px" width="440px" height="8px" background="oklch(0.8607 0.0000 0.0)" border-radius="4px"/>
+    <frame id="aktualisieren-done11" position="absolute" left="40px" top="355px" width="184px" height="8px" background="oklch(0.2046 0.0000 0.0)" border-radius="4px"/>
+    <text id="aktualisieren-t12" position="absolute" left="40px" top="371px" font="400 12px/19.42px @ui" color="oklch(0.5555 0.0000 0.0)" white-space="nowrap">Wird heruntergeladen ...</text>
+    <text id="aktualisieren-t13" position="absolute" left="400px" top="371px" font="400 12px/19.42px @ui" color="oklch(0.5555 0.0000 0.0)" width="79px" text-align="end">42 %</text>
+    <text id="aktualisieren-t14" position="absolute" left="0px" top="415px" font="400 14px/22.65px @ui" color="oklch(0.5555 0.0000 0.0)" width="520px" text-align="center">Danach startet echo neu und verbindet sich wieder.</text>
+    <text id="aktualisieren-t15" position="absolute" left="0px" top="466px" font="400 14px/22.65px @ui" color="oklch(0.1448 0.0000 0.0)" width="520px" text-align="center">Abbrechen</text>
+  </screen>
+  <screen id="entfernen" title="Installer: entfernen" width="520px" height="640px" position="relative" overflow="hidden" background="oklch(1.0000 0.0000 0.0)" font="400 14px/22.65px @ui">
+    <frame id="entfernen-titlebar1" position="absolute" left="0px" top="0px" width="520px" height="33px" background="oklch(0.9791 0.0000 0.0)"/>
+    <frame id="entfernen-titlebar-line2" position="absolute" left="0px" top="33px" width="520px" height="1px" background="oklch(0.9219 0.0000 0.0)"/>
+    <text id="entfernen-t3" position="absolute" left="12px" top="7px" font="400 12px/19.42px @ui" color="oklch(0.5555 0.0000 0.0)" white-space="nowrap">echo</text>
+    <path id="entfernen-win-min4" position="absolute" left="430px" top="11px" width="10px" height="10px" d="M0 5.5H10" viewBox="0 0 10 10" fill="transparent" stroke="oklch(0.2520 0.0000 0.0)" stroke-width="1px"/>
+    <path id="entfernen-win-max5" position="absolute" left="464px" top="11px" width="10px" height="10px" d="M1 .5h8a.5.5 0 0 1 .5.5v8a.5.5 0 0 1-.5.5H1a.5.5 0 0 1-.5-.5V1A.5.5 0 0 1 1 .5Z" viewBox="0 0 10 10" fill="transparent" stroke="oklch(0.2520 0.0000 0.0)" stroke-width="1px"/>
+    <path id="entfernen-win-close6" position="absolute" left="498px" top="11px" width="10px" height="10px" d="M.5 .5 9.5 9.5M9.5 .5 .5 9.5" viewBox="0 0 10 10" fill="transparent" stroke="oklch(0.2520 0.0000 0.0)" stroke-width="1px"/>
+    <text id="entfernen-t7" position="absolute" left="40px" top="234px" font="600 24px/38.83px @ui" color="oklch(0.1448 0.0000 0.0)" white-space="nowrap">echo entfernen?</text>
+    <text id="entfernen-t8" position="absolute" left="40px" top="282px" font="400 14px/22.65px @ui" color="oklch(0.5555 0.0000 0.0)" white-space="nowrap">echo wird von diesem Gerät entfernt, samt Verknüpfungen.</text>
+    <frame id="entfernen-keep9" position="absolute" left="40px" top="327px" width="440px" height="48px" background="oklch(1.0000 0.0000 0.0)" border-width="1px" border-color="oklch(0.9219 0.0000 0.0)" border-radius="8px"/>
+    <frame id="entfernen-checkbox10" position="absolute" left="57px" top="344px" width="16px" height="16px" background="oklch(0.2046 0.0000 0.0)" border-radius="4px"/>
+    <path id="entfernen-i11" position="absolute" left="60px" top="347px" width="10px" height="10px" d="M20 6 9 17l-5-5" viewBox="0 0 24 24" fill="transparent" stroke="oklch(1.0000 0.0000 0.0)" stroke-width="3px" stroke-linecap="round" stroke-linejoin="round"/>
+    <text id="entfernen-t12" position="absolute" left="82px" top="342px" font="400 14px/22.65px @ui" color="oklch(0.1448 0.0000 0.0)" white-space="nowrap">Einstellungen und Favoriten behalten</text>
+    <frame id="entfernen-line13" position="absolute" left="40px" top="575px" width="440px" height="1px" background="oklch(0.9219 0.0000 0.0)"/>
+    <text id="entfernen-t14" position="absolute" left="50px" top="594px" font="400 14px/22.65px @ui" color="oklch(0.1448 0.0000 0.0)" white-space="nowrap">Abbrechen</text>
+    <frame id="entfernen-danger15" position="absolute" left="400px" top="588px" width="80px" height="32px" background="oklch(0.9167 0.0379 17.9)" border-radius="6px"/>
+    <text id="entfernen-t16" position="absolute" left="400px" top="593px" font="400 14px/22.65px @ui" color="oklch(0.6368 0.2078 25.3)" width="80px" text-align="center">Entfernen</text>
+  </screen>
+</canvas>
