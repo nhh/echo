@@ -2,7 +2,7 @@
 //! Arbeitsbereich und Skalierung ueber user32 und shcore.
 
 use std::ffi::c_void;
-use std::sync::OnceLock;
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::thread;
 
 use windows::Win32::System::Com::CoIncrementMTAUsage;
@@ -97,15 +97,20 @@ pub fn list_windows() -> Result<Vec<WindowInfo>, DeviceError> {
     Ok(capturable_windows(candidates, std::process::id()))
 }
 
+/// Der Empfaenger der Bilder. Geteilt, damit er einen gescheiterten Start
+/// ueberlebt und der zweite Versuch ihn bekommt; benutzt wird er immer nur
+/// vom einen laufenden Aufnahme-Thread, der Mutex wartet also nie.
+type SharedSink = Arc<Mutex<Box<dyn FrameSink>>>;
+
 /// Was der Aufnahme-Thread beim Anlegen bekommt.
 struct Flags {
-    sink: Box<dyn FrameSink>,
+    sink: SharedSink,
     pacer: FramePacer,
 }
 
 /// Bekommt die Bilder von Windows auf dessen Aufnahme-Thread.
 struct Handler {
-    sink: Box<dyn FrameSink>,
+    sink: SharedSink,
     pacer: FramePacer,
     packed: Vec<u8>,
 }
@@ -138,7 +143,8 @@ impl GraphicsCaptureApiHandler for Handler {
         let row_pitch = usize::try_from(buffer.row_pitch()).unwrap_or(0);
         let raw = buffer.as_raw_buffer();
         let data = pack_rows(raw, row_pitch, width, height, &mut self.packed);
-        self.sink.frame(&BgraFrame {
+        let mut sink = self.sink.lock().unwrap_or_else(PoisonError::into_inner);
+        sink.frame(&BgraFrame {
             width,
             height,
             data,
@@ -148,7 +154,8 @@ impl GraphicsCaptureApiHandler for Handler {
     }
 
     fn on_closed(&mut self) -> Result<(), Self::Error> {
-        self.sink.closed();
+        let mut sink = self.sink.lock().unwrap_or_else(PoisonError::into_inner);
+        sink.closed();
         Ok(())
     }
 }
@@ -175,19 +182,16 @@ impl ScreenCapture {
         sink: impl FrameSink,
     ) -> Result<Self, DeviceError> {
         keep_mta_alive();
-        let flags = Flags {
-            sink: Box::new(sink),
-            pacer: FramePacer::new(options.max_fps),
-        };
+        let sink: SharedSink = Arc::new(Mutex::new(Box::new(sink)));
         let control = match source {
-            ScreenSource::Primary => start_with(Monitor::primary().map_err(os)?, options, flags),
-            ScreenSource::Monitor(id) => start_with(find(id)?, options, flags),
+            ScreenSource::Primary => start_with(Monitor::primary().map_err(os)?, options, &sink),
+            ScreenSource::Monitor(id) => start_with(find(id)?, options, &sink),
             ScreenSource::Window(handle) => {
                 let window = Window::from_raw_hwnd(*handle as *mut c_void);
                 if !window.is_valid() {
                     return Err(DeviceError::NoScreen);
                 }
-                start_with(window, options, flags)
+                start_with(window, options, &sink)
             }
         }?;
         Ok(Self {
@@ -262,41 +266,83 @@ fn border_switchable() -> bool {
     })
 }
 
+/// Die Sitzungseinstellungen, ohne die eine Aufnahme auch laeuft.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct SessionSettings {
+    cursor: CursorCaptureSettings,
+    border: DrawBorderSettings,
+    update: MinimumUpdateIntervalSettings,
+}
+
+impl SessionSettings {
+    /// Alles, wie Windows es vorgibt: es wird keine Einstellung gesetzt.
+    /// Der Rahmen bleibt sichtbar, die Bildrate haelt der `FramePacer`.
+    const SYSTEM_DEFAULT: Self = Self {
+        cursor: CursorCaptureSettings::Default,
+        border: DrawBorderSettings::Default,
+        update: MinimumUpdateIntervalSettings::Default,
+    };
+
+    fn preferred(options: CaptureOptions) -> Self {
+        let interval = FramePacer::new(options.max_fps).interval();
+        Self {
+            cursor: if options.cursor {
+                CursorCaptureSettings::WithCursor
+            } else {
+                CursorCaptureSettings::WithoutCursor
+            },
+            // Den gelben Rahmen um das Geteilte zeichnet Windows nur dort
+            // nicht, wo es das abschalten laesst (Windows 11).
+            border: if border_switchable() {
+                DrawBorderSettings::WithoutBorder
+            } else {
+                DrawBorderSettings::Default
+            },
+            update: if interval.is_zero() {
+                MinimumUpdateIntervalSettings::Default
+            } else {
+                MinimumUpdateIntervalSettings::Custom(interval)
+            },
+        }
+    }
+}
+
+/// Startet mit den gewuenschten Einstellungen und, wenn das scheitert,
+/// einmal ohne sie: Windows kann eine Einstellung als vorhanden melden und
+/// beim Setzen trotzdem ablehnen (echo-354).
 fn start_with<T>(
     item: T,
     options: CaptureOptions,
-    flags: Flags,
+    sink: &SharedSink,
+) -> Result<CaptureControl<Handler, DeviceError>, DeviceError>
+where
+    T: TryInto<GraphicsCaptureItemType> + Copy + Send + 'static,
+{
+    let start = |session| start_session(item, session, options.max_fps, sink);
+    start(SessionSettings::preferred(options)).or_else(|_| start(SessionSettings::SYSTEM_DEFAULT))
+}
+
+fn start_session<T>(
+    item: T,
+    session: SessionSettings,
+    max_fps: u32,
+    sink: &SharedSink,
 ) -> Result<CaptureControl<Handler, DeviceError>, DeviceError>
 where
     T: TryInto<GraphicsCaptureItemType> + Send + 'static,
 {
-    let cursor = if options.cursor {
-        CursorCaptureSettings::WithCursor
-    } else {
-        CursorCaptureSettings::WithoutCursor
-    };
-    // Den gelben Rahmen um das Geteilte zeichnet Windows nur dort nicht, wo
-    // es das abschalten laesst (Windows 11).
-    let border = if border_switchable() {
-        DrawBorderSettings::WithoutBorder
-    } else {
-        DrawBorderSettings::Default
-    };
-    let interval = flags.pacer.interval();
-    let update = if interval.is_zero() {
-        MinimumUpdateIntervalSettings::Default
-    } else {
-        MinimumUpdateIntervalSettings::Custom(interval)
-    };
     let settings = Settings::new(
         item,
-        cursor,
-        border,
+        session.cursor,
+        session.border,
         SecondaryWindowSettings::Default,
-        update,
+        session.update,
         DirtyRegionSettings::Default,
         ColorFormat::Bgra8,
-        flags,
+        Flags {
+            sink: Arc::clone(sink),
+            pacer: FramePacer::new(max_fps),
+        },
     );
     Handler::start_free_threaded(settings).map_err(os)
 }
@@ -382,6 +428,29 @@ mod tests {
         // ist das Bild groesser als die Flaeche, nie kleiner.
         assert!(width >= monitor.bounds.width() && height >= monitor.bounds.height());
         capture.stop().unwrap();
+    }
+
+    /// Der zweite Versuch nach einer abgelehnten Einstellung (echo-354).
+    #[test]
+    fn system_default_settings_deliver_frames() {
+        let Ok(monitor) = Monitor::primary() else {
+            eprintln!("keine Anzeige, uebersprungen");
+            return;
+        };
+        let (sender, frames) = mpsc::sync_channel(1);
+        let sink: SharedSink = Arc::new(Mutex::new(Box::new(move |f: &BgraFrame<'_>| {
+            let _ = sender.try_send(f.width > 0 && f.height > 0);
+        })));
+        keep_mta_alive();
+        let control = match start_session(monitor, SessionSettings::SYSTEM_DEFAULT, 60, &sink) {
+            Ok(control) => control,
+            Err(error) if std::env::var_os("CI").is_some() => {
+                return eprintln!("in CI ohne Sitzung uebersprungen: {error}");
+            }
+            Err(error) => panic!("{error}"),
+        };
+        assert_eq!(frames.recv_timeout(FIRST_FRAME), Ok(true));
+        control.stop().unwrap();
     }
 
     /// So viele Fenster probiert der Fenstertest; minimierte liefern nichts.
