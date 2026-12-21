@@ -9,7 +9,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use bytes::{Bytes, BytesMut};
+use bytes::Bytes;
 use echo_protocol::{
     Envelope, FrameKind, Identity, LeaveReason, Message, VoiceFrame, Wire, hello_payload,
     new_nonce, read_message, write_message,
@@ -383,7 +383,7 @@ async fn serve(
 
 async fn send_loop(mut send: quinn::SendStream, mut outbox: mpsc::Receiver<Frame>) {
     while let Some(frame) = outbox.recv().await {
-        if send.write_all(&frame).await.is_err() {
+        if send.write_chunk(frame).await.is_err() {
             return;
         }
     }
@@ -847,7 +847,7 @@ fn forward_voice(state: &ServerState, client: &Client, kind: FrameKind, packet: 
         return;
     };
 
-    let Some(stamped) = stamp_voice_sender(packet, client.id()) else {
+    let Some(stamped) = media::stamp_audio_sender(packet, client.id()) else {
         return;
     };
     first.send_voice(&stamped);
@@ -860,60 +860,12 @@ fn receives_voice(listener: &Client, sender_id: u16) -> bool {
     listener.id() != sender_id && !listener.output_muted()
 }
 
-/// Traegt den Absender moeglichst direkt im vorhandenen Puffer ein; nur wenn
-/// `Bytes` geteilt ist, entsteht eine Kopie.
-fn stamp_voice_sender(packet: Bytes, sender_id: u16) -> Option<Bytes> {
-    let mut owned = match packet.try_into_mut() {
-        Ok(owned) => owned,
-        Err(shared) => BytesMut::from(shared.as_ref()),
-    };
-    VoiceFrame::stamp_sender(&mut owned, sender_id).ok()?;
-    Some(owned.freeze())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn voice_packet(sender: u16) -> Bytes {
-        Bytes::from(
-            VoiceFrame {
-                kind: FrameKind::Voice,
-                sender,
-                sequence: 1,
-                timestamp_ms: 2,
-                opus: b"opus",
-            }
-            .to_bytes(),
-        )
-    }
-
     #[test]
     fn strangers_are_told_they_are_no_echo_client() {
         assert!(not_a_client().contains("nicht als echo-Client"));
-    }
-
-    #[test]
-    fn stamping_unique_packet_reuses_its_buffer() {
-        let packet = voice_packet(0);
-        let ptr = packet.as_ptr();
-        let stamped = stamp_voice_sender(packet, 42).unwrap();
-        assert_eq!(stamped.as_ptr(), ptr);
-        let parsed = VoiceFrame::parse(&stamped).unwrap();
-        assert_eq!((parsed.sender, parsed.opus), (42, &b"opus"[..]));
-    }
-
-    #[test]
-    fn stamping_shared_packet_copies_without_mutating_sibling() {
-        let packet = voice_packet(0);
-        let sibling = packet.clone();
-        let stamped = stamp_voice_sender(packet, 42).unwrap();
-        assert_eq!(VoiceFrame::parse(&stamped).unwrap().sender, 42);
-        assert_eq!(VoiceFrame::parse(&sibling).unwrap().sender, 0);
-    }
-
-    #[test]
-    fn stamping_short_packet_returns_none() {
-        assert!(stamp_voice_sender(Bytes::from_static(&[1, 0]), 42).is_none());
     }
 }

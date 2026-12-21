@@ -1157,7 +1157,7 @@ fn broadcast(inner: &Inner, message: &Message, except: Option<u16>) {
     let frame = Frame::from(frame);
     for client in inner.clients.all() {
         if Some(client.id()) != except {
-            client.send_frame(Arc::clone(&frame));
+            client.send_frame(frame.clone());
         }
     }
 }
@@ -1171,7 +1171,7 @@ fn notify_approvals(inner: &Inner) {
     let frame = Frame::from(frame);
     for client in inner.clients.all() {
         if Rights::may_manage_approvals(client.role()) {
-            client.send_frame(Arc::clone(&frame));
+            client.send_frame(frame.clone());
         }
     }
 }

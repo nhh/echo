@@ -59,7 +59,7 @@ async fn receive_datagrams(
         if datagram.len() > MAX_SOUND_PACKET {
             continue;
         }
-        if let Some(frame) = stamp_sound(datagram.to_vec(), stream.id) {
+        if let Some(frame) = stamp_sound(datagram, stream.id) {
             state.forward_sound(stream, &frame);
         }
     }
@@ -97,20 +97,30 @@ async fn read_packet(
     let mut bytes = Vec::with_capacity(1 + rest.len());
     bytes.push(first[0]);
     bytes.extend_from_slice(&rest);
-    if let Some(frame) = stamp_sound(bytes, stream.id) {
+    if let Some(frame) = stamp_sound(bytes.into(), stream.id) {
         state.forward_sound(stream, &frame);
     }
     Ok(())
 }
 
 /// Nur Musik (Radio, Filmton), mit der Kennung des Streams als Absender.
-fn stamp_sound(mut bytes: Vec<u8>, stream_id: u16) -> Option<Bytes> {
-    let kind = VoiceFrame::parse(&bytes).ok()?.kind;
+fn stamp_sound(packet: Bytes, stream_id: u16) -> Option<Bytes> {
+    let kind = VoiceFrame::parse(&packet).ok()?.kind;
     if kind != FrameKind::Music {
         return None;
     }
-    VoiceFrame::stamp_sender(&mut bytes, stream_id).ok()?;
-    Some(Bytes::from(bytes))
+    stamp_audio_sender(packet, stream_id)
+}
+
+/// Traegt den Absender moeglichst direkt im vorhandenen Puffer ein; nur wenn
+/// `Bytes` geteilt ist, entsteht eine Kopie.
+pub(crate) fn stamp_audio_sender(packet: Bytes, sender_id: u16) -> Option<Bytes> {
+    let mut owned = match packet.try_into_mut() {
+        Ok(owned) => owned,
+        Err(shared) => BytesMut::from(shared.as_ref()),
+    };
+    VoiceFrame::stamp_sender(&mut owned, sender_id).ok()?;
+    Some(owned.freeze())
 }
 
 /// Anfangsgroesse des wiederverwendeten Lese-Puffers fuer eingehende Bilder.
@@ -249,7 +259,9 @@ async fn write_video(
         fresh.write_all(&[VideoFrame::STREAM_START]).await?;
         fresh
     };
-    video.write_all(&frame.wire).await?;
+    // `write_all` kopierte das Bild fuer jeden Zuschauer in den Sendepuffer;
+    // so teilen sich alle denselben, bis der letzte ihn bestaetigt hat.
+    video.write_chunk(frame.wire.clone()).await?;
     Ok(video)
 }
 
@@ -271,7 +283,7 @@ enum VideoWriteError {
 mod tests {
     use super::*;
 
-    fn sound(kind: FrameKind) -> Vec<u8> {
+    fn sound(kind: FrameKind) -> Bytes {
         VoiceFrame {
             kind,
             sender: 0,
@@ -280,6 +292,7 @@ mod tests {
             opus: b"opus",
         }
         .to_bytes()
+        .into()
     }
 
     #[test]
@@ -287,7 +300,31 @@ mod tests {
         let stamped = stamp_sound(sound(FrameKind::Music), 9).unwrap();
         assert_eq!(VoiceFrame::parse(&stamped).unwrap().sender, 9);
         assert!(stamp_sound(sound(FrameKind::Voice), 9).is_none());
-        assert!(stamp_sound(vec![2, 0], 9).is_none());
+        assert!(stamp_sound(Bytes::from_static(&[2, 0]), 9).is_none());
+    }
+
+    #[test]
+    fn stamping_unique_packet_reuses_its_buffer() {
+        let packet = sound(FrameKind::Voice);
+        let ptr = packet.as_ptr();
+        let stamped = stamp_audio_sender(packet, 42).unwrap();
+        assert_eq!(stamped.as_ptr(), ptr);
+        let parsed = VoiceFrame::parse(&stamped).unwrap();
+        assert_eq!((parsed.sender, parsed.opus), (42, &b"opus"[..]));
+    }
+
+    #[test]
+    fn stamping_shared_packet_copies_without_mutating_sibling() {
+        let packet = sound(FrameKind::Voice);
+        let sibling = packet.clone();
+        let stamped = stamp_audio_sender(packet, 42).unwrap();
+        assert_eq!(VoiceFrame::parse(&stamped).unwrap().sender, 42);
+        assert_eq!(VoiceFrame::parse(&sibling).unwrap().sender, 0);
+    }
+
+    #[test]
+    fn stamping_short_packet_returns_none() {
+        assert!(stamp_audio_sender(Bytes::from_static(&[1, 0]), 42).is_none());
     }
 
     #[test]

@@ -40,8 +40,9 @@ pub(crate) const MAX_VIDEO_QUEUED: usize = 256;
 const ADMIN_TALK_POWER: i32 = 100;
 
 /// Ein kodierter Rahmen der Sendequeue; wer an viele schickt, kodiert nur
-/// einmal (echo-80).
-pub(crate) type Frame = Arc<[u8]>;
+/// einmal (echo-80). `Bytes`, damit quinn den Puffer teilt statt ihn je
+/// Empfaenger zu kopieren.
+pub(crate) type Frame = Bytes;
 
 /// Was die Verbindung dem Client mitgibt.
 #[derive(Debug, Clone)]
