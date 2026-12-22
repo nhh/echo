@@ -1,6 +1,6 @@
 //! echo-client: der Sprachchat-Client fuer Windows, Linux und macOS.
 //!
-//! `echo-client [--data <ordner>] [--shot bild.png [--view chat|getrennt|verbinden|hostschluessel|einstellungen|bildschirm|kino|kino-auswahl|kino-leer|schmal|andocken|kanal|bannen|dateien|dateien-laden|dateien-leer|galerie|reagieren|emojis|timeline|thread|timeline-fotos|ziehen-kanal|ziehen-dateien|senden] [--dark] [--size BxH]]`
+//! `echo-client [--data <ordner>] [--shot bild.png [--view chat|getrennt|verbinden|hostschluessel|einstellungen|bildschirm|kino|kino-auswahl|kino-leer|schmal|andocken|kanal|bannen|dateien|dateien-laden|dateien-leer|galerie|reagieren|emojis|timeline|thread|timeline-fotos|ziehen-kanal|ziehen-dateien|senden] [--dark] [--accent #rrggbb] [--size BxH]]`
 
 // Ohne Konsolenfenster, ausser im Debug-Build (Meldungen beim Entwickeln).
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
@@ -13,8 +13,9 @@ use std::sync::Arc;
 
 use anyhow::{Context as _, anyhow};
 use clap::Parser;
+use echo_client::accent::Accent;
 use echo_client::cinema::{CinemaPictureClock, LiveCinema};
-use echo_client::cli::{self, parse_lang, parse_size, parse_view};
+use echo_client::cli::{self, parse_accent, parse_lang, parse_size, parse_view};
 use echo_client::paths::ClientPaths;
 use echo_client::radio::LiveRadio;
 use echo_client::screen::LiveScreen;
@@ -53,6 +54,10 @@ struct Args {
     /// Dunkel statt hell (nur --shot; das Fenster folgt Einstellung und System).
     #[arg(long)]
     dark: bool,
+
+    /// Akzentfarbe fuer --shot, etwa #8b1a32; sichtbar nur mit --dark.
+    #[arg(long, value_parser = parse_accent)]
+    accent: Option<Accent>,
 
     /// Sprache statt der des Systems: de, en, es, fr, it, nl oder pt-BR.
     #[arg(long, value_parser = parse_lang)]
@@ -103,6 +108,7 @@ fn run(args: &Args) -> anyhow::Result<ExitCode> {
             path: path.clone(),
             view: args.view,
             dark: args.dark,
+            accent: args.accent,
             size: args.size,
         })
         .with_context(|| cli::not_writable(path))?;

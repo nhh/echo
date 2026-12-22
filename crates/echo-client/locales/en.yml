@@ -251,6 +251,10 @@ ui_settings:
   threshold: Voice activation threshold · %{db} dB
   noise: Suppress noise
   appearance: Appearance
+  accent: Accent colour
+  accent_none: None
+  accent_reset: Remove accent colour
+  accent_hint: "Tints the background of chat, timeline and files in the dark theme."
   join_sounds: Sounds on join and leave
   chat_sounds: Sound on new messages
   close_to_tray: Keep in taskbar when closing

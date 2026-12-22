@@ -23,6 +23,7 @@ use super::chat::linked_text;
 use super::emoji_picker::EmojiPicker;
 use super::image_grid;
 use super::layout;
+use super::palette;
 use super::reactions::{self, PickerTrigger};
 use super::typography::Typography as _;
 use super::user_avatar::{self, user_avatar};
@@ -117,7 +118,7 @@ fn channel_tag(name: &str, cx: &App) -> AnyElement {
         .py(px(TAG_PAD_Y))
         .rounded_sm()
         .text_xs()
-        .bg(cx.theme().muted)
+        .bg(palette::bubble(false, cx))
         .text_color(cx.theme().muted_foreground)
         .child(format!("# {name}"))
         .into_any_element()
@@ -229,7 +230,7 @@ pub(super) fn comment(
         .px(px(layout::BUBBLE_PAD_X))
         .py(px(layout::BUBBLE_PAD_Y))
         .rounded_lg()
-        .bg(cx.theme().muted)
+        .bg(palette::bubble(false, cx))
         .child(
             div()
                 .text_sm()

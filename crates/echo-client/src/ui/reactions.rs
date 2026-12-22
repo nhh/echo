@@ -182,7 +182,7 @@ pub(super) fn bar(
             .text_sm()
             .text_color(cx.theme().foreground)
             .cursor_pointer()
-            .hover(|s| s.bg(cx.theme().accent))
+            .hover(|s| s.bg(palette::reaction_hover(cx)))
             .tooltip(move |window, cx| Tooltip::new(names.clone()).build(window, cx))
             .child(face)
             .child(reaction.by.len().to_string())

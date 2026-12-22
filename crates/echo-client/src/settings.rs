@@ -12,6 +12,7 @@ use std::time::Duration;
 use rust_i18n::t;
 use serde::{Deserialize, Serialize};
 
+use crate::accent::Accent;
 use crate::min_delay::MIN_LOADING;
 
 use crate::dock::Edge;
@@ -86,6 +87,9 @@ pub struct Settings {
     pub speaker_muted: bool,
     pub tree_share: f64,
     pub appearance: Appearance,
+    /// Toent den Hintergrund des Inhalts im Dunkeln (echo-366); `None` ist
+    /// neutral.
+    pub accent: Option<Accent>,
     /// Geraete-ID oder `None` fuer das Standardgeraet.
     pub input_device_id: Option<String>,
     pub output_device_id: Option<String>,
@@ -146,6 +150,7 @@ impl Default for Settings {
             speaker_muted: false,
             tree_share: DEFAULT_TREE_SHARE,
             appearance: Appearance::System,
+            accent: None,
             input_device_id: None,
             output_device_id: None,
             transmit_mode: Transmit::VoiceActivation,
@@ -220,6 +225,7 @@ mod tests {
             nickname: "Thrall".into(),
             mic_muted: true,
             appearance: Appearance::Dark,
+            accent: Some(Accent([0x8b, 0x1a, 0x32])),
             close_to_tray: true,
             docked: true,
             dock_display: Some(r"\\.\DISPLAY2".into()),
@@ -231,6 +237,7 @@ mod tests {
         let json = db.settings_json().unwrap().unwrap();
         assert!(json.contains("\"micMuted\":true"), "{json}");
         assert!(json.contains("\"appearance\":\"Dark\""), "{json}");
+        assert!(json.contains("\"accent\":\"#8b1a32\""), "{json}");
         assert!(json.contains("\"closeToTray\":true"), "{json}");
         assert!(json.contains("\"dockEdge\":\"Left\""), "{json}");
     }
@@ -244,6 +251,7 @@ mod tests {
         let s = Settings::load(&db).unwrap();
         assert_eq!(s.nickname, "Jaina");
         assert!((s.tree_share - DEFAULT_TREE_SHARE).abs() < f64::EPSILON);
+        assert_eq!(s.accent, None);
         assert!(!s.close_to_tray);
         assert_eq!(s.min_loading(), MIN_LOADING);
         db.save_settings_json("{").unwrap();

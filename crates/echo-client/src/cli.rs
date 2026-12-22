@@ -6,6 +6,7 @@ use std::path::Path;
 
 use rust_i18n::t;
 
+use crate::accent::{Accent, AccentError};
 use crate::shot::View;
 
 /// Wert von `--view`.
@@ -28,6 +29,11 @@ pub fn parse_size(value: &str) -> Result<(f32, f32), String> {
         .split_once(['x', '×'])
         .and_then(|(w, h)| Some((edge(w)?, edge(h)?)))
         .ok_or_else(|| t!("cli.expected_size", value = value).into_owned())
+}
+
+/// Wert von `--accent`.
+pub fn parse_accent(value: &str) -> Result<Accent, String> {
+    value.parse().map_err(|e: AccentError| e.to_string())
 }
 
 /// Wert von `--lang`.

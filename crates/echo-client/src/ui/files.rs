@@ -28,6 +28,7 @@ use time::OffsetDateTime;
 
 use super::ClientView;
 use super::layout;
+use super::palette;
 use super::typography::Typography as _;
 use crate::files::{Direction, TransferState, join, uploaded_label};
 
@@ -366,8 +367,8 @@ fn row(
         .min_h(px(ROW_H))
         .px(px(ROW_PAD))
         .gap_4()
-        .when(selected, |s| s.bg(cx.theme().list_active))
-        .hover(|s| s.bg(cx.theme().list_hover))
+        .when(selected, |s| s.bg(palette::row_active(cx)))
+        .hover(|s| s.bg(palette::row_hover(cx)))
         .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
             if event.click_count() >= 2 {
                 this.client.open_file(&opened);

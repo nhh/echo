@@ -8,6 +8,7 @@
 // ist die Referenz und der Rueckfall, wenn eine Sprache einen Schluessel nicht hat.
 rust_i18n::i18n!("locales", fallback = "de");
 
+pub mod accent;
 pub mod app_status;
 pub mod channels;
 pub mod chat;

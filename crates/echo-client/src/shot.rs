@@ -14,6 +14,7 @@ use gpui_kit::{
     size,
 };
 
+use crate::accent::Accent;
 use crate::cinema::DemoCinema;
 use crate::client::{Client, HostKeyPrompt, Prompt};
 use crate::demo::{
@@ -311,7 +312,7 @@ impl View {
         }
     }
 
-    fn client(self, dark: bool) -> Client {
+    fn client(self, dark: bool, accent: Option<Accent>) -> Client {
         let link = if self == View::FilesEmpty {
             DemoLink::connected().with_empty_folders()
         } else if matches!(self, View::Cinema | View::CinemaGallery) {
@@ -355,6 +356,7 @@ impl View {
         } else {
             Appearance::Light
         };
+        settings.accent = accent;
         if self == View::FilesLoading {
             // Die Mindestladezeit laeuft waehrend der Aufnahme nicht ab, also
             // bleibt der Spinner stehen.
@@ -408,6 +410,7 @@ pub struct Shot {
     pub path: PathBuf,
     pub view: View,
     pub dark: bool,
+    pub accent: Option<Accent>,
     /// Logische Groesse in Pixeln.
     pub size: (f32, f32),
 }
@@ -449,7 +452,7 @@ async fn capture(shot: &Shot, cx: &mut AsyncApp) -> Result<(), ShotError> {
     if let Some(step) = view.setup_step() {
         return capture_setup(shot, step, cx).await;
     }
-    let client = view.client(shot.dark);
+    let client = view.client(shot.dark, shot.accent);
     if view == View::EdgeBar {
         return capture_bar(shot, &client, cx).await;
     }
@@ -638,7 +641,7 @@ mod tests {
     #[test]
     fn update_views_offer_the_demo_version() {
         assert!(matches!(View::Update.prompt(), Some(Prompt::Update(_))));
-        let client = View::UpdateDownloading.client(false);
+        let client = View::UpdateDownloading.client(false, None);
         assert!(matches!(
             client.update_state(),
             crate::update::UpdateState::Downloading { .. }
@@ -647,10 +650,10 @@ mod tests {
 
     #[test]
     fn demo_clients_follow_the_view() {
-        let chat = View::Chat.client(true);
+        let chat = View::Chat.client(true, None);
         assert!(chat.connected());
         assert_eq!(chat.settings().appearance, Appearance::Dark);
-        let away = View::Disconnected.client(false);
+        let away = View::Disconnected.client(false, None);
         assert!(!away.connected());
         assert_eq!(away.settings().appearance, Appearance::Light);
     }

@@ -251,6 +251,10 @@ ui_settings:
   threshold: Soglia attivazione vocale · %{db} dB
   noise: Riduci il rumore
   appearance: Aspetto
+  accent: Colore d’accento
+  accent_none: Nessuno
+  accent_reset: Rimuovi il colore d’accento
+  accent_hint: "Colora lo sfondo di chat, timeline e file nel tema scuro."
   join_sounds: Suoni di entrata e uscita
   chat_sounds: Suono per nuovi messaggi
   close_to_tray: Mantieni nella barra delle applicazioni alla chiusura

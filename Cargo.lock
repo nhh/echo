@@ -2121,6 +2121,7 @@ dependencies = [
  "image",
  "parking_lot 0.13.0",
  "png",
+ "proptest",
  "raw-window-handle",
  "rust-i18n",
  "self-replace",

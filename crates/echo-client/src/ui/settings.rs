@@ -5,19 +5,21 @@
 //! und Escape stellen den Stand von vorher wieder her.
 
 use echo_devices::hotkey::CHOICES;
+use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::color_picker::{ColorPickerEvent, ColorPickerState, ColorSelect};
 use gpui_kit::component::form::{Field, Form};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::radio::RadioGroup;
 use gpui_kit::component::select::{Select, SelectEvent, SelectState};
 use gpui_kit::component::slider::{Slider, SliderEvent, SliderState};
 use gpui_kit::component::switch::Switch;
-use gpui_kit::component::{ActiveTheme as _, IndexPath, WindowExt as _};
+use gpui_kit::component::{ActiveTheme as _, IndexPath, Sizable as _, WindowExt as _};
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::{
-    App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, SharedString, Styled as _, Subscription, Window, div,
-    prelude::FluentBuilder as _, px, relative,
+    App, AppContext as _, Context, Entity, Hsla, InteractiveElement as _, IntoElement,
+    ParentElement as _, Render, Rgba, SharedString, Styled as _, Subscription, Window, div,
+    prelude::FluentBuilder as _, px, relative, rgb,
 };
 
 use rust_i18n::t;
@@ -25,6 +27,7 @@ use rust_i18n::t;
 use super::ClientView;
 use super::layout;
 use super::typography::Typography as _;
+use crate::accent::{self, Accent};
 use crate::settings::{Appearance, Settings, Transmit};
 use crate::voice::{AudioDevice, Direction};
 
@@ -86,6 +89,20 @@ fn device_at(devices: &[AudioDevice], index: usize) -> Option<String> {
         .map(|d| d.id.clone())
 }
 
+fn to_hsla(accent: Accent) -> Hsla {
+    let [r, g, b] = accent.0;
+    rgb(u32::from_be_bytes([0, r, g, b])).into()
+}
+
+/// Die Deckkraft aus der Farbauswahl zaehlt nicht: der Hintergrund ist
+/// immer deckend.
+// Auf 0 bis 255 begrenzt, passt also immer.
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+fn to_accent(color: Hsla) -> Accent {
+    let color = Rgba::from(color);
+    Accent([color.r, color.g, color.b].map(|c| (c.clamp(0.0, 1.0) * 255.0).round() as u8))
+}
+
 /// Ein Schieber schreibt seinen Wert mit `set` in den Entwurf.
 fn on_slider(
     slider: &Entity<SliderState>,
@@ -116,6 +133,7 @@ pub(crate) struct SettingsForm {
     gain: Entity<SliderState>,
     volume: Entity<SliderState>,
     threshold: Entity<SliderState>,
+    accent: Entity<ColorPickerState>,
     subscriptions: Vec<Subscription>,
 }
 
@@ -179,6 +197,13 @@ impl SettingsForm {
             draft.voice_activation_db,
             cx,
         );
+        let accent = cx.new(|cx| {
+            let state = ColorPickerState::new(window, cx);
+            match draft.accent {
+                Some(accent) => state.default_value(to_hsla(accent)),
+                None => state,
+            }
+        });
         let mut form = Self {
             view,
             original,
@@ -193,6 +218,7 @@ impl SettingsForm {
             gain,
             volume,
             threshold,
+            accent,
             subscriptions: Vec::new(),
         };
         form.subscriptions = form.subscribe(cx);
@@ -242,6 +268,10 @@ impl SettingsForm {
             on_slider(&self.gain, cx, |d, v| d.input_gain = v / PERCENT),
             on_slider(&self.volume, cx, |d, v| d.output_volume = v / PERCENT),
             on_slider(&self.threshold, cx, |d, v| d.voice_activation_db = v),
+            cx.subscribe(&self.accent, |this, _, event: &ColorPickerEvent, cx| {
+                let ColorPickerEvent::Change(color) = event;
+                this.set_accent(color.map(to_accent), cx);
+            }),
             cx.observe(&self.view, |_, _, cx| cx.notify()),
         ]
     }
@@ -283,6 +313,17 @@ impl SettingsForm {
             v.client_mut().preview_settings(&original);
             v.after_change(window, cx);
         });
+    }
+
+    fn set_accent(&mut self, accent: Option<Accent>, cx: &mut Context<Self>) {
+        self.draft.accent = accent;
+        self.preview(cx);
+        self.view.update(cx, |_, cx| cx.notify());
+    }
+
+    fn reset_accent(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.accent.update(cx, |s, cx| s.clear_value(window, cx));
+        self.set_accent(None, cx);
     }
 
     fn set_appearance(&mut self, at: usize, window: &mut Window, cx: &mut Context<Self>) {
@@ -392,6 +433,29 @@ impl SettingsForm {
             )
     }
 
+    fn accent_field(&self, cx: &mut Context<Self>) -> Field {
+        let select = ColorSelect::new(&self.accent)
+            .featured_colors(accent::QUICK.map(to_hsla).to_vec())
+            .placeholder(t!("ui_settings.accent_none"))
+            .accessibility_label(t!("ui_settings.accent"));
+        let reset = Button::new("accent-reset")
+            .ghost()
+            .small()
+            .icon(IconName::Undo2)
+            .tooltip(t!("ui_settings.accent_reset"))
+            .on_click(cx.listener(|this, _, window, cx| this.reset_accent(window, cx)));
+        Field::new()
+            .label(t!("ui_settings.accent").into_owned())
+            .description(t!("ui_settings.accent_hint").into_owned())
+            .child(
+                h_flex()
+                    .w_full()
+                    .gap_2()
+                    .child(div().flex_1().min_w_0().child(select))
+                    .when(self.draft.accent.is_some(), |row| row.child(reset)),
+            )
+    }
+
     fn general(&self, cx: &mut Context<Self>) -> Form {
         let d = &self.draft;
         let appearance_at = APPEARANCES.iter().position(|a| *a == d.appearance);
@@ -414,6 +478,7 @@ impl SettingsForm {
                             })),
                     ),
             )
+            .child(self.accent_field(cx))
             .child(
                 Field::new().label_indent(false).child(
                     div().w_full().pt_2().child(

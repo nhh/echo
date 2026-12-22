@@ -251,6 +251,10 @@ ui_settings:
   threshold: Drempel spraakactivering · %{db} dB
   noise: Ruis onderdrukken
   appearance: Weergave
+  accent: Accentkleur
+  accent_none: Geen
+  accent_reset: Accentkleur verwijderen
+  accent_hint: "Kleurt in het donkere thema de achtergrond van chat, tijdlijn en bestanden."
   join_sounds: Geluid bij binnenkomen en vertrekken
   chat_sounds: Geluid bij nieuwe berichten
   close_to_tray: In de taakbalk houden bij sluiten

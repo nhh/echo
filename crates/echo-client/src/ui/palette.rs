@@ -85,12 +85,14 @@ const DARK_GRAY: &[(&str, &str)] = &[
 /// Hintergrund des Inhalts (Chat, Timeline, Dateien) im Dunkeln: dunkler als
 /// `SURFACE`, damit sich Nachrichten und Eingabe absetzen.
 const CONTENT: u32 = 0x0021_2328;
-/// Eigene Reaktion im Dunkeln: heller gefuellt statt umrandet.
-const OWN_REACTION: u32 = 0x005a_5d66;
 /// Deckkraft des Weiss, mit dem Flaechen auf dem Inhalt liegen.
 const VEIL_OTHER: f32 = 0.07;
 const VEIL_OWN: f32 = 0.125;
 const VEIL_INPUT: f32 = 0.08;
+const VEIL_HOVER: f32 = 0.10;
+const VEIL_ACTIVE: f32 = 0.16;
+/// Eigene Reaktion: heller gefuellt statt umrandet.
+const VEIL_OWN_REACTION: f32 = 0.26;
 
 /// Hintergrund des Inhalts der Apps; das Kino legt seinen eigenen darueber.
 /// Hell scheint wie bisher die Flaeche des Fensters durch.
@@ -109,6 +111,24 @@ pub(super) fn bubble(own: bool, cx: &App) -> Hsla {
         (true, false) => white().opacity(VEIL_OTHER),
         (false, true) => cx.theme().primary.opacity(OWN_TINT),
         (false, false) => cx.theme().muted,
+    }
+}
+
+/// Zeile einer Liste auf dem Inhalt unter dem Zeiger.
+pub(super) fn row_hover(cx: &App) -> Hsla {
+    if cx.theme().is_dark() {
+        white().opacity(VEIL_HOVER)
+    } else {
+        cx.theme().list_hover
+    }
+}
+
+/// Ausgewaehlte Zeile einer Liste auf dem Inhalt.
+pub(super) fn row_active(cx: &App) -> Hsla {
+    if cx.theme().is_dark() {
+        white().opacity(VEIL_ACTIVE)
+    } else {
+        cx.theme().list_active
     }
 }
 
@@ -133,13 +153,22 @@ pub(super) fn card(cx: &App) -> (Hsla, Hsla) {
 /// Rand und Flaeche einer Reaktion.
 pub(super) fn reaction(mine: bool, cx: &App) -> (Hsla, Hsla) {
     match (cx.theme().is_dark(), mine) {
-        (true, true) => (transparent_black(), rgb(OWN_REACTION).into()),
+        (true, true) => (transparent_black(), white().opacity(VEIL_OWN_REACTION)),
         (true, false) => (transparent_black(), white().opacity(VEIL_OTHER)),
         (false, true) => (
             cx.theme().primary.opacity(OWN_BORDER_TINT),
             cx.theme().primary.opacity(OWN_TINT),
         ),
         (false, false) => (transparent_black(), cx.theme().muted),
+    }
+}
+
+/// Flaeche einer Reaktion unter dem Zeiger.
+pub(super) fn reaction_hover(cx: &App) -> Hsla {
+    if cx.theme().is_dark() {
+        white().opacity(VEIL_ACTIVE)
+    } else {
+        cx.theme().accent
     }
 }
 
@@ -225,7 +254,7 @@ mod tests {
     #[test]
     fn messages_are_readable_and_stand_out_from_the_content() {
         let content = veiled(CONTENT, 0.0);
-        for veil in [VEIL_OTHER, VEIL_INPUT, VEIL_OWN] {
+        for veil in [VEIL_OTHER, VEIL_INPUT, VEIL_HOVER, VEIL_OWN, VEIL_ACTIVE] {
             let surface = veiled(CONTENT, veil);
             assert!(ratio(luminance(TEXT), surface) >= AA, "Text bei {veil}");
             assert!(
@@ -234,7 +263,7 @@ mod tests {
             );
             assert!(ratio(surface, content) >= STEP, "Abstand bei {veil}");
         }
-        assert!(ratio(luminance(TEXT), veiled(OWN_REACTION, 0.0)) >= AA);
+        assert!(ratio(luminance(TEXT), veiled(CONTENT, VEIL_OWN_REACTION)) >= AA);
     }
 
     #[test]

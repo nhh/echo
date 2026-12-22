@@ -251,6 +251,10 @@ ui_settings:
   threshold: Schwelle der Sprachaktivierung · %{db} dB
   noise: Rauschen unterdrücken
   appearance: Darstellung
+  accent: Akzentfarbe
+  accent_none: Keine
+  accent_reset: Akzentfarbe entfernen
+  accent_hint: "Färbt im dunklen Design den Hintergrund von Chat, Timeline und Dateien."
   join_sounds: Töne beim Betreten und Verlassen
   chat_sounds: Ton bei neuen Nachrichten
   close_to_tray: Beim Schließen in der Taskleiste behalten

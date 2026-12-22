@@ -6,6 +6,7 @@
 
 mod app_footer;
 mod approvals_dialog;
+mod backdrop;
 mod channel_dialog;
 mod chat;
 mod cinema;
@@ -171,6 +172,8 @@ pub struct ClientView {
     timeline_ui: timeline::TimelineUi,
     /// Gibt Bilder frei, die lange niemand zeichnet (echo-306).
     image_cache: gpui_kit::Entity<image_cache::FrameImageCache>,
+    /// Der getoente Hintergrund des Inhalts (echo-366).
+    backdrop: Entity<backdrop::Backdrop>,
     docking: docking::Docking,
     subscriptions: Vec<Subscription>,
 }
@@ -223,6 +226,7 @@ impl ClientView {
             viewer: None,
             timeline_ui: timeline::TimelineUi::new(window, cx),
             image_cache: image_cache::FrameImageCache::new(cx),
+            backdrop: cx.new(|_| backdrop::Backdrop::default()),
             docking,
             subscriptions: vec![sent, appearance, activation],
         };
@@ -362,6 +366,15 @@ impl ClientView {
         for notice in self.client.take_notices() {
             window.push_notification(notification(&notice), cx);
         }
+    }
+
+    /// Der Hintergrund in der Akzentfarbe; hell und im Kino bleibt alles
+    /// neutral.
+    fn tinted_backdrop(&self, cx: &mut Context<Self>) -> Option<Entity<backdrop::Backdrop>> {
+        let accent = self.client.settings().accent;
+        self.backdrop.update(cx, |b, cx| b.set_accent(accent, cx));
+        let shown = cx.theme().is_dark() && self.feature != Feature::Cinema;
+        (accent.is_some() && shown).then(|| self.backdrop.clone())
     }
 
     /// Hell oder dunkel nach Einstellung und System.
@@ -733,7 +746,9 @@ impl ClientView {
             .size_full()
             .min_h_0()
             .min_w_0()
+            .relative()
             .bg(palette::content(cx))
+            .children(self.tinted_backdrop(cx))
             .child(body)
             .into_any_element();
         (header, body)

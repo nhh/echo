@@ -251,6 +251,10 @@ ui_settings:
   threshold: Umbral de activación por voz · %{db} dB
   noise: Suprimir ruido
   appearance: Apariencia
+  accent: Color de acento
+  accent_none: Ninguno
+  accent_reset: Quitar el color de acento
+  accent_hint: "Tiñe el fondo del chat, la timeline y los archivos en el tema oscuro."
   join_sounds: Sonidos al entrar y salir
   chat_sounds: Sonido con mensajes nuevos
   close_to_tray: Mantener en la barra de tareas al cerrar
