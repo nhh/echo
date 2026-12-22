@@ -37,20 +37,23 @@ fn open_adapter(ticket: &VpnTicket) -> Result<Adapter, DeviceError> {
 }
 
 /// Laeuft als Prozess mit dem Adapter, bis echo die Pipe `name` schliesst.
-#[cfg(windows)]
 pub fn run(name: &str) -> anyhow::Result<()> {
     let runtime = tokio::runtime::Runtime::new()?;
     runtime.block_on(async {
-        let pipe = tokio::net::windows::named_pipe::ClientOptions::new().open(name)?;
-        serve(pipe, open_adapter).await?;
+        serve(connect(name)?, open_adapter).await?;
         Ok(())
     })
 }
 
-/// Ausser unter Windows gibt es den Prozess nicht.
+#[cfg(windows)]
+fn connect(name: &str) -> io::Result<tokio::net::windows::named_pipe::NamedPipeClient> {
+    tokio::net::windows::named_pipe::ClientOptions::new().open(name)
+}
+
+/// Ausser unter Windows startet echo den Prozess nie.
 #[cfg(not(windows))]
-pub fn run(_name: &str) -> anyhow::Result<()> {
-    Err(DeviceError::Unsupported.into())
+fn connect(_name: &str) -> io::Result<tokio::io::DuplexStream> {
+    Err(io::ErrorKind::Unsupported.into())
 }
 
 /// Erledigt einen Auftrag nach dem anderen; ein neuer beendet den alten.
