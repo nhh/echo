@@ -2256,6 +2256,9 @@ mod clip_area;
 mod file_area;
 mod profile_area;
 mod server_picture_area;
+mod vpn_area;
+
+pub use vpn_area::{VpnObstacle, VpnPeer};
 
 #[cfg(test)]
 #[path = "client_tests.rs"]

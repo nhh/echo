@@ -261,7 +261,7 @@ fn whereabouts(info: &CardInfo, cx: &App) -> Option<Div> {
     )
 }
 
-/// Seit wann jemand dabei ist und in welcher Rolle.
+/// Seit wann jemand dabei ist, in welcher Rolle und wo im privaten Netz.
 fn membership(info: &CardInfo, cx: &App) -> Option<Div> {
     let role = info.role.clone()?;
     let line = |icon, text: String| {
@@ -279,7 +279,11 @@ fn membership(info: &CardInfo, cx: &App) -> Option<Div> {
                     .clone()
                     .map(|joined| line(IconName::Calendar, joined)),
             )
-            .child(line(IconName::Shield, role)),
+            .child(line(IconName::Shield, role))
+            .children(info.vpn.map(|address| {
+                let text = t!("profile.in_vpn", address = address);
+                line(IconName::Network, text.into_owned())
+            })),
     )
 }
 

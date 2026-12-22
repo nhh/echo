@@ -24,6 +24,7 @@ use crate::settings::Appearance;
 use crate::ui::setup::{SETUP_WINDOW, SetupStep, SetupView};
 use crate::ui::{ClientView, EdgeBar, Scene};
 use crate::voice::{Silent, Voice};
+use crate::vpn::{NoVpn, VpnState};
 
 /// Standardgroesse wie im C#-Client.
 pub const SIZE: (f32, f32) = (1280.0, 800.0);
@@ -84,6 +85,8 @@ pub enum View {
     Settings,
     /// Der Dialog mit den Zahlen und Verlaeufen der Verbindung.
     Connection,
+    /// Der Dialog zum privaten Netz, eingeschaltet.
+    Vpn,
     /// Man schaut dem Bildschirm von Sylvanas zu.
     Screen,
     /// Gemeinsames Kino mit laufendem Film und WatchTogether-Leiste.
@@ -172,13 +175,14 @@ pub enum View {
 const SHOT_LOADING_MS: u64 = 60_000;
 
 impl View {
-    pub const ALL: [View; 47] = [
+    pub const ALL: [View; 48] = [
         View::Chat,
         View::Disconnected,
         View::Connect,
         View::HostKey,
         View::Settings,
         View::Connection,
+        View::Vpn,
         View::Screen,
         View::Cinema,
         View::CinemaHost,
@@ -231,6 +235,7 @@ impl View {
             View::HostKey => "hostschluessel",
             View::Settings => "einstellungen",
             View::Connection => "verbindung",
+            View::Vpn => "netz",
             View::Screen => "bildschirm",
             View::Cinema => "kino",
             View::CinemaHost => "kino-host",
@@ -300,6 +305,7 @@ impl View {
             View::Chat
                 | View::Settings
                 | View::Connection
+                | View::Vpn
                 | View::Screen
                 | View::Cinema
                 | View::CinemaHost
@@ -359,6 +365,7 @@ impl View {
             View::Connect => Scene::Connect,
             View::Settings => Scene::Settings,
             View::Connection => Scene::Connection,
+            View::Vpn => Scene::Vpn,
             View::Dock => Scene::Dock,
             View::OwnProfile => Scene::OwnProfile,
             View::ServerPicture => Scene::ServerPicture,
@@ -403,6 +410,12 @@ impl View {
         let mut client = Client::demo(Box::new(link), voice);
         if let Some(images) = crate::demo::images() {
             client = client.with_images(images);
+        }
+        if self == View::Vpn {
+            client = client.with_vpn(Box::new(NoVpn {
+                supported: true,
+                state: VpnState::On,
+            }));
         }
         if self == View::Sending {
             client = client.with_demo_upload();

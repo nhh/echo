@@ -274,12 +274,15 @@ pub fn avatar_key(client: &ClientInfo) -> &str {
 pub enum Mark {
     Owner,
     Stream(StreamKind),
+    /// Im privaten Netz zu erreichen (echo-393).
+    Vpn,
     MicMuted,
     SpeakerMuted,
     Away,
 }
 
 /// Zeichen neben dem Namen: Krone fuer den Besitzer, laufende Streams,
+/// privates Netz,
 /// stummes Mikro, stummer Ton, Abwesend.
 #[must_use]
 pub fn marks(client: &ClientInfo, snapshot: &ServerSnapshot) -> Vec<Mark> {
@@ -291,6 +294,9 @@ pub fn marks(client: &ClientInfo, snapshot: &ServerSnapshot) -> Vec<Mark> {
         if snapshot.stream_of(client.id, kind).is_some() {
             marks.push(Mark::Stream(kind));
         }
+    }
+    if client.vpn.is_some_and(|vpn| vpn.active) {
+        marks.push(Mark::Vpn);
     }
     if client.input_muted {
         marks.push(Mark::MicMuted);
@@ -417,6 +423,8 @@ mod tests {
         assert_eq!(marks(thrall, &snap), [Mark::Owner]);
         let jaina = snap.client(2).unwrap();
         assert_eq!(marks(jaina, &snap), [Mark::Stream(StreamKind::Radio)]);
+        let illidan = snap.client(6).unwrap();
+        assert_eq!(marks(illidan, &snap), [Mark::Vpn]);
         let uther = snap.client(8).unwrap();
         assert!(marks(uther, &snap).contains(&Mark::Away));
         let mut admin = thrall.clone();

@@ -719,6 +719,7 @@ fn mark_look(mark: Mark, cx: &Context<ClientView>) -> (IconName, Hsla) {
         Mark::Stream(StreamKind::Radio) => (IconName::Music, t.success),
         Mark::Stream(StreamKind::Kino) => (IconName::Film, t.success),
         Mark::Stream(StreamKind::Screen) => (IconName::Monitor, t.success),
+        Mark::Vpn => (IconName::Network, t.success),
         Mark::MicMuted => (IconName::MicOff, t.danger),
         Mark::SpeakerMuted => (IconName::HeadphoneOff, t.muted_foreground),
         Mark::Away => (IconName::Moon, t.muted_foreground),

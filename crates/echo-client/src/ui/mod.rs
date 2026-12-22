@@ -40,6 +40,7 @@ mod reactions;
 mod server_picture;
 mod timeline;
 mod viewer;
+mod vpn;
 
 pub use edge::EdgeBar;
 mod screen;
@@ -108,6 +109,8 @@ pub enum Scene {
     Settings,
     /// Der Dialog mit den Zahlen der Verbindung.
     Connection,
+    /// Der Dialog zum privaten Netz.
+    Vpn,
     /// Im schmalen Fenster ist der Chat-Reiter gewaehlt.
     NarrowChat,
     /// Ein Privatchat mit der Karte des Gegenuebers.
@@ -351,6 +354,7 @@ impl ClientView {
             Scene::Connect => self.open_connect(window, cx),
             Scene::Settings => self.open_settings(window, cx),
             Scene::Connection => connection::open(cx.entity().downgrade(), window, cx),
+            Scene::Vpn => vpn::open(cx.entity().downgrade(), window, cx),
             Scene::Timeline | Scene::NarrowChat => self.narrow_tab = sidebar::NarrowTab::App,
             Scene::Viewer => {
                 self.narrow_tab = sidebar::NarrowTab::App;
@@ -655,6 +659,7 @@ impl ClientView {
             ));
         }
         bar.child(div().flex_1())
+            .children(vpn::button(self, layout::APP_BUTTON, layout::APP_ICON, cx))
             .child(connection::dot_button(self, layout::APP_BUTTON, cx))
             .into_any_element()
     }
@@ -727,6 +732,12 @@ impl ClientView {
             ));
         }
         bar.child(div().flex_1())
+            .children(vpn::button(
+                self,
+                layout::APP_BUTTON_NARROW,
+                layout::APP_ICON_NARROW,
+                cx,
+            ))
             .child(connection::dot_button(self, layout::APP_BUTTON_NARROW, cx))
             .into_any_element()
     }

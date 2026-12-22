@@ -1,6 +1,6 @@
 //! echo-client: der Sprachchat-Client fuer Windows, Linux und macOS.
 //!
-//! `echo-client [--data <ordner>] [--shot bild.png [--view chat|getrennt|verbinden|hostschluessel|einstellungen|verbindung|bildschirm|kino|kino-auswahl|kino-leer|schmal|andocken|kanal|bannen|dateien|dateien-laden|dateien-leer|galerie|reagieren|emojis|timeline|thread|timeline-fotos|ziehen-kanal|ziehen-dateien|senden] [--dark] [--accent #rrggbb] [--size BxH]]`
+//! `echo-client [--data <ordner>] [--shot bild.png [--view chat|getrennt|verbinden|hostschluessel|einstellungen|verbindung|netz|bildschirm|kino|kino-auswahl|kino-leer|schmal|andocken|kanal|bannen|dateien|dateien-laden|dateien-leer|galerie|reagieren|emojis|timeline|thread|timeline-fotos|ziehen-kanal|ziehen-dateien|senden] [--dark] [--accent #rrggbb] [--size BxH]]`
 
 // Ohne Konsolenfenster, ausser im Debug-Build (Meldungen beim Entwickeln).
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]

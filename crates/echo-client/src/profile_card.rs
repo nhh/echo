@@ -1,6 +1,7 @@
 //! Was auf der Profilkarte steht (echo-42), ohne Fenster gerechnet: aus dem
 //! Serverbaum, der sofort da ist, und dem Profil, das der Server nachliefert.
 
+use std::net::Ipv4Addr;
 use std::time::{Duration, SystemTime};
 
 use echo_core::text::DayLabel;
@@ -37,6 +38,8 @@ pub struct CardInfo {
     /// "Dabei seit 14. Maerz 2026".
     pub joined: Option<String>,
     pub role: Option<String>,
+    /// Die Adresse im privaten Netz, solange sie zu erreichen ist (echo-393).
+    pub vpn: Option<Ipv4Addr>,
     /// Die letzten Posts, neueste zuerst.
     pub posts: Vec<PostLine>,
 }
@@ -96,6 +99,10 @@ impl CardInfo {
                 .and_then(|p| p.joined)
                 .map(|at| joined(at, clock.offset)),
             role: profile.map(|p| role(p.role)),
+            vpn: client
+                .and_then(|c| c.vpn)
+                .filter(|vpn| vpn.active)
+                .map(|vpn| vpn.address),
             posts: profile.map_or_else(Vec::new, |p| {
                 p.posts
                     .iter()
@@ -228,6 +235,14 @@ mod tests {
             false,
             clock(),
         )
+    }
+
+    #[test]
+    fn the_address_shows_only_while_it_can_be_reached() {
+        let sylvanas = card("Sylvanas").vpn;
+        assert_eq!(sylvanas, Some(Ipv4Addr::new(10, 77, 0, 3)));
+        assert_eq!(card("Jaina").vpn, None);
+        assert_eq!(card("Kaelthas").vpn, None);
     }
 
     #[test]

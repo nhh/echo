@@ -111,6 +111,9 @@ fn client(id: u16, channel: u64, name: &str) -> ClientInfo {
     }
 }
 
+/// Sylvanas, Anduin und Illidan sind im privaten Netz (echo-393).
+const VPN_CLIENTS: [u16; 3] = [3, 5, 6];
+
 /// Der Server "Azeroth Voice": zehn Kanaele mit Spacern und einem mit
 /// Passwort, neun Leute; man selbst ist Thrall (Besitzer) im Raid.
 #[must_use]
@@ -147,7 +150,7 @@ pub fn snapshot() -> ServerSnapshot {
     arthas.output_muted = true;
     let mut uther = client(8, 10, "Uther");
     uther.away_message = Some("Essen".into());
-    let clients = vec![
+    let mut clients = vec![
         thrall,
         client(2, 5, "Jaina"),
         sylvanas,
@@ -158,6 +161,10 @@ pub fn snapshot() -> ServerSnapshot {
         uther,
         client(9, 9, "Grom"),
     ];
+    for client in &mut clients {
+        let active = VPN_CLIENTS.contains(&client.id);
+        client.vpn = client.vpn.map(|vpn| VpnMember { active, ..vpn });
+    }
     ServerSnapshot {
         server_name: "Azeroth Voice".into(),
         welcome_message: "Willkommen!".into(),
