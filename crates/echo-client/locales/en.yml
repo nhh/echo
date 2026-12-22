@@ -62,6 +62,7 @@ ui_timeline:
   comments_none: No comments yet.
   comments_one: 1 comment
   comments_many: "%{n} comments"
+  no_posts_by_person: "No posts by this person."
 ui_viewer:
   open_external: Open in image viewer
   close: Close (Esc)
@@ -692,6 +693,21 @@ profile:
   hours: "%{count} hours"
   day: "one day"
   days: "%{count} days"
+  online_in: "Online · in %{channel}"
+  now_in: "Currently in"
+  person: "1 person"
+  people: "%{count} people"
+  on_server: "On %{server}"
+  member_since: "Member since %{date}"
+  guest: "Guest"
+  member: "Member"
+  admin: "Admin"
+  owner: "Owner"
+  recent: "Recent posts"
+  show_all: "Show all"
+  show: "Show profile"
+  close: "Close"
+  message: "Message"
 ui_profile:
   title: "Your profile"
   only_here: "Only applies on %{server}."

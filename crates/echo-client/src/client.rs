@@ -423,6 +423,12 @@ impl Client {
         client
     }
 
+    /// Fuer `--shot`: ein Privatchat ist offen.
+    pub fn open_demo_chat(&mut self) {
+        self.chat.load(crate::demo::private_chat());
+        self.chat.open_private(&crate::demo::key("Jaina"), "Jaina");
+    }
+
     // --- Lesen ----------------------------------------------------------------------
 
     #[must_use]
@@ -1743,6 +1749,11 @@ impl Client {
         if let Some(c) = snapshot.client(client) {
             self.chat.open_private(&c.fingerprint, &c.name);
         }
+    }
+
+    /// Oeffnet das Gespraech auch mit jemandem, der gerade nicht da ist.
+    pub fn message_person(&mut self, fingerprint: &str, name: &str) {
+        self.chat.open_private(fingerprint, name);
     }
 
     pub fn activate_conversation(&mut self, index: usize) {

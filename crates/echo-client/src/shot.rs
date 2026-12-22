@@ -63,6 +63,11 @@ const FILE_DRAG_NARROW: DragPath = DragPath {
 /// Auf der Spitze des Ping-Verlaufs, damit das Bild auch den Hinweis zeigt.
 const PING_SPIKE_WIDE: (f32, f32) = (746.0, 330.0);
 const PING_SPIKE_NARROW: (f32, f32) = (259.0, 390.0);
+/// Auf einem Profilbild im Chat, damit dessen Karte aufgeht.
+const CHAT_PICTURE_WIDE: (f32, f32) = (394.0, 252.0);
+const CHAT_PICTURE_NARROW: (f32, f32) = (24.0, 549.0);
+/// So lange braucht eine Karte unter dem Zeiger: Verzoegerung und Laden.
+const HOVER_SETTLE: Duration = Duration::from_millis(1500);
 
 /// Welcher Zustand aufgenommen wird; die Namen wie `--tab` im C#-Client.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -93,6 +98,12 @@ pub enum View {
     EdgeBar,
     /// Der Dialog "Leiste am Bildschirmrand" mit den echten Bildschirmen.
     Dock,
+    /// Ein Privatchat mit der grossen Karte daneben.
+    Private,
+    /// Dieselbe Karte als Dialog.
+    Person,
+    /// Die kleine Karte ueber einem Profilbild im Chat.
+    PersonCard,
     /// Der Dialog "Dein Profil".
     OwnProfile,
     /// "Kanal bearbeiten" fuer den Raid-Kanal.
@@ -151,7 +162,7 @@ pub enum View {
 const SHOT_LOADING_MS: u64 = 60_000;
 
 impl View {
-    pub const ALL: [View; 39] = [
+    pub const ALL: [View; 42] = [
         View::Chat,
         View::Disconnected,
         View::Connect,
@@ -165,6 +176,9 @@ impl View {
         View::NarrowChat,
         View::EdgeBar,
         View::Dock,
+        View::Private,
+        View::Person,
+        View::PersonCard,
         View::OwnProfile,
         View::Channel,
         View::Ban,
@@ -209,6 +223,9 @@ impl View {
             View::NarrowChat => "schmal",
             View::EdgeBar => "leiste",
             View::Dock => "andocken",
+            View::Private => "privat",
+            View::Person => "person",
+            View::PersonCard => "karte",
             View::OwnProfile => "profil",
             View::Channel => "kanal",
             View::Ban => "bannen",
@@ -269,6 +286,9 @@ impl View {
                 | View::CinemaEmpty
                 | View::NarrowChat
                 | View::EdgeBar
+                | View::Private
+                | View::Person
+                | View::PersonCard
                 | View::OwnProfile
                 | View::Channel
                 | View::Ban
@@ -324,7 +344,9 @@ impl View {
             View::Emojis => Scene::Emojis,
             View::Timeline | View::PhotoTimeline => Scene::Timeline,
             View::Thread => Scene::Thread,
-            View::NarrowChat | View::Sending => Scene::NarrowChat,
+            View::NarrowChat | View::Sending | View::PersonCard => Scene::NarrowChat,
+            View::Private => Scene::Private,
+            View::Person => Scene::Person,
         }
     }
 
@@ -407,11 +429,13 @@ impl View {
 
     /// Wo der Zeiger bei der Aufnahme steht.
     fn pointer(self, narrow: bool) -> Option<(f32, f32)> {
-        (self == View::Connection).then_some(if narrow {
-            PING_SPIKE_NARROW
-        } else {
-            PING_SPIKE_WIDE
-        })
+        match (self, narrow) {
+            (View::Connection, true) => Some(PING_SPIKE_NARROW),
+            (View::Connection, false) => Some(PING_SPIKE_WIDE),
+            (View::PersonCard, true) => Some(CHAT_PICTURE_NARROW),
+            (View::PersonCard, false) => Some(CHAT_PICTURE_WIDE),
+            _ => None,
+        }
     }
 
     fn prompt(self) -> Option<Prompt> {
@@ -519,6 +543,7 @@ async fn capture(shot: &Shot, cx: &mut AsyncApp) -> Result<(), ShotError> {
     if let Some(at) = view.pointer(crate::dock::is_narrow(width)) {
         cx.update_window(handle, |_, window, cx| hover(window, at, cx))
             .map_err(window_error)?;
+        cx.background_executor().timer(HOVER_SETTLE).await;
     }
     let image = cx
         .update_window(handle, |_, window, cx| {

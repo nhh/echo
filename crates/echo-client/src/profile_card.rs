@@ -3,7 +3,9 @@
 
 use std::time::{Duration, SystemTime};
 
-use echo_core::{ClientInfo, Profile, ServerSnapshot};
+use echo_core::text::DayLabel;
+use echo_core::{ClientInfo, Profile, ServerSnapshot, clients_in, path_to};
+use echo_protocol::Role;
 use rust_i18n::t;
 use time::{OffsetDateTime, UtcOffset};
 
@@ -26,6 +28,30 @@ pub struct CardInfo {
     pub bio: String,
     /// Der Rest kommt noch vom Server.
     pub loading: bool,
+    pub is_self: bool,
+    /// Die Verbindung, solange die Person da ist.
+    pub client: Option<u16>,
+    /// Der Kanal, in dem sie gerade ist.
+    pub place: Option<Place>,
+    pub server: String,
+    /// "Dabei seit 14. Maerz 2026".
+    pub joined: Option<String>,
+    pub role: Option<String>,
+    /// Die letzten Posts, neueste zuerst.
+    pub posts: Vec<PostLine>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Place {
+    pub channel: String,
+    /// "Raids · 4 Personen".
+    pub detail: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PostLine {
+    pub text: String,
+    pub when: String,
 }
 
 /// Uhr und Zeitzone, in der die Karte Zeiten nennt.
@@ -62,6 +88,23 @@ impl CardInfo {
             color: profile.and_then(|p| p.color),
             bio: profile.map_or_else(String::new, |p| p.bio.clone()),
             loading,
+            is_self: snapshot.me().is_some_and(|me| me.fingerprint == key),
+            client: client.map(|c| c.id),
+            place: client.and_then(|c| place(snapshot, c)),
+            server: snapshot.server_name.clone(),
+            joined: profile
+                .and_then(|p| p.joined)
+                .map(|at| joined(at, clock.offset)),
+            role: profile.map(|p| role(p.role)),
+            posts: profile.map_or_else(Vec::new, |p| {
+                p.posts
+                    .iter()
+                    .map(|post| PostLine {
+                        text: post.text.clone(),
+                        when: moment(post.time, clock),
+                    })
+                    .collect()
+            }),
         }
     }
 }
@@ -73,6 +116,43 @@ pub fn online<'a>(snapshot: &'a ServerSnapshot, key: &str) -> Option<&'a ClientI
         .clients
         .iter()
         .find(|c| crate::tree::avatar_key(c) == key)
+}
+
+fn place(snapshot: &ServerSnapshot, client: &ClientInfo) -> Option<Place> {
+    let mut path = path_to(snapshot, client.channel);
+    let channel = path.pop()?.display_name().to_owned();
+    let people = match clients_in(&snapshot.clients, client.channel).len() {
+        1 => t!("profile.person").into_owned(),
+        count => t!("profile.people", count = count).into_owned(),
+    };
+    let detail = path
+        .last()
+        .map(|parent| parent.display_name().to_owned())
+        .into_iter()
+        .chain([people])
+        .collect::<Vec<_>>()
+        .join(" · ");
+    Some(Place { channel, detail })
+}
+
+fn joined(at: SystemTime, offset: UtcOffset) -> String {
+    let date = OffsetDateTime::from(at).to_offset(offset).date();
+    let date = crate::texts::day_label(DayLabel::Date {
+        day: date.day(),
+        month: date.month(),
+        year: Some(date.year()),
+    });
+    t!("profile.member_since", date = date).into_owned()
+}
+
+fn role(role: Role) -> String {
+    match role {
+        Role::Guest => t!("profile.guest"),
+        Role::Member => t!("profile.member"),
+        Role::Admin => t!("profile.admin"),
+        Role::Owner => t!("profile.owner"),
+    }
+    .into_owned()
 }
 
 fn status(client: Option<&ClientInfo>, profile: Option<&Profile>, clock: Clock) -> String {
@@ -98,8 +178,7 @@ fn status(client: Option<&ClientInfo>, profile: Option<&Profile>, clock: Clock) 
 }
 
 /// "Gestern, 23:10" wie in Timeline und Dateibereich.
-#[must_use]
-pub fn moment(time: SystemTime, clock: Clock) -> String {
+fn moment(time: SystemTime, clock: Clock) -> String {
     let ms = time
         .duration_since(SystemTime::UNIX_EPOCH)
         .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX));
@@ -170,6 +249,28 @@ mod tests {
             gone.status.starts_with("Zuletzt online: "),
             "{}",
             gone.status
+        );
+    }
+
+    #[test]
+    fn the_card_tells_where_someone_is_and_who_they_are_here() {
+        let jaina = card("Jaina");
+        let place = jaina.place.unwrap();
+        assert_eq!(
+            (place.channel.as_str(), place.detail.as_str()),
+            ("Eiskronenzitadelle 25", "Raids · 4 Personen")
+        );
+        assert!(jaina.client.is_some() && !jaina.is_self);
+        assert!(jaina.joined.unwrap().starts_with("Dabei seit "));
+        assert!(!jaina.posts.is_empty());
+        let thrall = card("Thrall");
+        assert!(thrall.is_self);
+        assert_eq!(thrall.role.as_deref(), Some("Inhaber"));
+        let gone = card("Kaelthas");
+        assert!(gone.place.is_none() && gone.client.is_none());
+        assert_eq!(
+            joined(SystemTime::UNIX_EPOCH, UtcOffset::UTC),
+            "Dabei seit 1. Januar 1970"
         );
     }
 

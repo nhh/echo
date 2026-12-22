@@ -15,8 +15,9 @@ use rust_i18n::t;
 
 use super::ClientView;
 use super::cinema::{self, THEATER_BG, format_clock};
+use super::person_card::person_picture;
 use super::typography::Typography as _;
-use super::user_avatar::{self, user_avatar};
+use super::user_avatar;
 use super::{layout, radio_dialog, screen};
 use crate::client::{StreamSource, VideoStream};
 
@@ -114,9 +115,9 @@ fn card(
                 .w_full()
                 .items_center()
                 .gap_2p5()
-                .child(user_avatar(
-                    &stream.owner_key,
-                    &stream.owner,
+                .child(person_picture(
+                    format_args!("stream-{id}"),
+                    (&stream.owner_key, &stream.owner),
                     user_avatar::SMALL,
                     cx,
                 ))

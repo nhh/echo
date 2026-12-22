@@ -27,11 +27,14 @@ use super::reactions::CustomEmojis;
 use super::typography::Typography as _;
 use super::upload_progress;
 use crate::client::Client;
-use crate::timeline::{ChannelFilter, SHOWN_COMMENTS};
+use crate::timeline::{PostFilter, SHOWN_COMMENTS, TimelineModel};
 use crate::upload_batch::UploadTarget;
 
 /// Breite des Drawers mit dem Thread; schmaler, wenn das Fenster es ist.
 const THREAD_W: f32 = 460.0;
+/// So viele Posts der gewaehlten Person holt die Timeline von selbst; es sind
+/// die, die schon auf ihrer Karte standen.
+const AUTHOR_MIN_POSTS: usize = 2;
 const COMPOSER_ROWS: (usize, usize) = (2, 8);
 
 /// Was die Timeline zwischen zwei Bildern behaelt.
@@ -43,12 +46,25 @@ pub(super) struct TimelineUi {
     picking: Option<Target>,
     /// Der Kanal, mit dem der naechste Post getaggt wird, 0 ohne (echo-295).
     tag: u64,
-    /// Der Kanal-Filter der Liste; `None` zeigt alle Posts, der Standard.
-    filter: Option<ChannelFilter>,
+    /// Der Filter der Liste nach Kanal oder Person; `None` zeigt alle Posts, der Standard.
+    filter: Option<PostFilter>,
     _subscriptions: Vec<Subscription>,
 }
 
 impl TimelineUi {
+    /// Zeigt nur noch, was zu `filter` passt.
+    pub(super) fn show_only(&mut self, filter: PostFilter) {
+        self.filter = Some(filter);
+    }
+
+    /// Ob vom gewaehlten Autor noch zu wenig geladen ist: seine Posts stehen
+    /// vielleicht erst weiter hinten.
+    pub(super) fn wants_older(&self, timeline: &TimelineModel) -> bool {
+        matches!(self.filter, Some(PostFilter::Author { .. }))
+            && timeline.has_more()
+            && timeline.filtered(self.filter.as_ref()).count() < AUTHOR_MIN_POSTS
+    }
+
     pub(super) fn new(window: &mut Window, cx: &mut Context<ClientView>) -> Self {
         let composer = cx.new(|cx| {
             TextareaState::new(window, cx)
@@ -204,7 +220,13 @@ pub(super) fn render(
             .py_6()
             .text_center()
             .note(cx)
-            .child(t!("ui_timeline.no_posts_in_channel"))
+            .child(
+                if matches!(view.timeline_ui.filter, Some(PostFilter::Author { .. })) {
+                    t!("ui_timeline.no_posts_by_person")
+                } else {
+                    t!("ui_timeline.no_posts_in_channel")
+                },
+            )
             .into_any_element()
     } else if timeline.posts().is_empty() {
         div()
@@ -283,18 +305,22 @@ fn tag_button(view: &ClientView, cx: &mut Context<ClientView>) -> AnyElement {
         .into_any_element()
 }
 
-/// Filtert die Liste nach Kanal; Standard sind alle Posts (echo-295). Zur
+/// Filtert die Liste nach Kanal oder, von der Profilkarte aus, nach Person; Standard sind alle Posts (echo-295). Zur
 /// Wahl stehen die Kanaele des Servers und die Tags geloeschter Kanaele.
 fn filter_row(view: &ClientView, cx: &mut Context<ClientView>) -> AnyElement {
     let current = view.timeline_ui.filter.clone();
     let choices = filter_choices(view);
-    let label = choices
-        .iter()
-        .find(|(f, _)| Some(f) == current.as_ref())
-        .map_or_else(
-            || t!("ui_timeline.all_posts").into_owned(),
-            |(_, name)| format!("# {name}"),
-        );
+    let label = if let Some(PostFilter::Author { name, .. }) = &current {
+        name.clone()
+    } else {
+        choices
+            .iter()
+            .find(|(f, _)| Some(f) == current.as_ref())
+            .map_or_else(
+                || t!("ui_timeline.all_posts").into_owned(),
+                |(_, name)| format!("# {name}"),
+            )
+    };
     let entity = cx.entity();
     let menu = Button::new("posts-filter")
         .outline()
@@ -339,18 +365,18 @@ fn filter_row(view: &ClientView, cx: &mut Context<ClientView>) -> AnyElement {
 
 /// Die Kanaele des Servers nach ID, dazu die Tags geloeschter Kanaele nach
 /// Namen, sortiert nach dem angezeigten Namen.
-fn filter_choices(view: &ClientView) -> Vec<(ChannelFilter, String)> {
+fn filter_choices(view: &ClientView) -> Vec<(PostFilter, String)> {
     let channels = channels(view);
     let ids: Vec<u64> = channels.iter().map(|(id, _)| *id).collect();
-    let mut choices: Vec<(ChannelFilter, String)> = channels
+    let mut choices: Vec<(PostFilter, String)> = channels
         .into_iter()
-        .map(|(id, name)| (ChannelFilter::Id(id), name))
+        .map(|(id, name)| (PostFilter::Id(id), name))
         .chain(
             view.client
                 .timeline()
                 .orphan_tags(&ids)
                 .into_iter()
-                .map(|name| (ChannelFilter::Name(name.clone()), name)),
+                .map(|name| (PostFilter::Name(name.clone()), name)),
         )
         .collect();
     choices.sort_by(|a, b| a.1.cmp(&b.1));

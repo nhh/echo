@@ -62,6 +62,7 @@ ui_timeline:
   comments_none: Nog geen reacties.
   comments_one: 1 reactie
   comments_many: "%{n} reacties"
+  no_posts_by_person: "Geen posts van deze persoon."
 ui_viewer:
   open_external: Openen in afbeeldingsviewer
   close: Sluiten (Esc)
@@ -692,6 +693,21 @@ profile:
   hours: "%{count} uur"
   day: "één dag"
   days: "%{count} dagen"
+  online_in: "Online · in %{channel}"
+  now_in: "Nu in"
+  person: "1 persoon"
+  people: "%{count} personen"
+  on_server: "Op %{server}"
+  member_since: "Lid sinds %{date}"
+  guest: "Gast"
+  member: "Lid"
+  admin: "Beheerder"
+  owner: "Eigenaar"
+  recent: "Recente posts"
+  show_all: "Alles bekijken"
+  show: "Profiel bekijken"
+  close: "Sluiten"
+  message: "Bericht"
 ui_profile:
   title: "Je profiel"
   only_here: "Geldt alleen op %{server}."

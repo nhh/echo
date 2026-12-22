@@ -26,6 +26,7 @@ mod image_grid;
 mod layout;
 pub(crate) mod palette;
 mod people_dialog;
+mod person_card;
 mod person_menu;
 pub(crate) mod portraits;
 mod posts;
@@ -103,6 +104,10 @@ pub enum Scene {
     Connection,
     /// Im schmalen Fenster ist der Chat-Reiter gewaehlt.
     NarrowChat,
+    /// Ein Privatchat mit der Karte des Gegenuebers.
+    Private,
+    /// Dieselbe Karte als Dialog.
+    Person,
     /// Der Dialog "Dein Profil" ist offen.
     OwnProfile,
     /// Der Dialog zum Andocken ist offen.
@@ -184,6 +189,8 @@ pub struct ClientView {
     /// Der getoente Hintergrund des Inhalts (echo-366).
     backdrop: Entity<backdrop::Backdrop>,
     docking: docking::Docking,
+    /// Wessen Karte neben dem Privatchat schon geholt ist.
+    partner_card: Option<String>,
     subscriptions: Vec<Subscription>,
 }
 
@@ -220,6 +227,7 @@ impl ClientView {
         window.on_window_should_close(cx, move |_, cx| {
             closing.update(cx, ClientView::should_close).unwrap_or(true)
         });
+        person_card::install(cx.entity().downgrade(), cx);
         let docking = docking::Docking::new(client.settings().docked, docking::native(window));
         // Die Leiste erst, wenn das Hauptfenster steht.
         cx.defer_in(window, |this, _, cx| this.sync_dock(cx));
@@ -237,6 +245,7 @@ impl ClientView {
             image_cache: image_cache::FrameImageCache::new(cx),
             backdrop: cx.new(|_| backdrop::Backdrop::default()),
             docking,
+            partner_card: None,
             subscriptions: vec![sent, appearance, activation],
         };
         palette::install(cx);
@@ -289,6 +298,9 @@ impl ClientView {
     /// Leert die Session und zeigt, was dabei herauskam.
     pub fn pump(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.client.pump();
+        if !self.client.connected() {
+            self.partner_card = None;
+        }
         // Die neue Version liegt bereit (echo-358): sie startet, diese endet.
         if self.client.take_restart_due() && self.client.restart_after_update() {
             cx.quit();
@@ -356,6 +368,16 @@ impl ClientView {
                 self.show_feature(Feature::Cinema, cx);
             }
             Scene::Dock => self.open_dock(window, cx),
+            Scene::Private => self.open_demo_chat(),
+            Scene::Person => {
+                self.open_demo_chat();
+                let owner = cx.entity();
+                if let Some((key, name)) = self.private_partner() {
+                    window.defer(cx, move |window, cx| {
+                        person_card::open(&owner, (&key, &name), window, cx);
+                    });
+                }
+            }
             Scene::OwnProfile => {
                 // Der Dialog liest die Ansicht; die ist hier noch in Arbeit.
                 let owner = cx.entity();
@@ -381,6 +403,13 @@ impl ClientView {
                 }
             }
         }
+    }
+
+    /// Oeffnet einen Privatchat (fuer `--shot`).
+    fn open_demo_chat(&mut self) {
+        self.narrow_tab = sidebar::NarrowTab::App;
+        self.client.open_demo_chat();
+        self.load_partner();
     }
 
     /// Zeigt einen Dialog fuer eine Rueckfrage (fuer `--shot`).
@@ -781,15 +810,12 @@ impl ClientView {
                     .on_click(move |_, window, cx| approvals_dialog::open(&owner, window, cx))
                     .into_any_element()
             });
-        let buttons = match (approval_btn, stream_btn) {
-            (None, None) => None,
-            (Some(a), None) => Some(a),
-            (None, Some(s)) => Some(s),
-            (Some(a), Some(s)) => Some(h_flex().gap_2().child(a).child(s).into_any_element()),
-        };
         // Die erste Seite holt, wer die Timeline sieht; `want_page`
         // verhindert, dass sie doppelt unterwegs ist.
-        if self.feature == Feature::Timeline && !self.client.timeline().loaded() {
+        let timeline = self.client.timeline();
+        if self.feature == Feature::Timeline
+            && (!timeline.loaded() || self.timeline_ui.wants_older(timeline))
+        {
             self.client.load_posts();
         }
         let body = match self.feature {
@@ -803,8 +829,17 @@ impl ClientView {
         }
         let actions =
             (self.feature == Feature::Files).then(|| files::header_actions(self, narrow, cx));
-        let header =
-            welcome::channel_header(snapshot, buttons, actions, narrow, cx).into_any_element();
+        self.load_partner();
+        let (header, body) = if let Some((key, name)) = self.private_partner() {
+            self.private_page((&key, &name), approval_btn, window, cx)
+        } else {
+            let buttons = match (approval_btn, stream_btn) {
+                (Some(a), Some(s)) => Some(h_flex().gap_2().child(a).child(s).into_any_element()),
+                (a, s) => a.or(s),
+            };
+            let header = welcome::channel_header(snapshot, buttons, actions, narrow, cx);
+            (header.into_any_element(), body)
+        };
         // Die Apps fuellen ihren Platz mit `flex_1`; das greift nur in einer
         // Flex-Spalte.
         let body = v_flex()

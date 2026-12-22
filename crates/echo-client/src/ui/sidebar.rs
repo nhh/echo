@@ -10,7 +10,6 @@ use gpui_kit::component::avatar::Avatar;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::spinner::Spinner;
-use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Selectable as _, Sizable as _, StyledExt as _,
 };
@@ -24,8 +23,9 @@ use rust_i18n::t;
 
 use super::ClientView;
 use super::layout;
+use super::person_card::{self, person_picture};
 use super::profile_dialog;
-use super::user_avatar::{self, user_avatar};
+use super::user_avatar;
 use crate::channels::{ChannelRights, top_level_rights};
 use crate::client::{Me, Presence, ServerInfo};
 use crate::dock::Edge;
@@ -382,15 +382,18 @@ fn voice_buttons(me: &Me, cx: &mut Context<ClientView>) -> impl IntoElement {
 
 /// Das eigene Bild; ein Klick oeffnet das Profil (echo-375).
 fn own_picture(me: &Me, may_edit: bool, cx: &mut Context<ClientView>) -> impl IntoElement {
-    let picture = user_avatar(&me.key, &me.name, user_avatar::SMALL, cx).id("own-picture");
-    if !may_edit {
-        return picture;
-    }
+    let picture = person_picture("own", (&me.key, &me.name), user_avatar::SMALL, cx);
     let owner = cx.entity();
-    picture
-        .cursor_pointer()
-        .tooltip(|window, cx| Tooltip::new(t!("ui_profile.title").into_owned()).build(window, cx))
-        .on_click(move |_, window, cx| profile_dialog::open(&owner, window, cx))
+    div()
+        .id("own-picture")
+        .flex_none()
+        .child(picture)
+        .when(may_edit, |d| {
+            d.cursor_pointer().on_click(move |_, window, cx| {
+                person_card::close_hover_card(cx);
+                profile_dialog::open(&owner, window, cx);
+            })
+        })
 }
 
 /// Unten unter dem Baum und immer sichtbar (echo-348): wer man ist und die

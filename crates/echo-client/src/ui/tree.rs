@@ -26,8 +26,9 @@ use rust_i18n::t;
 
 use super::files::DraggedFiles;
 use super::layout;
+use super::person_card::person_picture;
 use super::typography::Typography as _;
-use super::user_avatar::{self, user_avatar};
+use super::user_avatar;
 use super::{ClientView, channel_dialog, person_menu};
 use crate::channels::{ChannelRights, Zone, rights, zone};
 use crate::people::{PersonRights, person_rights};
@@ -641,9 +642,9 @@ fn deep_avatar_stack(members: &[&ClientInfo], cx: &Context<ClientView>) -> AnyEl
                 .rounded_full()
                 .border_2()
                 .border_color(cx.theme().sidebar)
-                .child(user_avatar(
-                    avatar_key(member),
-                    &member.name,
+                .child(person_picture(
+                    format_args!("deep-{}", member.id),
+                    (avatar_key(member), &member.name),
                     user_avatar::XSMALL,
                     cx,
                 )),
@@ -685,9 +686,9 @@ fn client_row(
                 .rounded_full()
                 .border(px(RING))
                 .border_color(ring)
-                .child(user_avatar(
-                    avatar_key(client),
-                    &client.name,
+                .child(person_picture(
+                    format_args!("tree-{}", client.id),
+                    (avatar_key(client), &client.name),
                     user_avatar::XSMALL,
                     cx,
                 )),

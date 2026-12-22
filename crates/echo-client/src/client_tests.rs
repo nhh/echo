@@ -1572,3 +1572,29 @@ fn profiles_load_refresh_and_save() {
         Some(Action::ClearProfile { .. })
     ));
 }
+
+/// "Nachricht" auf der Profilkarte geht auch bei jemandem, der weg ist.
+#[test]
+fn a_person_who_left_can_be_opened_and_has_a_card() {
+    crate::locale::german_for_tests();
+    let mut client = Client::demo(
+        Box::new(crate::demo::DemoLink::connected()),
+        Box::new(crate::voice::Silent),
+    );
+    client.pump();
+    let gone = crate::demo::key("Kaelthas");
+    client.message_person(&gone, "Kaelthas");
+    assert_eq!(
+        client.chat().active_kind(),
+        &ConversationKind::Private(gone.clone())
+    );
+    client.open_profile(&gone);
+    client.pump();
+    let card = client.card_info(&gone, "");
+    assert_eq!(card.name, "Kaelthas");
+    assert!(card.client.is_none() && card.place.is_none() && !card.loading);
+    // Schreiben geht erst wieder, wenn die Person da ist; das sagt der Chat.
+    client.send("Hallo?".into());
+    let last = client.chat().visible().last().map(|(_, l)| l.text.clone());
+    assert_eq!(last, Some(t!("client.partner_offline").into_owned()));
+}

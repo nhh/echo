@@ -22,8 +22,9 @@ use gpui_kit::component::input::{InputEvent, Paste, Textarea, TextareaState};
 use gpui_kit::component::menu::ContextMenuExt as _;
 use gpui_kit::component::menu::PopupMenuItem;
 use gpui_kit::component::popover::Popover;
-use gpui_kit::component::tab::{Tab, TabBar};
-use gpui_kit::component::{ActiveTheme as _, Disableable as _, Icon, Sizable as _};
+use gpui_kit::component::{
+    ActiveTheme as _, Disableable as _, Icon, Selectable as _, Sizable as _,
+};
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::{
     AnyElement, App, AppContext as _, ClipboardEntry, ClipboardItem, Context, Entity, EventEmitter,
@@ -38,10 +39,11 @@ use super::emoji_picker::{EmojiPicker, Picked};
 use super::image_grid;
 use super::layout;
 use super::palette;
+use super::person_card::person_picture;
 use super::reactions::{self, CustomEmojis, PickerTrigger};
 use super::typography::Typography as _;
 use super::user_avatar::{self, user_avatar};
-use crate::chat::ChatModel;
+use crate::chat::{ChatModel, ConversationKind};
 use crate::chat_images::viewable_copy;
 use crate::client::Client;
 
@@ -51,6 +53,8 @@ const INPUT_ROWS: (usize, usize) = (1, 6);
 /// Breite des kleinen Avatars; Text und Systemzeilen fluchten mit dem Namen.
 const AVATAR_W: f32 = 24.0;
 const AVATAR_GAP: f32 = 12.0;
+/// Laengere Namen kuerzt der Reiter.
+const TAB_NAME_W: f32 = 180.0;
 const GROUP_GAP: f32 = 12.0;
 /// Groesser zeigt der Verlauf kein Bild; kleinere bleiben, wie sie sind.
 const IMAGE_MAX_W: f32 = 360.0;
@@ -250,7 +254,8 @@ pub(crate) fn clock(line: &ChatLine, offset: UtcOffset) -> String {
 struct ConversationTab {
     name: String,
     unread: u32,
-    closable: bool,
+    /// Der Fingerabdruck des Gegenuebers; der Kanal hat keinen.
+    peer: Option<String>,
 }
 
 /// Der Chat mit Eingabe und Scrollstand.
@@ -272,6 +277,8 @@ pub(crate) struct ChatPane {
     keep_from_bottom: Option<Pixels>,
     has_older: bool,
     placeholder: String,
+    /// Name des eigenen Kanals fuer seinen Reiter.
+    channel: String,
     /// Wie weit die Bilder der letzten Nachrichten sind (echo-346).
     upload: Option<BatchProgress>,
     picker: Entity<EmojiPicker>,
@@ -323,6 +330,7 @@ impl ChatPane {
             keep_from_bottom: None,
             has_older: false,
             placeholder: String::new(),
+            channel: String::new(),
             upload: None,
             picker,
             emojis: CustomEmojis::default(),
@@ -352,6 +360,14 @@ impl ChatPane {
         if upload != self.upload {
             self.upload = upload;
             cx.notify();
+        }
+        let channel = client.snapshot().own_channel().map_or_else(
+            || t!("chat.channel").into_owned(),
+            |c| c.display_name().to_owned(),
+        );
+        if channel != self.channel {
+            self.channel = channel;
+            self.revision = None;
         }
         let chat = client.chat();
         self.sync_emojis(client, cx);
@@ -383,9 +399,15 @@ impl ChatPane {
             .conversations()
             .iter()
             .map(|c| ConversationTab {
-                name: c.name.clone(),
+                name: match c.kind {
+                    ConversationKind::Channel => self.channel.clone(),
+                    ConversationKind::Private(_) => c.name.clone(),
+                },
                 unread: c.unread,
-                closable: matches!(c.kind, crate::chat::ConversationKind::Private(_)),
+                peer: match &c.kind {
+                    ConversationKind::Channel => None,
+                    ConversationKind::Private(peer) => Some(peer.clone()),
+                },
             })
             .collect();
         self.active = chat.active();
@@ -579,7 +601,7 @@ impl ChatPane {
                         .children(self.reactions(line, cx)),
                     line.text.clone(),
                 );
-                self.with_head(line, *head, text, cx)
+                self.with_head(index, line, *head, text, cx)
             }
             Entry::Gallery { head, items } => {
                 // Reaktionen auf eine Galerie gehoeren ihrem ersten Bild.
@@ -596,7 +618,7 @@ impl ChatPane {
                     .children(first.and_then(|l| self.reactions(l, cx)))
                     .into_any_element();
                 match items.first() {
-                    Some((first, _)) => self.with_head(first, *head, body, cx),
+                    Some((first, _)) => self.with_head(index, first, *head, body, cx),
                     None => body,
                 }
             }
@@ -718,6 +740,7 @@ impl ChatPane {
     /// Kreis, Name und Zeit ueber dem Inhalt, wenn er eine Gruppe beginnt.
     fn with_head(
         &self,
+        index: usize,
         line: &ChatLine,
         head: bool,
         body: AnyElement,
@@ -736,9 +759,9 @@ impl ChatPane {
             .child(
                 h_flex()
                     .gap(px(AVATAR_GAP))
-                    .child(user_avatar(
-                        &line.author,
-                        &line.from,
+                    .child(person_picture(
+                        format_args!("chat-{index}"),
+                        (&line.author, &line.from),
                         user_avatar::SMALL,
                         cx,
                     ))
@@ -754,33 +777,60 @@ impl ChatPane {
             .into_any_element()
     }
 
+    /// Kanal und Privatchats; der offene ist gefuellt.
     fn tabs(&self, cx: &mut Context<Self>) -> AnyElement {
-        let mut tabs = TabBar::new("conversations")
-            .underline()
-            .selected_index(self.active)
-            .on_click(cx.listener(|_, index: &usize, _, cx| cx.emit(ChatEvent::Activate(*index))));
+        let mut row = h_flex().gap_1();
         for (index, tab) in self.tabs.iter().enumerate() {
-            let suffix = h_flex()
-                .gap_1()
-                .when(tab.unread > 0, |s| {
-                    s.child(Badge::new().count(tab.unread as usize))
-                })
-                .when(tab.closable, |s| {
-                    s.child(
-                        Button::new(("close", index))
-                            .ghost()
-                            .xsmall()
-                            .icon(IconName::X)
-                            .tooltip(t!("ui_chat.close_conversation"))
-                            .on_click(cx.listener(move |_, _, _, cx| {
-                                cx.stop_propagation();
-                                cx.emit(ChatEvent::Close(index));
-                            })),
-                    )
-                });
-            tabs = tabs.child(Tab::new().label(tab.name.clone()).suffix(suffix));
+            row = row.child(self.tab(index, tab, cx));
         }
-        tabs.into_any_element()
+        div()
+            .id("conversations")
+            .flex_none()
+            .py_1p5()
+            .overflow_x_scroll()
+            .child(row)
+            .into_any_element()
+    }
+
+    fn tab(&self, index: usize, tab: &ConversationTab, cx: &mut Context<Self>) -> Button {
+        let icon = match &tab.peer {
+            Some(peer) => user_avatar(peer, &tab.name, user_avatar::XSMALL, cx).into_any_element(),
+            None => Icon::new(IconName::Hash)
+                .small()
+                .text_color(cx.theme().muted_foreground)
+                .into_any_element(),
+        };
+        let close = tab.peer.is_some().then(|| {
+            Button::new(("close", index))
+                .ghost()
+                .xsmall()
+                .icon(IconName::X)
+                .tooltip(t!("ui_chat.close_conversation"))
+                .on_click(cx.listener(move |_, _, _, cx| {
+                    cx.stop_propagation();
+                    cx.emit(ChatEvent::Close(index));
+                }))
+        });
+        Button::new(("conversation", index))
+            .ghost()
+            .flex_none()
+            .selected(index == self.active)
+            .child(
+                h_flex()
+                    .gap_1p5()
+                    .child(icon)
+                    .child(
+                        div()
+                            .max_w(px(TAB_NAME_W))
+                            .truncate()
+                            .child(tab.name.clone()),
+                    )
+                    .when(tab.unread > 0, |row| {
+                        row.child(Badge::new().count(tab.unread as usize))
+                    })
+                    .children(close),
+            )
+            .on_click(cx.listener(move |_, _, _, cx| cx.emit(ChatEvent::Activate(index))))
     }
 
     fn history(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {

@@ -62,6 +62,7 @@ ui_timeline:
   comments_none: Aucun commentaire pour l’instant.
   comments_one: 1 commentaire
   comments_many: "%{n} commentaires"
+  no_posts_by_person: "Aucune publication de cette personne."
 ui_viewer:
   open_external: Ouvrir dans la visionneuse d’images
   close: Fermer (Échap)
@@ -692,6 +693,21 @@ profile:
   hours: "%{count} heures"
   day: "un jour"
   days: "%{count} jours"
+  online_in: "En ligne · dans %{channel}"
+  now_in: "Actuellement dans"
+  person: "1 personne"
+  people: "%{count} personnes"
+  on_server: "Sur %{server}"
+  member_since: "Membre depuis le %{date}"
+  guest: "Invité"
+  member: "Membre"
+  admin: "Admin"
+  owner: "Propriétaire"
+  recent: "Publications récentes"
+  show_all: "Tout afficher"
+  show: "Voir le profil"
+  close: "Fermer"
+  message: "Message"
 ui_profile:
   title: "Ton profil"
   only_here: "Valable uniquement sur %{server}."

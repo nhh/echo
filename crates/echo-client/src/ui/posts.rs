@@ -24,9 +24,10 @@ use super::emoji_picker::EmojiPicker;
 use super::image_grid;
 use super::layout;
 use super::palette;
+use super::person_card::person_picture;
 use super::reactions::{self, PickerTrigger};
 use super::typography::Typography as _;
-use super::user_avatar::{self, user_avatar};
+use super::user_avatar;
 use crate::client::Client;
 
 /// Breite der Spalte, in der Posts stehen; breiter liest sich schlecht.
@@ -151,7 +152,12 @@ fn head(
     h_flex()
         .items_center()
         .gap(px(HEAD_GAP))
-        .child(user_avatar(key, author, user_avatar::SMALL, cx))
+        .child(person_picture(
+            format_args!("post-{id}"),
+            (key, author),
+            user_avatar::SMALL,
+            cx,
+        ))
         .child(title)
         .when(deletable, |row| {
             row.child(
@@ -267,9 +273,9 @@ pub(super) fn comment(
     h_flex()
         .items_start()
         .gap(px(COMMENT_AVATAR_GAP))
-        .child(user_avatar(
-            &comment.author_key,
-            &comment.author,
+        .child(person_picture(
+            format_args!("comment-{post}-{id}"),
+            (&comment.author_key, &comment.author),
             user_avatar::SMALL,
             cx,
         ))

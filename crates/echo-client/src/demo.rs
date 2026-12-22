@@ -87,7 +87,7 @@ fn channel(id: u64, parent: u64, order: u64, name: &str) -> ChannelInfo {
 }
 
 /// Der Fingerabdruck einer erfundenen Person.
-fn key(name: &str) -> String {
+pub(crate) fn key(name: &str) -> String {
     format!("SHA256:demo-{}", name.to_lowercase())
 }
 
@@ -265,6 +265,37 @@ pub fn history() -> Vec<ChatLine> {
         ),
         whisper,
     ]
+}
+
+/// Minuten nach Beginn des Abends, hinter dem uebrigen Verlauf.
+const PRIVATE_FROM: u64 = 10;
+
+/// Der Privatchat von `--shot`.
+#[must_use]
+pub fn private_chat() -> Vec<ChatLine> {
+    [
+        (
+            "Jaina",
+            "Hast du heute Abend noch Platz im Raid? Uther fällt aus, wir bräuchten einen Heiler.",
+        ),
+        ("Thrall", "Ja, einer geht noch. Bring Flasks mit!"),
+        ("Jaina", "Mach ich. Ich portale euch dann alle hin."),
+        ("Jaina", "Um acht im Raid-Kanal?"),
+        ("Thrall", "Perfekt, bis gleich."),
+    ]
+    .into_iter()
+    .zip(1_u16..)
+    .map(|((from, text), seq)| ChatLine {
+        peer_name: "Jaina".into(),
+        ..line(
+            ChatArchive::private(&key("Jaina")),
+            from,
+            text,
+            i64::from(seq),
+            evening(0, PRIVATE_FROM + u64::from(seq)),
+        )
+    })
+    .collect()
 }
 
 /// Kennung des Bildes im Verlauf von `--shot`.

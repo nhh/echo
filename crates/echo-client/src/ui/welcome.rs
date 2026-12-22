@@ -17,8 +17,9 @@ use rust_i18n::t;
 
 use super::ClientView;
 use super::layout;
+use super::person_card::person_picture;
 use super::typography::Typography as _;
-use super::user_avatar::{self, user_avatar};
+use super::user_avatar;
 use crate::app_status::VERSION;
 use crate::tree::avatar_key;
 
@@ -176,9 +177,9 @@ fn member_pill(members: &[&echo_core::ClientInfo], cx: &Context<ClientView>) -> 
                 .rounded_full()
                 .border_2()
                 .border_color(cx.theme().muted)
-                .child(user_avatar(
-                    avatar_key(member),
-                    &member.name,
+                .child(person_picture(
+                    format_args!("header-{}", member.id),
+                    (avatar_key(member), &member.name),
                     user_avatar::XSMALL,
                     cx,
                 )),

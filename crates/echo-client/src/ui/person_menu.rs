@@ -136,6 +136,17 @@ fn ask(
         })
 }
 
+/// Die Frage nach dem Text beim Anstupsen; auch fuer die Profilkarte.
+pub(super) fn poke_ask(name: &str) -> Ask {
+    Ask {
+        title: t!("ui_person_menu.poke_title", name = name).into_owned(),
+        label: t!("ui_person_menu.poke_label").into(),
+        confirm: t!("ui_person_menu.poke").into(),
+        danger: false,
+        run: Client::poke,
+    }
+}
+
 fn contact(
     menu: PopupMenu,
     client: &ClientInfo,
@@ -172,13 +183,7 @@ fn contact(
         IconName::Bell,
         client.id,
         owner,
-        Ask {
-            title: t!("ui_person_menu.poke_title", name = client.name).into_owned(),
-            label: t!("ui_person_menu.poke_label").into(),
-            confirm: t!("ui_person_menu.poke").into(),
-            danger: false,
-            run: Client::poke,
-        },
+        poke_ask(&client.name),
     ))
     .separator()
     .item(act(

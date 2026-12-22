@@ -7,8 +7,8 @@ use std::path::Path;
 use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::{ActiveTheme as _, v_flex};
 use gpui_kit::{
-    App, Background, Div, Hsla, ParentElement as _, Pixels, Styled as _, div, linear_color_stop,
-    linear_gradient, prelude::FluentBuilder as _, px, rgb,
+    App, Background, Div, FontWeight, Hsla, ParentElement as _, Pixels, Styled as _, div,
+    linear_color_stop, linear_gradient, prelude::FluentBuilder as _, px, rgb,
 };
 
 use super::portraits;
@@ -28,6 +28,8 @@ const STATUS_RING: f32 = 3.0;
 /// Der Banner laeuft von links dunkel zur Farbe der Person.
 const BANNER_ANGLE: f32 = 100.0;
 const BANNER_SHADE: f32 = 0.45;
+/// Ohne Profilfarbe: grau, aber noch als Banner zu erkennen.
+const PLAIN_BANNER_OPACITY: f32 = 0.25;
 
 /// Masse der Karte: klein beim Zeigen, gross im Privatchat.
 #[derive(Debug, Clone, Copy)]
@@ -36,6 +38,13 @@ pub(super) struct CardSize {
     picture: f32,
     name: f32,
 }
+
+/// Im Privatchat und im Dialog.
+pub(super) const LARGE: CardSize = CardSize {
+    banner: 84.0,
+    picture: 80.0,
+    name: 20.0,
+};
 
 pub(super) const SMALL: CardSize = CardSize {
     banner: 60.0,
@@ -78,13 +87,23 @@ pub(super) fn frame(cx: &App) -> Div {
         .rounded_lg()
         .border_1()
         .border_color(cx.theme().border)
+        // Was die Karte umgibt, soll nicht durchschlagen: im Baum sind Namen
+        // einzeilig und fett.
+        .whitespace_normal()
+        .font_weight(FontWeight::NORMAL)
+        .text_base()
         .bg(cx.theme().popover)
         .text_color(cx.theme().popover_foreground)
 }
 
-/// Banner, Bild, Name und Zustand.
-pub(super) fn head(info: &CardInfo, shown: Picture<'_>, size: CardSize, cx: &App) -> Div {
-    let face = cx.theme().popover;
+/// Banner, Bild, Name und Zustand; `face` ist die Flaeche darunter.
+pub(super) fn head(
+    info: &CardInfo,
+    shown: Picture<'_>,
+    size: CardSize,
+    face: Hsla,
+    cx: &App,
+) -> Div {
     let ringed = size.picture + 2.0 * PICTURE_RING;
     let portrait = div()
         .absolute()
@@ -139,7 +158,11 @@ pub(super) fn bio(info: &CardInfo) -> Option<Div> {
 
 fn banner(color: Option<[u8; 3]>, cx: &App) -> Background {
     let Some([r, g, b]) = color else {
-        return cx.theme().muted.into();
+        return cx
+            .theme()
+            .muted_foreground
+            .opacity(PLAIN_BANNER_OPACITY)
+            .into();
     };
     let color: Hsla = rgb(u32::from_be_bytes([0, r, g, b])).into();
     let shade = Hsla {
@@ -176,7 +199,7 @@ pub(super) fn preview(info: &CardInfo, shown: Picture<'_>, cx: &App) -> Div {
     frame(cx)
         .w_full()
         .pb(px(CARD_PAD))
-        .child(head(info, shown, SMALL, cx))
+        .child(head(info, shown, SMALL, cx.theme().popover, cx))
         .when_some(bio(info), |card, bio| {
             card.child(div().px(px(CARD_PAD)).pt_3().child(bio))
         })
