@@ -84,7 +84,10 @@ const DARK_GRAY: &[(&str, &str)] = &[
 
 /// Hintergrund des Inhalts (Chat, Timeline, Dateien) im Dunkeln: dunkler als
 /// `SURFACE`, damit sich Nachrichten und Eingabe absetzen.
-const CONTENT: u32 = 0x0021_2328;
+const CONTENT: u32 = {
+    let [r, g, b] = crate::accent::NEUTRAL;
+    u32::from_be_bytes([0, r, g, b])
+};
 /// Deckkraft des Weiss, mit dem Flaechen auf dem Inhalt liegen.
 const VEIL_OTHER: f32 = 0.07;
 const VEIL_OWN: f32 = 0.125;

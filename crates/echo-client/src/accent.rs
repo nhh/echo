@@ -79,6 +79,12 @@ const FLAT_LIGHTNESS: f32 = 10.0;
 /// So weit darf ein Farbkanal ueber dem Grau gleicher Helligkeit liegen;
 /// sonst wuerde Blau viel bunter als Kirsche.
 const MAX_CHANNEL: f32 = 2.3;
+/// Anteil der gewaehlten Farbe am Ton; der Rest kommt von `NEUTRAL`
+/// (echo-370). Gegen reines Grau gemischt wuerde Kirsche braun, weil die
+/// Flaechen daneben kuehl sind.
+const INTENSITY: f32 = 0.55;
+/// Der Hintergrund des Inhalts ohne Akzent.
+pub const NEUTRAL: [u8; 3] = [0x21, 0x23, 0x28];
 
 /// Leuchtdichte der Kanaele nach Rec. 709.
 const LUMA: [f32; 3] = [0.2126, 0.7152, 0.0722];
@@ -113,8 +119,15 @@ fn luminance_of(lightness: f32) -> f32 {
     }
 }
 
-/// Der Ton der Farbe bei Leuchtdichte 1, in linearem RGB.
+/// Der gedaempfte Ton des Hintergrunds bei Leuchtdichte 1, in linearem RGB.
 fn tint(accent: Accent) -> [f32; 3] {
+    let neutral = pure_tint(Accent(NEUTRAL));
+    let chosen = pure_tint(accent);
+    std::array::from_fn(|i| neutral[i] + (chosen[i] - neutral[i]) * INTENSITY)
+}
+
+/// Der volle Ton der Farbe bei Leuchtdichte 1, in linearem RGB.
+fn pure_tint(accent: Accent) -> [f32; 3] {
     let linear = accent.0.map(to_linear);
     let luminance: f32 = linear.iter().zip(LUMA).map(|(c, l)| c * l).sum();
     if luminance <= 0.0 {
@@ -314,11 +327,11 @@ mod tests {
     }
 
     #[test]
-    fn the_tint_survives_and_grey_stays_grey() {
+    fn the_tint_survives_and_neutral_stays_neutral() {
         let [r, g, b] = flat(QUICK[0]);
         assert!(r > g + 10 && r > b + 5, "{r} {g} {b}");
-        let [r, g, b] = flat(Accent([0, 0, 0]));
-        assert!(r == g && g == b, "{r} {g} {b}");
+        let full = shade(pure_tint(Accent(NEUTRAL)), FLAT_LIGHTNESS).map(to_byte);
+        assert_eq!(flat(Accent(NEUTRAL)), full);
     }
 
     #[test]
