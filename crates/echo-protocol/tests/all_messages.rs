@@ -524,6 +524,15 @@ fn every_message() -> Vec<Message> {
             allow: true,
         },
         Message::ApprovalsChanged { pending: 1 },
+        Message::RequestServerPictureUpload {
+            size: 900,
+            width: 256,
+            height: 256,
+        },
+        Message::RemoveServerPicture,
+        Message::ServerPicture {
+            image: chat_message().images.first().cloned(),
+        },
     ]
 }
 
@@ -533,9 +542,9 @@ fn every_message_survives_the_wire() {
     // 73 Nachrichten im C#-Vorgaenger, ohne DatagramOffer (echo-231), mit
     // MoveChannel (echo-275), React und Reactions (echo-283), die drei zu
     // eigenen Emojis (echo-284), die elf der Timeline (echo-285), mit
-    // CommentCreated (echo-293), den vier der Freigaben (echo-39) und den
-    // sieben der Profile (echo-372).
-    assert_eq!(messages.len(), 97);
+    // CommentCreated (echo-293), den vier der Freigaben (echo-39), den sieben
+    // der Profile (echo-372) und den dreien zum Serverbild (echo-379).
+    assert_eq!(messages.len(), 100);
     for (index, message) in messages.into_iter().enumerate() {
         let envelope = Envelope {
             request_id: u32::try_from(index).unwrap() + 1,

@@ -3,6 +3,7 @@
 //! Spalten und Zeitformate sind die des C#-Vorgaengers.
 
 mod profiles;
+mod server_picture;
 
 pub(crate) use profiles::Profile;
 
@@ -109,8 +110,9 @@ impl ApprovalEntry {
     }
 }
 
-const SCHEMA: [&str; 7] = [
+const SCHEMA: [&str; 8] = [
     profiles::SCHEMA,
+    server_picture::SCHEMA,
     "CREATE TABLE IF NOT EXISTS settings(id INTEGER PRIMARY KEY CHECK(id = 1), json TEXT NOT NULL)",
     "CREATE TABLE IF NOT EXISTS channels(
         id INTEGER PRIMARY KEY, parent INTEGER NOT NULL, ord INTEGER NOT NULL, name TEXT NOT NULL, topic TEXT,
@@ -133,6 +135,7 @@ pub(crate) struct ServerDatabase {
     bans: HashMap<String, BanEntry>,
     approvals: HashMap<String, ApprovalEntry>,
     profiles: HashMap<String, Profile>,
+    server_picture: String,
 }
 
 impl ServerDatabase {
@@ -150,6 +153,7 @@ impl ServerDatabase {
             bans: HashMap::new(),
             approvals: HashMap::new(),
             profiles: HashMap::new(),
+            server_picture: String::new(),
         };
         database.load()?;
         Ok(database)
@@ -160,6 +164,7 @@ impl ServerDatabase {
     }
 
     fn load(&mut self) -> Result<(), StorageError> {
+        self.load_server_picture()?;
         let members = self.db().read(|c| {
             c.query(
                 "SELECT fingerprint, role, last_name, last_seen FROM members",

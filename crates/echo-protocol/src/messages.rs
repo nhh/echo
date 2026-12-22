@@ -871,4 +871,18 @@ pub enum Message {
         fingerprint: String,
         avatar: Option<ChatImageDto>,
     },
+
+    // --- Serverbild (echo-379) ----------------------------------------------
+    /// Das Bild des Servers hochladen, mit den Grenzen eines Profilbilds;
+    /// die Antwort ist ein `TransferTicket`.
+    RequestServerPictureUpload {
+        size: u64,
+        width: u32,
+        height: u32,
+    },
+    RemoveServerPicture,
+    /// Nach dem `Welcome` und nach jeder Aenderung; `None` ohne Bild.
+    ServerPicture {
+        image: Option<ChatImageDto>,
+    },
 }

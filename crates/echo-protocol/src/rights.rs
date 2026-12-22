@@ -31,6 +31,12 @@ impl Rights {
         role >= Role::Admin
     }
 
+    /// Das Bild des Servers setzen oder entfernen (echo-379).
+    #[must_use]
+    pub fn may_change_server_picture(role: Role) -> bool {
+        role >= Role::Admin
+    }
+
     /// Anklopfende Schluessel freischalten oder ablehnen (echo-39).
     #[must_use]
     pub fn may_manage_approvals(role: Role) -> bool {

@@ -469,6 +469,8 @@ fn answer(state: &Arc<ServerState>, client: &Client, message: Message) -> Answer
         | Message::DeleteComment { .. }
         | Message::ReactPost { .. }) => answer_timeline(state, client, timeline),
         profile @ (Message::RequestAvatarUpload { .. }
+        | Message::RequestServerPictureUpload { .. }
+        | Message::RemoveServerPicture
         | Message::SetProfile { .. }
         | Message::RemoveProfilePart { .. }
         | Message::LoadProfile { .. }) => profile_request(state, client, profile),
@@ -783,7 +785,7 @@ fn answer_timeline(state: &ServerState, client: &Client, message: Message) -> An
     }
 }
 
-/// Profile (echo-372).
+/// Profile (echo-372) und Serverbild (echo-379).
 fn profile_request(state: &ServerState, client: &Client, message: Message) -> Answer {
     match message {
         Message::RequestAvatarUpload {
@@ -791,6 +793,14 @@ fn profile_request(state: &ServerState, client: &Client, message: Message) -> An
             width,
             height,
         } => state.begin_avatar(client, size, (width, height)).map(Some),
+        Message::RequestServerPictureUpload {
+            size,
+            width,
+            height,
+        } => state
+            .begin_server_picture(client, size, (width, height))
+            .map(Some),
+        Message::RemoveServerPicture => done(state.remove_server_picture(client)),
         Message::SetProfile { color, bio } => done(state.set_profile(client, color, &bio)),
         Message::RemoveProfilePart { fingerprint, part } => {
             done(state.remove_profile_part(client, &fingerprint, part))

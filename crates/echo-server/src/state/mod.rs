@@ -116,8 +116,9 @@ struct Inner {
     streams: StreamRegistry,
     /// Hochgeladene Chatbilder vor ihrer Nachricht (echo-345).
     held_images: HeldImages,
-    /// Wer zuletzt wann sein Profilbild gewechselt hat (echo-372).
-    avatar_changes: HashMap<String, Instant>,
+    /// Wer zuletzt wann sein Profilbild gewechselt hat (echo-372); unter
+    /// dem leeren Schluessel das Serverbild (echo-379).
+    portrait_changes: HashMap<String, Instant>,
 }
 
 pub(crate) struct ServerState {
@@ -180,7 +181,7 @@ impl ServerState {
                 boards,
                 streams: StreamRegistry::default(),
                 held_images: HeldImages::default(),
-                avatar_changes: HashMap::new(),
+                portrait_changes: HashMap::new(),
             }),
             members,
             log,
@@ -363,6 +364,7 @@ impl ServerState {
         let inner = self.inner.lock();
         client.send(emojis_message(&inner));
         profiles::send_avatars(&inner, client);
+        client.send(profiles::server_picture(&inner));
 
         let conversations = inner
             .archives

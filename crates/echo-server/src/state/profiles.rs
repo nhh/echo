@@ -1,5 +1,6 @@
-//! Profile je Server (echo-372): Bild, Farbe und Text. Das Bild liegt wie
-//! die eigenen Emojis im Server-Archiv und wird auch so geladen.
+//! Profile je Server (echo-372): Bild, Farbe und Text; dazu das Bild des
+//! Servers (echo-379), das denselben Weg nimmt. Bilder liegen wie
+//! die eigenen Emojis im Server-Archiv und werden auch so geladen.
 
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -16,10 +17,10 @@ use crate::client::Client;
 use crate::files::new_id;
 use crate::stores::Profile;
 use crate::ticks;
-use crate::transfers::{Direction, PendingImage, PendingTransfer, TransferRequest};
+use crate::transfers::{Direction, PendingImage, PendingTransfer, Portrait, TransferRequest};
 
 /// Jeder Wechsel laesst alle das neue Bild laden.
-const AVATAR_INTERVAL: Duration = Duration::from_secs(30);
+const PORTRAIT_INTERVAL: Duration = Duration::from_secs(30);
 /// So viele Posts zeigt die Karte.
 const PROFILE_POSTS: u32 = 2;
 /// Bilder je Nachricht beim Verbinden; bleibt weit unter
@@ -32,29 +33,43 @@ impl ServerState {
         &self,
         by: &Client,
         size: u64,
-        (width, height): (u32, u32),
+        sides: (u32, u32),
     ) -> Result<Message, Refusal> {
         if !Rights::may_edit_profile(by.role()) {
             return Err("Keine Berechtigung.".into());
         }
-        if size == 0 || size > Wire::MAX_AVATAR_BYTES {
-            return Err(format!(
-                "Profilbilder dürfen höchstens {} MB groß sein.",
-                Wire::MAX_AVATAR_BYTES / MEGABYTE
-            ));
+        self.begin_portrait(by, Portrait::Member, size, sides)
+    }
+
+    /// Platz fuer das Bild des Servers.
+    pub(crate) fn begin_server_picture(
+        &self,
+        by: &Client,
+        size: u64,
+        sides: (u32, u32),
+    ) -> Result<Message, Refusal> {
+        if !Rights::may_change_server_picture(by.role()) {
+            return Err("Keine Berechtigung.".into());
         }
-        let side_ok = |side: u32| (1..=Wire::MAX_AVATAR_SIDE).contains(&side);
-        if !side_ok(width) || !side_ok(height) {
-            return Err(format!(
-                "Profilbilder dürfen höchstens {0} × {0} Pixel groß sein.",
-                Wire::MAX_AVATAR_SIDE
-            ));
-        }
+        self.begin_portrait(by, Portrait::Server, size, sides)
+    }
+
+    fn begin_portrait(
+        &self,
+        by: &Client,
+        portrait: Portrait,
+        size: u64,
+        (width, height): (u32, u32),
+    ) -> Result<Message, Refusal> {
+        check_portrait(size, width, height)?;
         let mut inner = self.inner.lock();
         inner
-            .avatar_changes
-            .retain(|_, changed| changed.elapsed() < AVATAR_INTERVAL);
-        if inner.avatar_changes.contains_key(by.fingerprint()) {
+            .portrait_changes
+            .retain(|_, changed| changed.elapsed() < PORTRAIT_INTERVAL);
+        if inner
+            .portrait_changes
+            .contains_key(changed_key(portrait, by.fingerprint()))
+        {
             return Err("Warte kurz, bevor du das Bild noch einmal wechselst.".into());
         }
         let image = PendingImage {
@@ -68,7 +83,7 @@ impl ServerState {
             peer: String::new(),
             emoji: None,
             post: None,
-            avatar: true,
+            portrait: Some(portrait),
         };
         let transfer = issue(
             &mut inner,
@@ -88,7 +103,7 @@ impl ServerState {
     }
 
     /// Das Bild ist da: ablegen, das alte loeschen und allen sagen.
-    pub(super) fn complete_avatar(
+    pub(super) fn complete_portrait(
         &self,
         transfer: &PendingTransfer,
         image: &PendingImage,
@@ -97,6 +112,7 @@ impl ServerState {
         if sniff(temp).is_none() {
             return Err("Das ist kein Bild (erlaubt sind PNG, JPEG, GIF, WebP und BMP).".into());
         }
+        let portrait = image.portrait.unwrap_or(Portrait::Member);
         let mut inner = self.inner.lock();
         let archived = ArchivedImage {
             id: image.id.clone(),
@@ -110,13 +126,35 @@ impl ServerState {
             .server()
             .put_image(&archived, &mut content)
             .map_err(storage_refusal)?;
-        replace_avatar(&mut inner, &transfer.by, archived.id)?;
-        inner
-            .avatar_changes
-            .insert(transfer.by.clone(), Instant::now());
+        let what = match portrait {
+            Portrait::Member => {
+                replace_avatar(&mut inner, &transfer.by, archived.id)?;
+                "das Bild"
+            }
+            Portrait::Server => {
+                replace_server_picture(&mut inner, archived.id)?;
+                "das Serverbild"
+            }
+        };
+        inner.portrait_changes.insert(
+            changed_key(portrait, &transfer.by).to_owned(),
+            Instant::now(),
+        );
         inner
             .db
-            .log_event("avatar", &format!("{} wechselt das Bild", transfer.by_name));
+            .log_event("avatar", &format!("{} wechselt {what}", transfer.by_name));
+        Ok(())
+    }
+
+    pub(crate) fn remove_server_picture(&self, by: &Client) -> Result<(), Refusal> {
+        if !Rights::may_change_server_picture(by.role()) {
+            return Err("Keine Berechtigung.".into());
+        }
+        let mut inner = self.inner.lock();
+        replace_server_picture(&mut inner, String::new())?;
+        inner
+            .db
+            .log_event("avatar", &format!("{} entfernt das Serverbild", by.name()));
         Ok(())
     }
 
@@ -260,15 +298,61 @@ fn replace_avatar(inner: &mut Inner, fingerprint: &str, id: String) -> Result<()
         .db
         .save_profile(fingerprint, Profile { avatar: id, ..old })
         .map_err(storage_refusal)?;
-    if !replaced.is_empty() {
-        inner
-            .archives
-            .server()
-            .delete_image(&replaced)
-            .map_err(storage_refusal)?;
-    }
+    drop_image(inner, &replaced)?;
     announce(inner, fingerprint);
     Ok(())
+}
+
+/// Wie [`replace_avatar`] fuer das Bild des Servers.
+fn replace_server_picture(inner: &mut Inner, id: String) -> Result<(), Refusal> {
+    let replaced = inner.db.server_picture().to_owned();
+    inner.db.save_server_picture(id).map_err(storage_refusal)?;
+    drop_image(inner, &replaced)?;
+    broadcast(inner, &server_picture(inner), None);
+    Ok(())
+}
+
+fn drop_image(inner: &Inner, id: &str) -> Result<(), Refusal> {
+    if id.is_empty() {
+        return Ok(());
+    }
+    inner
+        .archives
+        .server()
+        .delete_image(id)
+        .map_err(storage_refusal)
+}
+
+/// Das aktuelle Bild des Servers als Nachricht, auch wenn es keins gibt.
+pub(super) fn server_picture(inner: &Inner) -> Message {
+    Message::ServerPicture {
+        image: avatar_image(inner, inner.db.server_picture()),
+    }
+}
+
+fn check_portrait(size: u64, width: u32, height: u32) -> Result<(), Refusal> {
+    if size == 0 || size > Wire::MAX_AVATAR_BYTES {
+        return Err(format!(
+            "Das Bild darf höchstens {} MB groß sein.",
+            Wire::MAX_AVATAR_BYTES / MEGABYTE
+        ));
+    }
+    let side_ok = |side: u32| (1..=Wire::MAX_AVATAR_SIDE).contains(&side);
+    if !side_ok(width) || !side_ok(height) {
+        return Err(format!(
+            "Das Bild darf höchstens {0} × {0} Pixel groß sein.",
+            Wire::MAX_AVATAR_SIDE
+        ));
+    }
+    Ok(())
+}
+
+/// Woran die Wartezeit haengt: je Person, beim Serverbild fuer alle eine.
+fn changed_key(portrait: Portrait, fingerprint: &str) -> &str {
+    match portrait {
+        Portrait::Member => fingerprint,
+        Portrait::Server => "",
+    }
 }
 
 fn announce(inner: &Inner, fingerprint: &str) {
