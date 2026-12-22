@@ -3,30 +3,24 @@
 //! "Uebernehmen"; geht das schief, bleibt der Dialog offen und nennt den
 //! Grund.
 
-use std::path::{Path, PathBuf};
-use std::time::Instant;
-
 use echo_core::AvatarChange;
 use echo_protocol::Wire;
-use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{InputEvent, Textarea, TextareaState};
-use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::{ActiveTheme as _, Disableable as _, WindowExt as _, h_flex, v_flex};
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Div, Entity, InteractiveElement as _, IntoElement,
-    ParentElement as _, PathPromptOptions, Render, StatefulInteractiveElement as _, Styled as _,
-    Subscription, Window, div, prelude::FluentBuilder as _, px, rgb,
+    ParentElement as _, Render, StatefulInteractiveElement as _, Styled as _, Subscription, Window,
+    div, prelude::FluentBuilder as _, px, rgb,
 };
 use rust_i18n::t;
 
 use super::ClientView;
 use super::layout;
+use super::picture_choice::{self, PictureChoice};
 use super::profile_card::{self, CARD_W, Picture};
 use super::typography::Typography as _;
 use crate::accent;
-use crate::avatar_picture::{AVATAR_SIDE, prepare_avatar};
-use crate::client::Client;
 use crate::profile_card::CardInfo;
 
 const DIALOG_W: f32 = 680.0;
@@ -44,13 +38,12 @@ const FIELD_GAP: f32 = 20.0;
 struct ProfileForm {
     view: Entity<ClientView>,
     key: String,
-    avatar: AvatarChange,
+    picture: Entity<PictureChoice>,
     color: Option<[u8; 3]>,
     bio: Entity<TextareaState>,
     /// Der Stand vom Server steht im Formular; vorher waere Speichern ein
     /// Loeschen.
     filled: bool,
-    preparing: bool,
     saving: bool,
     error: Option<String>,
     _subscriptions: Vec<Subscription>,
@@ -73,18 +66,23 @@ impl ProfileForm {
                 cx.notify();
             }
         });
+        let min_loading = view.read(cx).client().settings().min_loading();
+        let picture = cx.new(|_| PictureChoice::new(min_loading));
+        let chosen = cx.observe(&picture, |this, _, cx| {
+            this.error = None;
+            cx.notify();
+        });
         let changed = cx.observe_in(&view, window, |this, _, window, cx| this.sync(window, cx));
         let mut form = Self {
             view,
             key,
-            avatar: AvatarChange::Keep,
+            picture,
             color: None,
             bio,
             filled: false,
-            preparing: false,
             saving: false,
             error: None,
-            _subscriptions: vec![typed, changed],
+            _subscriptions: vec![typed, chosen, changed],
         };
         form.fill(window, cx);
         form
@@ -121,58 +119,14 @@ impl ProfileForm {
         cx.notify();
     }
 
-    fn choose(window: &mut Window, cx: &mut Context<Self>) {
-        let picked = cx.prompt_for_paths(PathPromptOptions {
-            files: true,
-            directories: false,
-            multiple: false,
-            prompt: Some(t!("ui_profile.choose").into()),
-        });
-        cx.spawn_in(window, async move |this, cx| {
-            if let Ok(Ok(Some(paths))) = picked.await
-                && let Some(path) = paths.into_iter().next()
-            {
-                let _ = this.update(cx, |this, cx| this.prepare(path, cx));
-            }
-        })
-        .detach();
-    }
-
-    /// Schneidet das Bild neben dem UI-Thread zu.
-    fn prepare(&mut self, source: PathBuf, cx: &mut Context<Self>) {
-        self.preparing = true;
-        self.error = None;
-        cx.notify();
-        let started = Instant::now();
-        let min = self.view.read(cx).client().settings().min_loading();
-        let work =
-            cx.background_spawn(async move { prepare_avatar(&source, &Client::avatar_folder()) });
-        cx.spawn(async move |this, cx| {
-            let ready = work.await;
-            cx.background_executor()
-                .timer(min.saturating_sub(started.elapsed()))
-                .await;
-            let _ = this.update(cx, |this, cx| {
-                this.preparing = false;
-                match ready {
-                    Ok(path) => {
-                        this.avatar = AvatarChange::Set {
-                            path,
-                            side: AVATAR_SIDE,
-                        };
-                    }
-                    Err(refusal) => this.error = Some(refusal.to_string()),
-                }
-                cx.notify();
-            });
-        })
-        .detach();
-    }
-
     fn save(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.saving = true;
         self.error = None;
-        let (color, bio, avatar) = (self.color, self.bio_text(cx), self.avatar.clone());
+        let (color, bio, avatar) = (
+            self.color,
+            self.bio_text(cx),
+            self.picture.read(cx).change().clone(),
+        );
         self.view.update(cx, |v, cx| {
             v.client_mut().save_profile(color, bio, avatar);
             v.after_change(window, cx);
@@ -184,22 +138,11 @@ impl ProfileForm {
         self.bio.read(cx).value().trim().to_owned()
     }
 
-    fn shown(&self) -> Picture<'_> {
-        match &self.avatar {
+    fn shown<'a>(&self, cx: &'a App) -> Picture<'a> {
+        match self.picture.read(cx).change() {
             AvatarChange::Keep => Picture::Current,
             AvatarChange::Remove => Picture::Missing,
-            AvatarChange::Set { path, .. } => Picture::File(Path::new(path)),
-        }
-    }
-
-    fn has_picture(&self, cx: &App) -> bool {
-        match self.avatar {
-            AvatarChange::Set { .. } => true,
-            AvatarChange::Remove => false,
-            AvatarChange::Keep => {
-                let client = self.view.read(cx).client();
-                client.profiles().avatar(&self.key).is_some()
-            }
+            AvatarChange::Set { path, .. } => Picture::File(path),
         }
     }
 
@@ -213,49 +156,18 @@ impl ProfileForm {
         }
     }
 
-    fn picture_field(&self, name: &str, cx: &mut Context<Self>) -> Div {
+    fn picture_field(&self, name: &str, cx: &App) -> Div {
         let size = px(PICTURE);
-        let picture = if self.preparing {
-            div()
-                .size(size)
-                .flex_none()
-                .flex()
-                .items_center()
-                .justify_center()
-                .child(Spinner::new())
-        } else {
-            profile_card::picture((&self.key, name), self.shown(), size, cx)
-        };
-        let buttons = h_flex()
-            .gap_2()
-            .child(
-                Button::new("profile-choose")
-                    .icon(IconName::Camera)
-                    .label(t!("ui_profile.choose"))
-                    .disabled(self.preparing)
-                    .on_click(cx.listener(|_, _, window, cx| Self::choose(window, cx))),
-            )
-            .when(self.has_picture(cx), |row| {
-                row.child(
-                    Button::new("profile-remove")
-                        .icon(IconName::Trash)
-                        .tooltip(t!("ui_profile.remove"))
-                        .disabled(self.preparing)
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.avatar = AvatarChange::Remove;
-                            cx.notify();
-                        })),
-                )
-            });
-        field(t!("ui_profile.picture")).child(
-            h_flex().gap_4().child(picture).child(
-                v_flex()
-                    .min_w_0()
-                    .gap_2()
-                    .child(buttons)
-                    .child(div().meta(cx).child(t!("ui_profile.crop_hint"))),
-            ),
-        )
+        let picture = profile_card::picture((&self.key, name), self.shown(cx), size, cx);
+        let client = self.view.read(cx).client();
+        let current = client.profiles().avatar(&self.key).is_some();
+        field(t!("ui_profile.picture")).child(picture_choice::row(
+            &self.picture,
+            picture.into_any_element(),
+            size,
+            current,
+            cx,
+        ))
     }
 
     fn color_field(&self, cx: &mut Context<Self>) -> Div {
@@ -320,10 +232,13 @@ impl ProfileForm {
     }
 
     fn footer(&self, length: usize, cx: &mut Context<Self>) -> Div {
-        let ready = self.filled && !self.preparing && !self.saving && length <= Wire::MAX_BIO_CHARS;
+        let choice = self.picture.read(cx);
+        let ready =
+            self.filled && !choice.is_preparing() && !self.saving && length <= Wire::MAX_BIO_CHARS;
+        let error = self.error.as_ref().or(choice.error()).cloned();
         layout::dialog_footer(cx)
             .items_center()
-            .children(self.error.clone().map(|error| {
+            .children(error.map(|error| {
                 div()
                     .flex_1()
                     .min_w_0()
@@ -370,7 +285,7 @@ impl Render for ProfileForm {
                 .when(narrow, gpui_kit::Styled::w_full)
                 .when(!narrow, |d| d.w(px(CARD_W)))
                 .child(div().meta(cx).child(t!("ui_profile.preview")))
-                .child(profile_card::preview(&card, self.shown(), cx));
+                .child(profile_card::preview(&card, self.shown(cx), cx));
             div()
                 .flex()
                 .when(narrow, |d| d.flex_col().gap(px(FIELD_GAP)))

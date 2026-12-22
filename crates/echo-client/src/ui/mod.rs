@@ -29,6 +29,7 @@ pub(crate) mod palette;
 mod people_dialog;
 mod person_card;
 mod person_menu;
+mod picture_choice;
 pub(crate) mod portraits;
 mod posts;
 mod profile_card;
