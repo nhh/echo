@@ -4,13 +4,14 @@
 
 use std::path::Path;
 
-use echo_protocol::{CommentDto, Message, PostDto, Rights, Wire};
+use echo_protocol::{CommentDto, Message, PostDto, Rights, VideoRefDto, Wire};
 use echo_storage::{
     ArchivedComment, ArchivedImage, ArchivedPost, ArchivedReaction, Byline, ChannelArchive,
     ChannelTag,
 };
 
 use super::files::{MEGABYTE, issue, sniff, ticket};
+use super::videos;
 use super::{Inner, Refusal, ServerState, broadcast, image_dtos, reaction_dtos, storage_refusal};
 use crate::client::Client;
 use crate::files::new_id;
@@ -46,6 +47,7 @@ impl ServerState {
         by: &Client,
         text: &str,
         channel: u64,
+        videos: &[VideoRefDto],
     ) -> Result<Message, Refusal> {
         let text = text.trim();
         if text.chars().count() > MAX_POST_LENGTH {
@@ -64,7 +66,12 @@ impl ServerState {
         let post = inner
             .archives
             .server()
-            .create_post(byline(by, &name), text, &tag)
+            .create_post(
+                byline(by, &name),
+                text,
+                &tag,
+                &videos::resolve(&inner, videos),
+            )
             .map_err(storage_refusal)?;
         announce(&inner, &post);
         Ok(Message::PostCreated { id: post.id })
@@ -192,6 +199,7 @@ impl ServerState {
         by: &Client,
         post: i64,
         text: &str,
+        videos: &[VideoRefDto],
     ) -> Result<Message, Refusal> {
         let text = text.trim();
         if text.chars().count() > MAX_COMMENT_LENGTH {
@@ -202,7 +210,12 @@ impl ServerState {
         let found = existing_post(store, post)?;
         let name = by.name();
         let comment = store
-            .add_comment(found.id, byline(by, &name), text)
+            .add_comment(
+                found.id,
+                byline(by, &name),
+                text,
+                &videos::resolve(&inner, videos),
+            )
             .map_err(storage_refusal)?;
         announce(&inner, &found);
         Ok(Message::CommentCreated { id: comment.id })
@@ -341,6 +354,7 @@ fn post_dto(store: &ChannelArchive, post: &ArchivedPost) -> PostDto {
         .map(|c| CommentDto {
             reactions: reaction_dtos(store.post_reactions(post.id, c.id).unwrap_or_default()),
             images: image_dtos(store, &c.images),
+            videos: videos::dtos(&c.videos),
             id: c.id,
             time: c.time,
             author: c.author,
@@ -355,6 +369,7 @@ fn post_dto(store: &ChannelArchive, post: &ArchivedPost) -> PostDto {
         author_name: post.author_name.clone(),
         text: post.text.clone(),
         images,
+        videos: videos::dtos(&post.videos),
         reactions: reaction_dtos(store.post_reactions(post.id, 0).unwrap_or_default()),
         comments,
         channel: u64::try_from(post.tag.id).unwrap_or(0),

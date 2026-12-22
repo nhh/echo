@@ -252,7 +252,7 @@ mod tests {
         let (dir, set) = set();
         assert!(set.dm(ALICE, BOB, false).unwrap().is_none());
         let dm = set.dm(BOB, ALICE, true).unwrap().unwrap();
-        dm.append(1, ALICE, "Alice", "hi", &[]).unwrap();
+        dm.append(1, ALICE, "Alice", "hi", &[], &[]).unwrap();
         let same = set.dm(ALICE, BOB, false).unwrap().unwrap();
         assert_eq!(same.last_seq().unwrap(), 1);
         assert!(set.dm(ALICE, "kein fingerabdruck", true).unwrap().is_none());
@@ -271,7 +271,7 @@ mod tests {
         let (dir, set) = set();
         set.channel(5)
             .unwrap()
-            .append(1, ALICE, "Alice", "bleibt", &[])
+            .append(1, ALICE, "Alice", "bleibt", &[], &[])
             .unwrap();
         set.channel(6).unwrap();
         set.retire_channel(5, true);

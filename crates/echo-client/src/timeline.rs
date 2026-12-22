@@ -175,6 +175,7 @@ mod tests {
             own: false,
             text: text.into(),
             images: Vec::new(),
+            videos: Vec::new(),
             reactions: Vec::new(),
             comments: Vec::new(),
             channel: 0,

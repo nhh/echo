@@ -12,6 +12,7 @@ mod chart;
 mod chat;
 mod cinema;
 mod cinema_window;
+mod clip;
 mod connection;
 mod dialogs;
 mod dock_dialog;
@@ -97,6 +98,8 @@ const MAX_SIDEBAR: f32 = 640.0;
 /// Wie der Client gerade aussieht; fuer `--shot` und den Start.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Scene {
+    /// Das laufende Video mit seiner Leiste, gross oder im Chat.
+    Video { large: bool },
     /// So, wie die Verbindung gerade ist.
     Live,
     /// Der Dialog "Mit Server verbinden" ist offen.
@@ -182,6 +185,8 @@ pub struct ClientView {
     tree: TreeState,
     chat: Entity<ChatPane>,
     cinema_ui: cinema::CinemaUi,
+    /// Der Player fuer Videos in Chat und Timeline.
+    clip_pane: Entity<clip::ClipPane>,
     narrow_tab: sidebar::NarrowTab,
     feature: Feature,
     /// Zuletzt gezeichnete Pegel und Sprechringe.
@@ -237,11 +242,13 @@ impl ClientView {
         // Die Leiste erst, wenn das Hauptfenster steht.
         cx.defer_in(window, |this, _, cx| this.sync_dock(cx));
         let cinema_ui = cinema::CinemaUi::new(client.cinema_volume(), window, cx);
+        let clip_pane = clip::install(cx.entity().downgrade(), cx);
         let mut view = Self {
             client,
             tree: TreeState::default(),
             chat,
             cinema_ui,
+            clip_pane,
             narrow_tab: sidebar::NarrowTab::default(),
             feature: Feature::default(),
             sound: SoundFrame::default(),
@@ -349,6 +356,19 @@ impl ClientView {
                 self.narrow_tab = sidebar::NarrowTab::App;
                 let images = self.client.ready_images();
                 self.open_viewer(images, 1, window, cx);
+            }
+            Scene::Video { large } => {
+                self.narrow_tab = sidebar::NarrowTab::App;
+                let pane = self.clip_pane.clone();
+                window.defer(cx, move |window, cx| {
+                    pane.update(cx, |p, cx| {
+                        if large {
+                            p.set_large(true, window, cx);
+                        } else {
+                            p.show_controls(window, cx);
+                        }
+                    });
+                });
             }
             Scene::Emojis => emoji_dialog::open(&cx.entity(), window, cx),
             Scene::React => {
@@ -464,7 +484,10 @@ impl ClientView {
             chat::ChatEvent::Send(text) => self.client.send(text.clone()),
             chat::ChatEvent::Activate(index) => self.client.activate_conversation(*index),
             chat::ChatEvent::Close(index) => self.client.close_conversation(*index),
-            chat::ChatEvent::SendImages(paths) => self.client.send_images(paths),
+            chat::ChatEvent::SendMedia(paths) => self.client.send_media(paths),
+            chat::ChatEvent::CancelUploads => self
+                .client
+                .cancel_uploads(crate::upload_batch::UploadTarget::Chat),
             chat::ChatEvent::LoadOlder => self.client.load_older(),
             chat::ChatEvent::React {
                 archive,
@@ -747,6 +770,7 @@ impl Render for ClientView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.image_cache
             .update(cx, |cache, cx| cache.sweep(window, cx));
+        let clip = self.prepare_clip(window, cx);
         let layout = self.layout(window, cx);
         let streams = self.client.video_streams();
         let cinema_fullscreen = cinema::render_fullscreen(self, &streams, window, cx);
@@ -759,6 +783,9 @@ impl Render for ClientView {
             .child(layout)
             .when_some(cinema_fullscreen, |root, overlay| {
                 root.child(deferred(overlay).with_priority(9))
+            })
+            .when_some(clip, |root, clip| {
+                root.child(deferred(clip).with_priority(10))
             })
             .when_some(self.viewer.clone(), |root, viewer| {
                 // Ueber Root-Sheets, damit Bilder aus dem Thread-Drawer

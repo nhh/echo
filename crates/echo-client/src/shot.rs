@@ -130,6 +130,12 @@ pub enum View {
     Timeline,
     /// Ein Post mit allen Kommentaren im Drawer.
     Thread,
+    /// Videos im Chat, eins spielt (echo-386).
+    ChatVideo,
+    /// Dasselbe Video ueber dem ganzen Fenster.
+    LargeVideo,
+    /// Videos an Post und Kommentar.
+    PostVideo,
     /// Viele Posts mit grossen Fotos, fuer die Speichermessung (echo-306).
     PhotoTimeline,
     /// Naxxramas haengt beim Ziehen am Zeiger (echo-297).
@@ -166,7 +172,7 @@ pub enum View {
 const SHOT_LOADING_MS: u64 = 60_000;
 
 impl View {
-    pub const ALL: [View; 44] = [
+    pub const ALL: [View; 47] = [
         View::Chat,
         View::Disconnected,
         View::Connect,
@@ -196,6 +202,9 @@ impl View {
         View::Emojis,
         View::Timeline,
         View::Thread,
+        View::ChatVideo,
+        View::LargeVideo,
+        View::PostVideo,
         View::PhotoTimeline,
         View::DragChannel,
         View::DragFiles,
@@ -245,6 +254,9 @@ impl View {
             View::Emojis => "emojis",
             View::Timeline => "timeline",
             View::Thread => "thread",
+            View::ChatVideo => "video",
+            View::LargeVideo => "video-gross",
+            View::PostVideo => "video-timeline",
             View::PhotoTimeline => "timeline-fotos",
             View::DragChannel => "ziehen-kanal",
             View::DragFiles => "ziehen-dateien",
@@ -310,6 +322,9 @@ impl View {
                 | View::Emojis
                 | View::Timeline
                 | View::Thread
+                | View::ChatVideo
+                | View::LargeVideo
+                | View::PostVideo
                 | View::PhotoTimeline
                 | View::DragChannel
                 | View::DragFiles
@@ -353,7 +368,9 @@ impl View {
             View::Viewer => Scene::Viewer,
             View::React => Scene::React,
             View::Emojis => Scene::Emojis,
-            View::Timeline | View::PhotoTimeline => Scene::Timeline,
+            View::Timeline | View::PhotoTimeline | View::PostVideo => Scene::Timeline,
+            View::ChatVideo => Scene::Video { large: false },
+            View::LargeVideo => Scene::Video { large: true },
             View::Thread => Scene::Thread,
             View::NarrowChat | View::Sending | View::PersonCard => Scene::NarrowChat,
             View::Private => Scene::Private,
@@ -389,6 +406,9 @@ impl View {
         }
         if self == View::Sending {
             client = client.with_demo_upload();
+        }
+        if matches!(self, View::ChatVideo | View::LargeVideo | View::PostVideo) {
+            client = client.with_demo_videos();
         }
         if self == View::UpdateDownloading {
             client = client.with_updater(Box::new(DemoUpdater::default()));

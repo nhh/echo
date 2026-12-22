@@ -13,6 +13,7 @@ use std::rc::Rc;
 use echo_core::text::{day_label, find_links};
 use echo_core::{ChatArchive, ChatImageState, ChatLine, ChatScope, SystemKind, starts_group};
 
+use super::clip;
 use super::image_cache;
 use super::upload_progress;
 use crate::upload_batch::{BatchProgress, UploadTarget};
@@ -60,6 +61,8 @@ const GROUP_GAP: f32 = 12.0;
 /// Groesser zeigt der Verlauf kein Bild; kleinere bleiben, wie sie sind.
 const IMAGE_MAX_W: f32 = 360.0;
 const IMAGE_MAX_H: f32 = 280.0;
+/// Videos duerfen hoeher stehen: vom Telefon kommen sie meist hochkant.
+const VIDEO_BOUNDS: (f32, f32) = (IMAGE_MAX_W, 360.0);
 /// Gruppe einer Zeile im Verlauf, fuer den Knopf, der beim Darueberfahren
 /// erscheint.
 const LINE_GROUP: &str = "chat-line";
@@ -78,7 +81,9 @@ pub(crate) enum ChatEvent {
     Activate(usize),
     /// Ein privates Gespraech schliessen.
     Close(usize),
-    SendImages(Vec<PathBuf>),
+    SendMedia(Vec<PathBuf>),
+    /// Was gerade hochgeht, doch nicht senden.
+    CancelUploads,
     /// Oben angekommen: die Seite davor holen.
     LoadOlder,
     /// Bilder gross ansehen, beginnend bei `index`.
@@ -148,7 +153,8 @@ pub(crate) fn entries(
             out.push(Entry::System(line.clone()));
         } else {
             let states = images(line);
-            let pictures_only = line.text.is_empty() && !states.is_empty();
+            let pictures_only =
+                line.text.is_empty() && line.videos.is_empty() && !states.is_empty();
             match out.last_mut() {
                 Some(last) if pictures_only && !divided && joins_gallery(last, line) => {
                     add_to_gallery(last, line, states);
@@ -178,7 +184,9 @@ fn joins_gallery(last: &Entry, line: &ChatLine) -> bool {
             line: before,
             images,
             ..
-        } => before.text.is_empty() && !images.is_empty() && same(before),
+        } => {
+            before.text.is_empty() && before.videos.is_empty() && !images.is_empty() && same(before)
+        }
         Entry::Gallery { items, .. } => items.first().is_some_and(|(first, _)| same(first)),
         _ => false,
     }
@@ -495,27 +503,27 @@ impl ChatPane {
         cx.emit(ChatEvent::Send(text));
     }
 
-    fn pick_images(cx: &mut Context<Self>) {
+    fn pick_media(cx: &mut Context<Self>) {
         let picked = cx.prompt_for_paths(PathPromptOptions {
             files: true,
             directories: false,
             multiple: true,
-            prompt: Some(t!("ui_chat.send_image").into()),
+            prompt: Some(t!("ui_chat.send_media").into()),
         });
         cx.spawn(async move |this, cx| {
             if let Ok(Ok(Some(paths))) = picked.await {
-                let _ = this.update(cx, |this, cx| this.send_images(paths, cx));
+                let _ = this.update(cx, |this, cx| this.send_media(paths, cx));
             }
         })
         .detach();
     }
 
-    fn send_images(&mut self, paths: Vec<PathBuf>, cx: &mut Context<Self>) {
+    fn send_media(&mut self, paths: Vec<PathBuf>, cx: &mut Context<Self>) {
         if paths.is_empty() {
             return;
         }
         self.jump_to_end(cx);
-        cx.emit(ChatEvent::SendImages(paths));
+        cx.emit(ChatEvent::SendMedia(paths));
     }
 
     /// Strg+V: ein Bild in der Zwischenablage geht in den Chat, Text in die
@@ -552,7 +560,7 @@ impl ChatPane {
         });
         cx.spawn(async move |this, cx| {
             let files = write.await;
-            let _ = this.update(cx, |this, cx| this.send_images(files, cx));
+            let _ = this.update(cx, |this, cx| this.send_media(files, cx));
         })
         .detach();
     }
@@ -865,7 +873,7 @@ impl ChatPane {
                 style.bg(cx.theme().primary.opacity(layout::DROP_AREA_TINT))
             })
             .on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| {
-                this.send_images(paths.paths().to_vec(), cx);
+                this.send_media(paths.paths().to_vec(), cx);
             }))
             .child(history)
             .when(!self.stuck && self.unseen > 0, |area| {
@@ -958,7 +966,7 @@ fn normalize_message(raw: &str) -> Option<String> {
 }
 
 /// Text als Sprechblase, darunter die Bilder: eins gross, mehrere als
-/// Raster (echo-345).
+/// Raster (echo-345); zuletzt die Videos (echo-386).
 fn message_body(
     index: usize,
     line: &ChatLine,
@@ -975,13 +983,27 @@ fn message_body(
             Some(gallery(index, &items, cx))
         }
     };
-    match (text, pictures) {
-        (Some(text), None) => text,
-        (None, Some(pictures)) => pictures,
-        (text, pictures) => v_flex()
+    let videos = (!line.videos.is_empty()).then(|| {
+        // Die Stelle haengt an der Nachricht, nicht am Index: der wandert,
+        // wenn oben Aelteres dazukommt.
+        let key = format!(
+            "chat-{}{}-{}",
+            line.archive.channel, line.archive.peer, line.seq
+        );
+        div()
+            .mt_1()
+            .w(px(IMAGE_MAX_W))
+            .max_w_full()
+            .child(clip::frames(&key, &line.videos, VIDEO_BOUNDS, cx))
+            .into_any_element()
+    });
+    match (text, pictures, videos) {
+        (Some(only), None, None) | (None, Some(only), None) | (None, None, Some(only)) => only,
+        (text, pictures, videos) => v_flex()
             .items_start()
             .children(text)
             .children(pictures)
+            .children(videos)
             .into_any_element(),
     }
 }
@@ -1142,7 +1164,12 @@ impl Render for ChatPane {
                     .flex_none()
                     .px(inset)
                     .pt_2()
-                    .child(upload_progress::render("chat-upload", progress, cx))
+                    .child(upload_progress::render(
+                        "chat-upload",
+                        progress,
+                        cx.listener(|_, _, _, cx| cx.emit(ChatEvent::CancelUploads)),
+                        cx,
+                    ))
             }))
             // Schwebt wie die Command-Bar unter dem Baum und liegt mit ihr
             // auf einer Linie (echo-348).
@@ -1156,8 +1183,8 @@ impl Render for ChatPane {
                                 .ghost()
                                 .mb_0p5()
                                 .icon(IconName::ImagePlus)
-                                .tooltip(t!("ui_chat.send_image"))
-                                .on_click(cx.listener(|_, _, _, cx| Self::pick_images(cx))),
+                                .tooltip(t!("ui_chat.send_media"))
+                                .on_click(cx.listener(|_, _, _, cx| Self::pick_media(cx))),
                         )
                         .child(
                             div()

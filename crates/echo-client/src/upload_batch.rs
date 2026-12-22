@@ -54,6 +54,12 @@ impl UploadBatch {
         self.target
     }
 
+    pub fn cancel(&self) {
+        for transfer in &self.transfers {
+            transfer.progress.cancel();
+        }
+    }
+
     /// Alle angekommen oder gescheitert.
     #[must_use]
     pub fn is_finished(&self) -> bool {

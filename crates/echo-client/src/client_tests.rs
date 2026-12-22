@@ -1141,12 +1141,12 @@ fn images_go_to_the_open_conversation_as_one_message() {
     crate::locale::german_for_tests();
     let mut h = Harness::new(true, Store::memory());
     h.client.open_private(5);
-    h.client.send_images(&["a.png".into(), "b.gif".into()]);
+    h.client.send_media(&["a.png".into(), "b.gif".into()]);
     let albums: Vec<_> = h
         .actions()
         .into_iter()
         .filter_map(|a| match a {
-            Action::SendImages { target, images } => Some((target, images)),
+            Action::SendMedia { target, media } => Some((target, media)),
             _ => None,
         })
         .collect();
@@ -1168,14 +1168,14 @@ fn images_go_to_the_open_conversation_as_one_message() {
 fn image_uploads_report_progress_per_target_until_all_are_through() {
     use crate::upload_batch::UploadTarget;
     let mut h = Harness::new(true, Store::memory());
-    h.client.send_images(&["a.png".into(), "b.png".into()]);
+    h.client.send_media(&["a.png".into(), "b.png".into()]);
     h.client
         .comment_post(7, String::new(), vec!["c.png".into()]);
     let mut sent = Vec::new();
     for action in h.actions() {
         match action {
-            Action::SendImages { images, .. } | Action::CommentPost { images, .. } => {
-                sent.extend(images.into_iter().map(|(_, t)| t));
+            Action::SendMedia { media, .. } | Action::CommentPost { media, .. } => {
+                sent.extend(media.into_iter().map(|(_, t)| t));
             }
             _ => {}
         }
@@ -1210,16 +1210,73 @@ fn more_images_than_one_message_carries_become_several_messages() {
     let mut h = Harness::new(true, Store::memory());
     let max = echo_protocol::Wire::MAX_CHAT_IMAGES;
     let paths: Vec<PathBuf> = (0..=max).map(|i| format!("{i}.png").into()).collect();
-    h.client.send_images(&paths);
+    h.client.send_media(&paths);
     let sizes: Vec<usize> = h
         .actions()
         .into_iter()
         .filter_map(|a| match a {
-            Action::SendImages { images, .. } => Some(images.len()),
+            Action::SendMedia { media, .. } => Some(media.len()),
             _ => None,
         })
         .collect();
     assert_eq!(sizes, [max, 1]);
+}
+
+#[test]
+fn videos_have_their_own_limit_per_message() {
+    let mut h = Harness::new(true, Store::memory());
+    let max = echo_protocol::Wire::MAX_VIDEOS;
+    let mut paths: Vec<PathBuf> = (0..=max).map(|i| format!("{i}.mp4").into()).collect();
+    paths.push("bild.png".into());
+    h.client.send_media(&paths);
+    let sizes: Vec<usize> = h
+        .actions()
+        .into_iter()
+        .filter_map(|a| match a {
+            Action::SendMedia { media, .. } => Some(media.len()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(sizes, [max, 2]);
+}
+
+#[test]
+fn cancelling_stops_every_upload_of_the_target() {
+    use crate::upload_batch::UploadTarget;
+    let mut h = Harness::new(true, Store::memory());
+    h.client.create_post("Film".into(), 0, vec!["a.mp4".into()]);
+    h.client.send_media(&["b.mp4".into()]);
+    h.client.cancel_uploads(UploadTarget::Post);
+    let cancelled: Vec<bool> = h
+        .actions()
+        .into_iter()
+        .filter_map(|a| match a {
+            Action::CreatePost { media, .. } | Action::SendMedia { media, .. } => {
+                Some(media[0].1.progress.is_cancelled())
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(cancelled, [true, false]);
+}
+
+#[test]
+fn one_clip_plays_until_it_is_stopped_or_the_connection_ends() {
+    use crate::clip::{Clip, ClipCommand, DemoClips};
+    let mut h = Harness::new(true, Store::memory());
+    h.client.clips = Box::new(DemoClips::default());
+    let clip = |place: &str| Clip {
+        place: place.into(),
+        video: crate::demo::video(),
+    };
+    h.client.play_clip(clip("a"));
+    h.client.play_clip(clip("b"));
+    h.client.control_clip(ClipCommand::Toggle);
+    let (playing, state) = h.client.clip().unwrap();
+    assert_eq!(playing.place, "b");
+    assert!(state.paused);
+    h.client.disconnected("weg", false);
+    assert!(h.client.clip().is_none());
 }
 
 #[test]

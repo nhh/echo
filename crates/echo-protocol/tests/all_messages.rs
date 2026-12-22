@@ -9,7 +9,7 @@ use echo_protocol::{
     ApprovalDto, ApprovalState, ArchiveRef, AvatarDto, BoardDto, ChannelDto, ChatImageDto,
     ChatMessageDto, ChatScope, ClientDto, CommentDto, DmSummary, EmojiDto, Envelope, FileEntryDto,
     LeaveReason, Message, PostDto, ProfileDto, ProfilePart, ProfilePostDto, ReactionDto,
-    ReactorDto, Role, ShapeDto, StreamDto, StreamKind, decode, encode,
+    ReactorDto, Role, ShapeDto, StreamDto, StreamKind, VideoDto, VideoRefDto, decode, encode,
 };
 
 fn channel() -> ChannelDto {
@@ -69,6 +69,7 @@ fn post() -> PostDto {
         author_name: message.author_name.clone(),
         text: "Post".into(),
         images: message.images.clone(),
+        videos: message.videos.clone(),
         reactions: message.reactions.clone(),
         comments: vec![CommentDto {
             id: 4,
@@ -77,10 +78,21 @@ fn post() -> PostDto {
             author_name: message.author_name,
             text: "Kommentar".into(),
             images: message.images,
+            videos: message.videos.clone(),
             reactions: message.reactions,
         }],
         channel: 7,
         channel_name: "Battlefield".into(),
+    }
+}
+
+fn video_ref() -> VideoRefDto {
+    VideoRefDto {
+        file_id: "film".into(),
+        width: 1920,
+        height: 1080,
+        duration_ms: 12_500,
+        poster: String::new(),
     }
 }
 
@@ -96,6 +108,15 @@ fn chat_message() -> ChatMessageDto {
             width: 640,
             height: 480,
             size: 1234,
+        }],
+        videos: vec![VideoDto {
+            file_id: "film".into(),
+            name: "clip.mp4".into(),
+            size: 9_000_000,
+            width: 1920,
+            height: 1080,
+            duration_ms: 12_500,
+            poster: "bild".into(),
         }],
         reactions: vec![ReactionDto {
             emoji: "👍".into(),
@@ -165,6 +186,7 @@ fn every_message() -> Vec<Message> {
             target: 0,
             text: "hi".into(),
             images: vec!["img".into()],
+            videos: vec![video_ref()],
         },
         Message::SetState {
             input_muted: Some(true),
@@ -352,6 +374,7 @@ fn every_message() -> Vec<Message> {
         Message::CreatePost {
             text: "Neu".into(),
             channel: 7,
+            videos: vec![video_ref()],
         },
         Message::PostCreated { id: 3 },
         Message::RequestPostImage {
@@ -364,6 +387,7 @@ fn every_message() -> Vec<Message> {
         Message::CommentPost {
             post: 3,
             text: "Schön".into(),
+            videos: vec![video_ref()],
         },
         Message::CommentCreated { id: 4 },
         Message::DeletePost { post: 3 },
@@ -467,6 +491,12 @@ fn every_message() -> Vec<Message> {
             token: "t".into(),
             name: "x".into(),
             size: 5,
+            file_id: Some("f".into()),
+        },
+        Message::RequestVideoPoster {
+            size: 99,
+            width: 640,
+            height: 360,
         },
         Message::TransferHello { token: "t".into() },
         Message::ChannelAdded { channel: channel() },
@@ -538,8 +568,9 @@ fn every_message_survives_the_wire() {
     // MoveChannel (echo-275), React und Reactions (echo-283), die drei zu
     // eigenen Emojis (echo-284), die elf der Timeline (echo-285), mit
     // CommentCreated (echo-293), den vier der Freigaben (echo-39), den sieben
-    // der Profile (echo-372) und den dreien zum Serverbild (echo-379).
-    assert_eq!(messages.len(), 100);
+    // der Profile (echo-372) den dreien zum Serverbild (echo-379)
+    // und RequestVideoPoster (echo-386).
+    assert_eq!(messages.len(), 101);
     for (index, message) in messages.into_iter().enumerate() {
         let envelope = Envelope {
             request_id: u32::try_from(index).unwrap() + 1,

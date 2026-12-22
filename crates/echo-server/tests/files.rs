@@ -517,6 +517,7 @@ async fn chat_images_arrive_as_messages_and_download_from_the_archive() {
             target: 0,
             text: " Screens ".into(),
             images: wanted,
+            videos: Vec::new(),
         })
         .await;
     let (archive, message) = chat_event(&mut bob, TIMEOUT).await.expect("Album");
@@ -542,6 +543,7 @@ async fn chat_images_arrive_as_messages_and_download_from_the_archive() {
             target: 0,
             text: String::new(),
             images: ids.clone(),
+            videos: Vec::new(),
         })
         .await;
     assert_eq!(chat_event(&mut bob, QUIET).await, None);

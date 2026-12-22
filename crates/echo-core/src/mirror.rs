@@ -168,6 +168,8 @@ fn archive_stem(path: &Path) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
+    use echo_storage::ArchivedVideo;
+
     use super::*;
 
     const BOB: &str = "SHA256:ypeBEsobvcr6wjGzmiPcTaeG7/gUfE5yuYB3ha/uSLs";
@@ -182,6 +184,19 @@ mod tests {
                 text: format!("n{seq}"),
                 images: if image {
                     vec!["img".to_owned(), "img2".to_owned()]
+                } else {
+                    Vec::new()
+                },
+                videos: if image {
+                    vec![ArchivedVideo {
+                        file_id: "film".into(),
+                        name: "clip.mp4".into(),
+                        size: 9,
+                        width: 640,
+                        height: 360,
+                        duration_ms: 1500,
+                        poster: "standbild".into(),
+                    }]
                 } else {
                     Vec::new()
                 },
@@ -220,6 +235,8 @@ mod tests {
         assert_eq!(page[1].images.len(), 2);
         assert_eq!(page[1].images[1].id, "img2");
         assert_eq!(page[1].images[0].height, 2);
+        assert_eq!(page[1].message.videos, entry(5, true).message.videos);
+        assert!(page[0].message.videos.is_empty());
         assert_eq!(mirror.conversations(), [dm]);
 
         let channel = ChatArchive::channel(3);

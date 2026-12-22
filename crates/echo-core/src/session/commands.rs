@@ -4,14 +4,16 @@
 
 use std::sync::atomic::Ordering;
 
-use echo_protocol::{ChatScope, Envelope, FileEntryDto, Message, ProfilePart, Role, ShapeDto};
+use echo_protocol::{
+    ChatScope, Envelope, FileEntryDto, Message, ProfilePart, Role, ShapeDto, VideoRefDto,
+};
 use tokio::sync::oneshot;
 
 use super::{REQUEST_TIMEOUT, Session, frame};
 use crate::board::BoardInfo;
 use crate::events::EventKind;
 use crate::timeline::Post;
-use crate::{ChatArchive, Command, Failure, Profile, RequestError};
+use crate::{Attachments, ChatArchive, Command, Failure, Profile, RequestError};
 
 /// Ein neuer Kanal, wie `CreateChannel` ihn braucht. `max_clients` -1 ist
 /// unbegrenzt; ein leeres Passwort heisst keins.
@@ -127,14 +129,14 @@ impl Session {
         .await
     }
 
-    /// `images` sind Kennungen aus [`Session::send_image`] (echo-345): sie
-    /// erscheinen alle zusammen in dieser einen Nachricht.
+    /// Alles aus `attached` erscheint zusammen in dieser einen Nachricht
+    /// (echo-345).
     pub async fn send_channel_message(
         &self,
         text: &str,
-        images: &[String],
+        attached: &Attachments,
     ) -> Result<(), RequestError> {
-        self.send_chat(ChatScope::Channel, 0, text, images).await
+        self.send_chat(ChatScope::Channel, 0, text, attached).await
     }
 
     /// Die eigene Zeile kommt als `Chat` vom Server zurueck, mit ihrer Nummer.
@@ -142,9 +144,9 @@ impl Session {
         &self,
         client_id: u16,
         text: &str,
-        images: &[String],
+        attached: &Attachments,
     ) -> Result<(), RequestError> {
-        self.send_chat(ChatScope::Private, client_id, text, images)
+        self.send_chat(ChatScope::Private, client_id, text, attached)
             .await
     }
 
@@ -153,13 +155,14 @@ impl Session {
         scope: ChatScope,
         target: u16,
         text: &str,
-        images: &[String],
+        attached: &Attachments,
     ) -> Result<(), RequestError> {
         let message = Message::SendChat {
             scope,
             target,
             text: text.to_owned(),
-            images: images.to_vec(),
+            images: attached.images.clone(),
+            videos: attached.videos.clone(),
         };
         self.run(message, Command::SendMessage).await
     }
@@ -371,11 +374,17 @@ impl Session {
     /// Legt einen Post an und nennt seine Nummer; die Bilder folgen mit
     /// `upload_post_image`.
     /// `channel` ist der Kanal als Tag (echo-295), 0 ohne.
-    pub async fn create_post(&self, text: &str, channel: u64) -> Result<i64, RequestError> {
+    pub async fn create_post(
+        &self,
+        text: &str,
+        channel: u64,
+        videos: Vec<VideoRefDto>,
+    ) -> Result<i64, RequestError> {
         let answer = self
             .ask(Message::CreatePost {
                 text: text.to_owned(),
                 channel,
+                videos,
             })
             .await;
         match answer {
@@ -390,11 +399,17 @@ impl Session {
 
     /// Legt einen Kommentar an und nennt seine Nummer; Bilder folgen mit
     /// `upload_post_image` (echo-293).
-    pub async fn comment_post(&self, post: i64, text: &str) -> Result<i64, RequestError> {
+    pub async fn comment_post(
+        &self,
+        post: i64,
+        text: &str,
+        videos: Vec<VideoRefDto>,
+    ) -> Result<i64, RequestError> {
         let answer = self
             .ask(Message::CommentPost {
                 post,
                 text: text.to_owned(),
+                videos,
             })
             .await;
         match answer {

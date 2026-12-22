@@ -176,6 +176,34 @@ pub struct ChatImageDto {
     pub size: u64,
 }
 
+/// Ein Video an einer Nachricht, einem Post oder einem Kommentar (echo-386).
+/// Es liegt als Datei `file_id` im Dateibereich und wird von dort gestreamt;
+/// Name und Groesse sind die beim Senden. Loescht jemand die Datei, bleibt
+/// der Verweis stehen und das Abspielen schlaegt fehl.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct VideoDto {
+    pub file_id: String,
+    pub name: String,
+    pub size: u64,
+    pub width: u32,
+    pub height: u32,
+    pub duration_ms: u64,
+    /// Kennung des Standbilds im Server-Archiv, leer ohne.
+    pub poster: String,
+}
+
+/// Was der Absender ueber sein hochgeladenes Video weiss; Name und Groesse
+/// kennt der Server.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct VideoRefDto {
+    pub file_id: String,
+    pub width: u32,
+    pub height: u32,
+    pub duration_ms: u64,
+    /// Kennung aus `RequestVideoPoster`, leer ohne.
+    pub poster: String,
+}
+
 /// Timeline, alte Serverchat-Nachrichten, nur lesbar, echo-287), Kanal
 /// oder privates Gespraech.
 /// Timeline, alte Serverchat-Nachrichten, nur lesbar, echo-287), Kanal oder privates Gespraech.
@@ -199,6 +227,7 @@ pub struct ChatMessageDto {
     pub author_name: String,
     pub text: String,
     pub images: Vec<ChatImageDto>,
+    pub videos: Vec<VideoDto>,
     /// Je Emoji, wer reagiert hat, in der Reihenfolge des ersten Mals.
     pub reactions: Vec<ReactionDto>,
 }
@@ -221,6 +250,7 @@ pub struct PostDto {
     pub author_name: String,
     pub text: String,
     pub images: Vec<ChatImageDto>,
+    pub videos: Vec<VideoDto>,
     pub reactions: Vec<ReactionDto>,
     pub comments: Vec<CommentDto>,
     /// Der Kanal als Tag (echo-295), 0 ohne; der Name bleibt, auch wenn der
@@ -239,6 +269,7 @@ pub struct CommentDto {
     pub text: String,
     /// Bilder und GIFs des Kommentars (echo-293), wie bei Posts.
     pub images: Vec<ChatImageDto>,
+    pub videos: Vec<VideoDto>,
     pub reactions: Vec<ReactionDto>,
 }
 
@@ -401,6 +432,7 @@ pub enum Message {
         target: u16,
         text: String,
         images: Vec<String>,
+        videos: Vec<VideoRefDto>,
     },
     SetState {
         input_muted: Option<bool>,
@@ -522,6 +554,13 @@ pub enum Message {
         width: u32,
         height: u32,
     },
+    /// Das Standbild eines Videos hochladen (echo-386); die Antwort ist ein
+    /// `TransferTicket`, dessen `name` die Kennung ist.
+    RequestVideoPoster {
+        size: u64,
+        width: u32,
+        height: u32,
+    },
     RequestImageDownload {
         archive: ArchiveRef,
         image_id: String,
@@ -571,6 +610,8 @@ pub enum Message {
         text: String,
         /// Der Kanal als Tag (echo-295), 0 ohne.
         channel: u64,
+        /// Videos liegen schon im Dateibereich, anders als die Bilder.
+        videos: Vec<VideoRefDto>,
     },
     PostCreated {
         id: i64,
@@ -590,6 +631,7 @@ pub enum Message {
     CommentPost {
         post: i64,
         text: String,
+        videos: Vec<VideoRefDto>,
     },
     CommentCreated {
         id: i64,
@@ -728,6 +770,9 @@ pub enum Message {
         token: String,
         name: String,
         size: u64,
+        /// Unter welcher Kennung die Datei im Dateibereich steht; beim
+        /// Hochladen erst, wenn sie angekommen ist. Bilder haben keine.
+        file_id: Option<String>,
     },
     /// Die erste Nachricht auf einer Datenverbindung, statt `Open`. Danach
     /// fliessen auf demselben Stream die reinen Bytes.

@@ -199,6 +199,7 @@ fn line(archive: ChatArchive, from: &str, text: &str, seq: i64, time: SystemTime
         peer_name: String::new(),
         kind: None,
         images: Vec::new(),
+        videos: Vec::new(),
         seq,
         reactions: Vec::new(),
     }
@@ -300,6 +301,102 @@ pub fn private_chat() -> Vec<ChatLine> {
 
 /// Kennung des Bildes im Verlauf von `--shot`.
 const DEMO_IMAGE: &str = "d3e0";
+/// Das Standbild des Hochkant-Videos.
+const DEMO_UPRIGHT: &str = "d3e1";
+const UPRIGHT: (u32, u32) = (360, 640);
+
+/// Ein Video im Querformat, wie es am Raid-Chat haengt.
+#[must_use]
+pub fn video() -> echo_core::ChatVideo {
+    echo_core::ChatVideo {
+        file_id: "demo-video".into(),
+        name: "raid-kill.mp4".into(),
+        size: 48_300_000,
+        width: 1920,
+        height: 1080,
+        duration_ms: 34_000,
+        poster: Some(ChatImage {
+            id: DEMO_IMAGE.into(),
+            width: 1920,
+            height: 1080,
+            size: 0,
+        }),
+    }
+}
+
+/// Ein Video vom Telefon.
+fn upright_video() -> echo_core::ChatVideo {
+    echo_core::ChatVideo {
+        file_id: "demo-hochkant".into(),
+        name: "vom-telefon.mov".into(),
+        width: UPRIGHT.0 * 3,
+        height: UPRIGHT.1 * 3,
+        duration_ms: 12_000,
+        poster: Some(ChatImage {
+            id: DEMO_UPRIGHT.into(),
+            width: UPRIGHT.0,
+            height: UPRIGHT.1,
+            size: 0,
+        }),
+        ..video()
+    }
+}
+
+fn animation() -> ChatImage {
+    ChatImage {
+        id: DEMO_GIF.into(),
+        width: DEMO_GIF_W,
+        height: DEMO_GIF_H,
+        size: 1,
+    }
+}
+
+/// Zwei Nachrichten mit Videos fuer `--view video`.
+#[must_use]
+pub fn video_lines() -> Vec<ChatLine> {
+    let message = |from: &str, text: &str, seq, video| ChatLine {
+        videos: vec![video],
+        ..line(ChatArchive::channel(5), from, text, seq, evening(0, 10))
+    };
+    vec![
+        message("Arthas", "Gestern vom Handy", 10, upright_video()),
+        message("Jaina", "Der Kill als Video!", 11, video()),
+    ]
+}
+
+/// Die Stelle, an der das Video der letzten Nachricht spielt.
+#[must_use]
+pub fn playing_clip() -> crate::clip::Clip {
+    crate::clip::Clip {
+        place: "chat-5-11-0".into(),
+        video: video(),
+    }
+}
+
+/// Die Posts mit Videos fuer `--view video-timeline`.
+#[must_use]
+pub fn video_posts() -> Vec<echo_core::timeline::Post> {
+    use echo_core::timeline::{Comment, Post};
+    let mut posts = posts();
+    posts.truncate(2);
+    if let Some(Post {
+        images,
+        comments,
+        videos,
+        text,
+        ..
+    }) = posts.first_mut()
+    {
+        *text = "Der Kill von gestern, zum Nachschauen:".into();
+        images.clear();
+        *videos = vec![video()];
+        if let Some(Comment { images, videos, .. }) = comments.first_mut() {
+            images.clear();
+            *videos = vec![upright_video()];
+        }
+    }
+    posts
+}
 
 /// Kennung des kleinen animierten GIFs in der Timeline (echo-292).
 const DEMO_GIF: &str = "91f0";
@@ -325,6 +422,7 @@ pub fn posts() -> Vec<echo_core::timeline::Post> {
         own: author == "Thrall",
         text: text.into(),
         images: Vec::new(),
+        videos: Vec::new(),
         reactions: Vec::new(),
     };
     vec![
@@ -335,22 +433,13 @@ pub fn posts() -> Vec<echo_core::timeline::Post> {
             author_key: key("Jaina"),
             own: true,
             text: "Raid am Donnerstag um 20 Uhr.".into(),
-            images: vec![ChatImage {
-                id: DEMO_GIF.into(),
-                width: DEMO_GIF_W,
-                height: DEMO_GIF_H,
-                size: 1,
-            }],
+            images: vec![animation()],
+            videos: Vec::new(),
             reactions: Vec::new(),
             comments: vec![
                 // Ein Kommentar mit GIF (echo-293).
                 Comment {
-                    images: vec![ChatImage {
-                        id: DEMO_GIF.into(),
-                        width: DEMO_GIF_W,
-                        height: DEMO_GIF_H,
-                        size: 1,
-                    }],
+                    images: vec![animation()],
                     ..comment(7, "Arthas", "Passt.", 51)
                 },
                 Comment {
@@ -374,6 +463,7 @@ pub fn posts() -> Vec<echo_core::timeline::Post> {
             text: "Lichkönig liegt! Danke an alle, war ein super Abend. Screenshots vom Kill:"
                 .into(),
             images: vec![picture.clone(), picture.clone(), picture],
+            videos: Vec::new(),
             reactions: vec![
                 Reaction {
                     emoji: "🎉".into(),
@@ -405,6 +495,7 @@ pub fn posts() -> Vec<echo_core::timeline::Post> {
             text: "Willkommen auf der neuen Timeline. Hier stehen Ankündigungen, Raidpläne und alles, was nicht im Chat untergehen soll."
                 .into(),
             images: Vec::new(),
+            videos: Vec::new(),
             reactions: Vec::new(),
             comments: vec![comment(6, "Anduin", "Sehr schön!", 12)],
             channel: 0,
@@ -461,6 +552,7 @@ pub fn photo_posts() -> Vec<echo_core::timeline::Post> {
                     size: 1,
                 })
                 .collect(),
+            videos: Vec::new(),
             reactions: Vec::new(),
             comments: Vec::new(),
             channel: 0,
@@ -508,9 +600,12 @@ pub fn images() -> Option<ChatImageLoader> {
     let cache = ChatImageCache::new(std::env::temp_dir().join("echo-shot-bilder"));
     let path = cache.path_of(DEMO_IMAGE).ok()?;
     std::fs::create_dir_all(path.parent()?).ok()?;
-    write_sunset(&path).ok()?;
+    write_sunset(&path, (640, 360)).ok()?;
     echo_core::make_thumbnail(&path).ok()?;
     write_pulse(&cache.path_of(DEMO_GIF).ok()?).ok()?;
+    let upright = cache.path_of(DEMO_UPRIGHT).ok()?;
+    write_sunset(&upright, UPRIGHT).ok()?;
+    echo_core::make_thumbnail(&upright).ok()?;
     write_portraits(&cache)?;
     write_crest(&cache)?;
     Some(ChatImageLoader::new(
@@ -557,19 +652,17 @@ fn write_pulse(path: &std::path::Path) -> image::ImageResult<()> {
     Ok(())
 }
 
-fn write_sunset(path: &std::path::Path) -> Result<(), png::EncodingError> {
-    const W: u32 = 640;
-    const H: u32 = 360;
+fn write_sunset(path: &std::path::Path, (w, h): (u32, u32)) -> Result<(), png::EncodingError> {
     let file = std::fs::File::create(path)?;
-    let mut encoder = png::Encoder::new(file, W, H);
+    let mut encoder = png::Encoder::new(file, w, h);
     encoder.set_color(png::ColorType::Rgb);
     let mut writer = encoder.write_header()?;
-    let mut pixels = Vec::with_capacity((W * H * 3) as usize);
-    for y in 0..H {
+    let mut pixels = Vec::with_capacity((w * h * 3) as usize);
+    for y in 0..h {
         // 0..=255 ueber die Hoehe; passt immer in ein Byte.
-        let t = u8::try_from(y * 255 / (H - 1)).unwrap_or(u8::MAX);
-        for x in 0..W {
-            let glow = u8::try_from(x * 60 / W).unwrap_or(0);
+        let t = u8::try_from(y * 255 / (h - 1)).unwrap_or(u8::MAX);
+        for x in 0..w {
+            let glow = u8::try_from(x * 60 / w).unwrap_or(0);
             pixels.extend_from_slice(&[
                 255 - t / 2,
                 140u8.saturating_sub(t / 2) + glow,

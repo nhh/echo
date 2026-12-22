@@ -408,6 +408,7 @@ mod tests {
             peer_name: String::new(),
             kind: None,
             images: Vec::new(),
+            videos: Vec::new(),
             seq,
             reactions: Vec::new(),
         }

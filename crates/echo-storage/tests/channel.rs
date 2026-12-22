@@ -32,7 +32,7 @@ fn chat_numbers_have_no_gaps_and_page_both_ways() {
     assert_eq!(archive.last_seq().unwrap(), 0);
     for i in 1..=5 {
         let m = archive
-            .append(T0 + i, ALICE, "Alice", &format!("n{i}"), &[])
+            .append(T0 + i, ALICE, "Alice", &format!("n{i}"), &[], &[])
             .unwrap();
         assert_eq!(m.seq, i);
     }
@@ -56,6 +56,7 @@ fn mirrors_store_server_messages_without_duplicates() {
         author_name: "Alice".into(),
         text: text.into(),
         images: Vec::new(),
+        videos: Vec::new(),
     };
     mirror.store(&[message(7, "a"), message(8, "b")]).unwrap();
     mirror
@@ -69,9 +70,11 @@ fn a_message_keeps_text_and_many_images_in_order_also_in_mirrors() {
     let (_dir, archive) = archive();
     let ids: Vec<String> = (0..40).map(|i| format!("bild{i:02}")).collect();
     let album = archive
-        .append(T0, ALICE, "Alice", "Raidabend", &ids)
+        .append(T0, ALICE, "Alice", "Raidabend", &ids, &[])
         .unwrap();
-    archive.append(T0, ALICE, "Alice", "danach", &[]).unwrap();
+    archive
+        .append(T0, ALICE, "Alice", "danach", &[], &[])
+        .unwrap();
 
     let read = archive.after(0, 10).unwrap();
     assert_eq!(read[0].images, ids);
@@ -88,7 +91,7 @@ fn a_message_keeps_text_and_many_images_in_order_also_in_mirrors() {
 
     assert!(
         archive
-            .append(T0, ALICE, "Alice", "", &["a/b".into()])
+            .append(T0, ALICE, "Alice", "", &["a/b".into()], &[])
             .is_err()
     );
 }
@@ -106,7 +109,7 @@ fn images_appear_only_with_their_content() {
         .put_image(&image, &mut [1u8, 2, 3, 4].as_slice())
         .unwrap();
     archive
-        .append(T0, ALICE, "Alice", "", &["img1".into()])
+        .append(T0, ALICE, "Alice", "", &["img1".into()], &[])
         .unwrap();
 
     assert_eq!(archive.image("img1").unwrap(), Some(image.clone()));
@@ -261,7 +264,9 @@ fn continues_the_chat_of_a_csharp_archive() {
     assert_eq!(archive.boards().unwrap()[0].name, "Tafel");
     assert_eq!(archive.board_shapes("board01").unwrap().len(), 2);
 
-    let next = archive.append(T0, ALICE, "Rust", "weiter", &[]).unwrap();
+    let next = archive
+        .append(T0, ALICE, "Rust", "weiter", &[], &[])
+        .unwrap();
     assert_eq!(next.seq, 52);
     assert_eq!(texts(&archive.before(52, 1).unwrap()), ["Bild"]);
 }
@@ -299,7 +304,10 @@ fn emojis_are_listed_by_name_replaced_and_deleted() {
 #[test]
 fn reactions_come_and_go_per_person_and_emoji() {
     let (_dir, archive) = archive();
-    let seq = archive.append(T0, ALICE, "Alice", "gg", &[]).unwrap().seq;
+    let seq = archive
+        .append(T0, ALICE, "Alice", "gg", &[], &[])
+        .unwrap()
+        .seq;
     let mine = |emoji: &str, author: &str| echo_storage::ArchivedReaction {
         seq,
         emoji: emoji.into(),
@@ -336,9 +344,9 @@ fn posts_keep_images_comments_and_reactions_apart_from_chat() {
         id: 4,
         name: "Battlefield".into(),
     };
-    let first = archive.create_post(by, "Erster", &tag).unwrap();
+    let first = archive.create_post(by, "Erster", &tag, &[]).unwrap();
     let second = archive
-        .create_post(by, "Zweiter", &ChannelTag::default())
+        .create_post(by, "Zweiter", &ChannelTag::default(), &[])
         .unwrap();
     assert_eq!((first.id, second.id), (1, 2));
     assert_eq!(archive.last_seq().unwrap(), 0, "kein Chat");
@@ -353,7 +361,7 @@ fn posts_keep_images_comments_and_reactions_apart_from_chat() {
     assert_eq!(page[0].tag.id, 0);
     assert_eq!(archive.posts_before(2, 10).unwrap().len(), 1);
 
-    let comment = archive.add_comment(second.id, by, "Schön").unwrap();
+    let comment = archive.add_comment(second.id, by, "Schön", &[]).unwrap();
     assert_eq!(
         archive.comments(second.id).unwrap(),
         std::slice::from_ref(&comment)
@@ -393,7 +401,7 @@ fn posts_keep_images_comments_and_reactions_apart_from_chat() {
             .unwrap()
             .is_empty()
     );
-    let later = archive.add_comment(second.id, by, "").unwrap();
+    let later = archive.add_comment(second.id, by, "", &[]).unwrap();
     archive.add_comment_image(later.id, "img4").unwrap();
     // SQLite vergibt die geloeschte id neu; erbt `later` keine Bilder,
     // hat delete_comment sie wirklich entfernt.
@@ -402,9 +410,9 @@ fn posts_keep_images_comments_and_reactions_apart_from_chat() {
     assert_eq!(archive.post(second.id).unwrap(), None);
     assert_eq!(archive.comment(later.id).unwrap(), None);
     let third = archive
-        .create_post(by, "drei", &echo_storage::ChannelTag::default())
+        .create_post(by, "drei", &echo_storage::ChannelTag::default(), &[])
         .unwrap();
-    let reborn = archive.add_comment(third.id, by, "").unwrap();
+    let reborn = archive.add_comment(third.id, by, "", &[]).unwrap();
     assert!(
         archive
             .comment(reborn.id)
@@ -448,7 +456,12 @@ fn posts_of_older_archives_get_an_empty_tag() {
 fn reactions_of_a_page_come_in_one_query_grouped_by_message() {
     let (_dir, archive) = archive();
     let seqs: Vec<i64> = (0..4)
-        .map(|_| archive.append(T0, ALICE, "Alice", "gg", &[]).unwrap().seq)
+        .map(|_| {
+            archive
+                .append(T0, ALICE, "Alice", "gg", &[], &[])
+                .unwrap()
+                .seq
+        })
         .collect();
     let by = |seq: i64, emoji: &str, author: &str| echo_storage::ArchivedReaction {
         seq,

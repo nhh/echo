@@ -20,7 +20,7 @@ ui_chat:
   unseen_one: 1 nieuw bericht
   unseen_many: "%{count} nieuwe berichten"
   write: Schrijf een bericht …
-  send_image: Afbeelding versturen
+  send_media: "Afbeelding of video versturen"
   new: Nieuw
   react: Reageren
   close_conversation: Gesprek sluiten
@@ -43,7 +43,7 @@ ui_posts:
   react: Reageren
 ui_timeline:
   whats_new: Wat is er nieuw?
-  attach_images: Afbeeldingen toevoegen
+  attach_media: "Afbeeldingen of video’s toevoegen"
   thread: Thread
   loading: Laden …
   older_posts: Oudere posts
@@ -222,6 +222,7 @@ client:
   partner_offline: Je gesprekspartner is niet meer online.
   poke: port je
   poke_text: "port je: “%{text}”"
+  title_video: "Video"
 link:
   post_failed: Post niet aangemaakt.
   comment_failed: Reactie niet aangemaakt.
@@ -589,11 +590,12 @@ ui_approvals:
   close: "Sluiten"
   header_badge: "Goedkeuringen (%{count})"
 ui_upload:
-  sending_one: "Afbeelding wordt verstuurd …"
-  sending_many: "Afbeelding %{current} van %{total} wordt verstuurd …"
+  sending_one: "Wordt verstuurd …"
+  sending_many: "%{current} van %{total} wordt verstuurd …"
   failed: "%{n} mislukt"
+  cancel: "Versturen annuleren"
 ui_transfers:
-  images: "Afbeeldingen %{done}/%{total}"
+  images: "Media %{done}/%{total}"
   files_one: "1 overdracht"
   files_many: "%{n} overdrachten"
 ui_connection:
@@ -729,3 +731,13 @@ ui_profile:
 ui_server_picture:
   title: "Serverafbeelding"
   seen_by: "Iedereen op %{server} ziet deze afbeelding."
+chat_videos:
+  unplayable: "echo kan deze video niet afspelen. Toegestaan zijn MP4, MOV en MKV met H.264 of H.265."
+  too_many: "Hoogstens %{max} video’s tegelijk."
+ui_clip:
+  play: "Afspelen"
+  pause: "Pauzeren"
+  mute: "Geluid uit"
+  unmute: "Geluid aan"
+  large: "Groot bekijken"
+  small: "Verkleinen (Esc)"

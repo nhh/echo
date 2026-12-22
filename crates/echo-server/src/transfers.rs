@@ -28,17 +28,20 @@ pub(crate) struct PendingImage {
     /// Ein Bild an diesen Post der Timeline (echo-285) und, wenn nicht 0,
     /// an diesen Kommentar darunter (echo-293).
     pub(crate) post: Option<(i64, i64)>,
-    /// Ein Profil- oder Serverbild statt einer Nachricht.
+    /// Ein Profil- oder Serverbild oder das Standbild eines Videos statt
+    /// einer Nachricht.
     pub(crate) portrait: Option<Portrait>,
 }
 
-/// Wen ein Bild ohne Nachricht zeigt.
+/// Was ein Bild ohne Nachricht zeigt.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Portrait {
     /// Den Absender (echo-372).
     Member,
     /// Den Server (echo-379).
     Server,
+    /// Ein Video, das der Absender gleich verschickt (echo-386).
+    Poster,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

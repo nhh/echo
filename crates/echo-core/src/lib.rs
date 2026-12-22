@@ -29,8 +29,8 @@ pub use channel_tree::{
     subtree_clients, subtree_has_streams,
 };
 pub use chat::{
-    ChatArchive, ChatImage, ChatLine, ChatScope, CustomEmoji, MAX_GROUP_GAP, Reaction, SystemKind,
-    custom_name, group, group_reactions, starts_group,
+    Attachments, ChatArchive, ChatImage, ChatLine, ChatScope, ChatVideo, CustomEmoji,
+    MAX_GROUP_GAP, Reaction, SystemKind, custom_name, group, group_reactions, starts_group,
 };
 pub use events::{ConnectionState, EventKind, SessionEvent};
 pub use failures::{Command, DisconnectReason, Failure, Notice, RequestError};

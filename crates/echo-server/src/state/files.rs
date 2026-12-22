@@ -227,7 +227,7 @@ impl ServerState {
                 folder: request.folder,
                 name,
                 size: request.size,
-                file_id: None,
+                file_id: Some(new_id()),
                 by: by.fingerprint().to_owned(),
                 by_name: by.name(),
                 image: None,
@@ -303,7 +303,9 @@ impl ServerState {
             return result;
         }
 
-        let id = new_id();
+        // Die Kennung steht seit der Eintrittskarte fest: der Absender kennt
+        // sie schon und kann nach dem Hochladen darauf verweisen (echo-386).
+        let id = transfer.file_id.clone().unwrap_or_else(new_id);
         let archives = {
             let inner = self.inner.lock();
             if !fits(&inner, transfer) {
@@ -724,6 +726,11 @@ pub(super) fn ticket(transfer: &PendingTransfer) -> Message {
         token: transfer.token.clone(),
         name: transfer.name.clone(),
         size: transfer.size,
+        file_id: transfer
+            .image
+            .is_none()
+            .then(|| transfer.file_id.clone())
+            .flatten(),
     }
 }
 

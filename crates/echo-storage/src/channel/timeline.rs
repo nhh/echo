@@ -4,6 +4,7 @@
 //! `images/`. Der C#-Vorgaenger kennt nichts davon und liest die Tabellen
 //! nicht.
 
+use super::videos::{self, ArchivedVideo, Place};
 use super::{ChannelArchive, check_id, scalar};
 use crate::database::{Connection, Row, param};
 use crate::{ArchivedReaction, StorageError};
@@ -54,6 +55,7 @@ pub struct ArchivedPost {
     pub author_name: String,
     pub text: String,
     pub images: Vec<String>,
+    pub videos: Vec<ArchivedVideo>,
     pub tag: ChannelTag,
 }
 
@@ -94,6 +96,7 @@ pub struct ArchivedComment {
     pub author_name: String,
     pub text: String,
     pub images: Vec<String>,
+    pub videos: Vec<ArchivedVideo>,
 }
 
 /// Wer etwas schreibt: Zeit, Fingerabdruck und Name zu der Zeit.
@@ -110,6 +113,7 @@ impl ChannelArchive {
         by: Byline<'_>,
         text: &str,
         tag: &ChannelTag,
+        videos: &[ArchivedVideo],
     ) -> Result<ArchivedPost, StorageError> {
         let id = self.archive.write(|c| {
             let id = scalar(c, "SELECT coalesce(max(id), 0) + 1 FROM posts")?;
@@ -126,6 +130,7 @@ impl ChannelArchive {
                     param::text(&tag.name),
                 ],
             )?;
+            videos::attach(c, Place::Post(id), videos)?;
             Ok(id)
         })?;
         Ok(ArchivedPost {
@@ -135,6 +140,7 @@ impl ChannelArchive {
             author_name: by.author_name.to_owned(),
             text: text.to_owned(),
             images: Vec::new(),
+            videos: videos.to_vec(),
             tag: tag.clone(),
         })
     }
@@ -188,11 +194,12 @@ impl ChannelArchive {
 
     fn with_images(&self, row: &Row) -> Result<ArchivedPost, StorageError> {
         let id = row.int(0)?;
-        let images = self.archive.read(|c| {
-            c.query(
+        let (images, videos) = self.archive.read(|c| {
+            let images = c.query(
                 "SELECT image FROM post_images WHERE post = ?1 ORDER BY position",
                 &[param::int(id)],
-            )
+            )?;
+            Ok((images, videos::of(c, Place::Post(id))?))
         })?;
         Ok(ArchivedPost {
             id,
@@ -204,6 +211,7 @@ impl ChannelArchive {
                 .iter()
                 .map(|r| r.text(0).map(str::to_owned))
                 .collect::<Result<_, _>>()?,
+            videos,
             tag: ChannelTag {
                 id: row.int(5)?,
                 name: row.text(6)?.to_owned(),
@@ -215,6 +223,12 @@ impl ChannelArchive {
     /// Archiv, weil sie im Cache anderer noch stehen duerfen.
     pub fn delete_post(&self, id: i64) -> Result<(), StorageError> {
         self.archive.write(|c| {
+            c.execute(
+                "DELETE FROM attached_videos WHERE place = 'comment'
+                 AND owner IN (SELECT id FROM post_comments WHERE post = ?1)",
+                &[param::int(id)],
+            )?;
+            videos::detach(c, Place::Post(id))?;
             c.execute(
                 "DELETE FROM comment_images
                  WHERE comment IN (SELECT id FROM post_comments WHERE post = ?1)",
@@ -235,6 +249,7 @@ impl ChannelArchive {
         post: i64,
         by: Byline<'_>,
         text: &str,
+        videos: &[ArchivedVideo],
     ) -> Result<ArchivedComment, StorageError> {
         let id = self.archive.write(|c| {
             let id = scalar(c, "SELECT coalesce(max(id), 0) + 1 FROM post_comments")?;
@@ -250,6 +265,7 @@ impl ChannelArchive {
                     param::text(text),
                 ],
             )?;
+            videos::attach(c, Place::Comment(id), videos)?;
             Ok(id)
         })?;
         Ok(ArchivedComment {
@@ -260,6 +276,7 @@ impl ChannelArchive {
             author_name: by.author_name.to_owned(),
             text: text.to_owned(),
             images: Vec::new(),
+            videos: videos.to_vec(),
         })
     }
 
@@ -312,6 +329,7 @@ impl ChannelArchive {
                 "DELETE FROM comment_images WHERE comment = ?1",
                 &[param::int(id)],
             )?;
+            videos::detach(c, Place::Comment(id))?;
             c.execute("DELETE FROM post_comments WHERE id = ?1", &[param::int(id)])
         })
     }
@@ -392,11 +410,12 @@ fn set_reaction(
 impl ChannelArchive {
     fn comment_with_images(&self, row: &Row) -> Result<ArchivedComment, StorageError> {
         let id = row.int(0)?;
-        let images = self.archive.read(|c| {
-            c.query(
+        let (images, videos) = self.archive.read(|c| {
+            let images = c.query(
                 "SELECT image FROM comment_images WHERE comment = ?1 ORDER BY position",
                 &[param::int(id)],
-            )
+            )?;
+            Ok((images, videos::of(c, Place::Comment(id))?))
         })?;
         Ok(ArchivedComment {
             id,
@@ -409,6 +428,7 @@ impl ChannelArchive {
                 .iter()
                 .map(|r| r.text(0).map(str::to_owned))
                 .collect::<Result<_, _>>()?,
+            videos,
         })
     }
 }

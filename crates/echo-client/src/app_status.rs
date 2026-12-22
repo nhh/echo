@@ -36,7 +36,7 @@ impl Activity {
         }
     }
 
-    /// "Bilder 12/40 · 2 Übertragungen"; `None`, wenn nichts laeuft.
+    /// "Medien 12/40 · 2 Übertragungen"; `None`, wenn nichts laeuft.
     #[must_use]
     pub fn label(&self) -> Option<String> {
         let images = self.images.map(|images| {
@@ -107,7 +107,7 @@ mod tests {
         };
         assert_eq!(
             activity.label().as_deref(),
-            Some("Bilder 12/40 · 2 Übertragungen")
+            Some("Medien 12/40 · 2 Übertragungen")
         );
         assert_eq!(activity.percent(), Some(70.0));
         activity.files = 0;

@@ -22,7 +22,9 @@ use time::UtcOffset;
 
 use crate::channels::{Zone, placement};
 use crate::chat::{ChatModel, ConversationKind};
+use crate::chat_videos::is_video;
 use crate::cinema::{Cinema, NoCinema, VideoQuality};
+use crate::clip::{ClipPlayer, NoClips};
 use crate::dock::{BarInfo, Edge, MuteLevel, Person};
 use crate::files::{FilesModel, Transfers};
 use crate::link::{Action, ChatTarget, Link};
@@ -250,6 +252,8 @@ pub struct Client {
     voice: Box<dyn Voice>,
     screen: Box<dyn Screen>,
     cinema: Box<dyn Cinema>,
+    /// Spielt Videos aus Chat und Timeline (echo-386).
+    clips: Box<dyn ClipPlayer>,
     radio: Box<dyn Radio>,
     /// Fremde Radio-Streams, bei denen man gerade reinhoert (echo-133).
     listening_radios: BTreeSet<u16>,
@@ -312,6 +316,7 @@ impl Client {
             voice,
             screen: Box::new(NoScreen::default()),
             cinema: Box::new(NoCinema::default()),
+            clips: Box::new(NoClips::default()),
             radio: Box::new(NoRadio),
             listening_radios: BTreeSet::new(),
             active_radio: None,
@@ -358,6 +363,13 @@ impl Client {
     #[must_use]
     pub fn with_cinema(mut self, cinema: Box<dyn Cinema>) -> Self {
         self.cinema = cinema;
+        self
+    }
+
+    /// Mit einem Player fuer Videos aus Chat und Timeline.
+    #[must_use]
+    pub fn with_clips(mut self, clips: Box<dyn ClipPlayer>) -> Self {
+        self.clips = clips;
         self
     }
 
@@ -1070,6 +1082,9 @@ impl Client {
         while let Some(error) = self.cinema.poll() {
             self.error(&t!("client.title_cinema"), &error);
         }
+        while let Some(error) = self.clips.poll() {
+            self.error(&t!("client.title_video"), &error);
+        }
         while let Some(error) = self.radio.poll() {
             self.error(&t!("client.title_radio"), &error);
         }
@@ -1161,6 +1176,7 @@ impl Client {
         self.screen.watch(None);
         self.cinema.stop_hosting();
         self.cinema.clear_remote();
+        self.clips.stop();
         self.radio.stop();
         self.listening_radios.clear();
         self.active_radio = None;
@@ -1192,6 +1208,7 @@ impl Client {
         self.screen.watch(None);
         self.cinema.stop_hosting();
         self.cinema.clear_remote();
+        self.clips.stop();
         self.radio.stop();
         self.listening_radios.clear();
         self.active_radio = None;
@@ -1833,28 +1850,27 @@ impl Client {
         }
     }
 
-    /// Ein neuer Post; Bilder gehen danach hoch und erscheinen am Post.
+    /// Ein neuer Post; Videos gehen vorher hoch (echo-386), Bilder danach.
     /// `channel` ist der Kanal als Tag (echo-295), 0 ohne.
-    pub fn create_post(&mut self, text: String, channel: u64, images: Vec<PathBuf>) {
-        if text.trim().is_empty() && images.is_empty() {
+    pub fn create_post(&mut self, text: String, channel: u64, media: Vec<PathBuf>) {
+        if text.trim().is_empty() && media.is_empty() {
             return;
         }
-        let images = self.image_transfers(UploadTarget::Post, images);
+        let media = self.media_transfers(UploadTarget::Post, media);
         self.link.perform(Action::CreatePost {
             text,
             channel,
-            images,
+            media,
         });
     }
 
-    /// Ein Kommentar, auch nur mit Bildern (echo-293).
-    pub fn comment_post(&mut self, post: i64, text: String, images: Vec<PathBuf>) {
-        if text.trim().is_empty() && images.is_empty() {
+    /// Ein Kommentar, auch nur mit Bildern oder Videos (echo-293).
+    pub fn comment_post(&mut self, post: i64, text: String, media: Vec<PathBuf>) {
+        if text.trim().is_empty() && media.is_empty() {
             return;
         }
-        let images = self.image_transfers(UploadTarget::Comment(post), images);
-        self.link
-            .perform(Action::CommentPost { post, text, images });
+        let media = self.media_transfers(UploadTarget::Comment(post), media);
+        self.link.perform(Action::CommentPost { post, text, media });
     }
 
     /// Eine halb fertige Sendung fuer `--shot` (echo-346): 40 Bilder, elf
@@ -1865,7 +1881,7 @@ impl Client {
         let images = (1..=40)
             .map(|i| PathBuf::from(format!("raid-{i:02}.png")))
             .collect();
-        let sending = self.image_transfers(UploadTarget::Chat, images);
+        let sending = self.media_transfers(UploadTarget::Chat, images);
         for (i, (_, transfer)) in sending.iter().enumerate() {
             match i {
                 _ if i < SENT => transfer.set_state(crate::files::TransferState::Done),
@@ -1875,6 +1891,18 @@ impl Client {
             }
         }
         self
+    }
+
+    /// Videos in Chat und Timeline fuer `--shot`; das letzte im Chat
+    /// spielt.
+    #[must_use]
+    pub fn with_demo_videos(mut self) -> Self {
+        for line in crate::demo::video_lines() {
+            self.chat.add(line);
+        }
+        self.clips = Box::new(crate::clip::DemoClips::new(crate::cinema::demo_picture()));
+        self.play_clip(crate::demo::playing_clip());
+        self.with_posts(crate::demo::video_posts())
     }
 
     /// Was gerade hochgeht oder herunterkommt, fuer das Datei-Symbol.
@@ -1897,14 +1925,22 @@ impl Client {
         crate::upload_batch::combined(&self.upload_batches, target)
     }
 
-    /// Je Bild ein sichtbarer Upload in der Liste der Uebertragungen; alle
+    /// Bricht alles ab, was fuer dieses Ziel gerade hochgeht; die Nachricht
+    /// oder der Post dazu entfaellt.
+    pub fn cancel_uploads(&mut self, target: UploadTarget) {
+        for batch in self.upload_batches.iter().filter(|b| b.target() == target) {
+            batch.cancel();
+        }
+    }
+
+    /// Je Datei ein sichtbarer Upload in der Liste der Uebertragungen; alle
     /// zusammen sind eine Sendung, deren Fortschritt die Eingabe zeigt.
-    fn image_transfers(
+    fn media_transfers(
         &mut self,
         target: UploadTarget,
-        images: Vec<PathBuf>,
+        media: Vec<PathBuf>,
     ) -> Vec<(PathBuf, crate::files::Transfer)> {
-        let sending: Vec<_> = images
+        let sending: Vec<_> = media
             .into_iter()
             .map(|path| {
                 let name = path
@@ -2008,17 +2044,18 @@ impl Client {
         }
     }
 
-    /// Schickt Bilder als eine Nachricht ins offene Gespraech (echo-345);
-    /// mehr als eine Nachricht tragen kann, wird auf mehrere verteilt.
-    pub fn send_images(&mut self, paths: &[PathBuf]) {
+    /// Schickt Bilder und Videos als eine Nachricht ins offene Gespraech
+    /// (echo-345); mehr als eine Nachricht tragen kann, wird auf mehrere
+    /// verteilt.
+    pub fn send_media(&mut self, paths: &[PathBuf]) {
         let Some(target) = self.chat_target() else {
             return;
         };
-        for album in paths.chunks(echo_protocol::Wire::MAX_CHAT_IMAGES) {
-            let images = self.image_transfers(UploadTarget::Chat, album.to_vec());
-            self.link.perform(Action::SendImages {
+        for album in albums(paths) {
+            let media = self.media_transfers(UploadTarget::Chat, album);
+            self.link.perform(Action::SendMedia {
                 target: target.clone(),
-                images,
+                media,
             });
         }
     }
@@ -2167,6 +2204,31 @@ impl Client {
 }
 
 /// Wie das Anstupsen im Chat steht: "stupst dich an: „Text“".
+/// Teilt Dateien in Nachrichten auf, die der Server annimmt: hoechstens
+/// `MAX_CHAT_IMAGES` Bilder und `MAX_VIDEOS` Videos je Nachricht.
+fn albums(paths: &[PathBuf]) -> Vec<Vec<PathBuf>> {
+    let mut albums: Vec<Vec<PathBuf>> = Vec::new();
+    let (mut images, mut videos) = (0, 0);
+    for path in paths {
+        let count = if is_video(path) {
+            &mut videos
+        } else {
+            &mut images
+        };
+        *count += 1;
+        let full = images > echo_protocol::Wire::MAX_CHAT_IMAGES
+            || videos > echo_protocol::Wire::MAX_VIDEOS;
+        if full || albums.is_empty() {
+            (images, videos) = if is_video(path) { (0, 1) } else { (1, 0) };
+            albums.push(Vec::new());
+        }
+        if let Some(album) = albums.last_mut() {
+            album.push(path.clone());
+        }
+    }
+    albums
+}
+
 fn poke_text(text: &str) -> String {
     if text.is_empty() {
         t!("client.poke").into_owned()
@@ -2175,6 +2237,7 @@ fn poke_text(text: &str) -> String {
     }
 }
 
+mod clip_area;
 mod file_area;
 mod profile_area;
 mod server_picture_area;

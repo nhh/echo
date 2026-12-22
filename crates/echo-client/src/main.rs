@@ -16,6 +16,7 @@ use clap::Parser;
 use echo_client::accent::Accent;
 use echo_client::cinema::{CinemaPictureClock, LiveCinema};
 use echo_client::cli::{self, parse_accent, parse_lang, parse_size, parse_view};
+use echo_client::clip::{LiveClips, PictureClocks};
 use echo_client::paths::ClientPaths;
 use echo_client::radio::LiveRadio;
 use echo_client::screen::LiveScreen;
@@ -125,11 +126,15 @@ fn run(args: &Args) -> anyhow::Result<ExitCode> {
     let to_notify = Arc::clone(&notify);
     wake.set(Box::new(move || to_notify.notify_one()));
     let cinema_clock = CinemaPictureClock::new();
+    let clip_clock = CinemaPictureClock::new();
     let cinema_audio: Arc<
         parking_lot::Mutex<Option<Arc<dyn echo_client::cinema::CinemaAudioOut>>>,
     > = Arc::new(parking_lot::Mutex::new(None));
     let started = start::open(&paths, runtime.handle().clone(), |session| {
-        let clock: Arc<dyn echo_media::voice::PictureClock> = cinema_clock.clone();
+        let clock: Arc<dyn echo_media::voice::PictureClock> = Arc::new(PictureClocks {
+            film: Arc::clone(&cinema_clock),
+            clip: Arc::clone(&clip_clock),
+        });
         let voice = LiveVoice::new(session.clone(), Arc::clone(&wake)).with_picture_clock(clock);
         *cinema_audio.lock() = Some(voice.cinema_audio());
         Box::new(voice)
@@ -145,6 +150,12 @@ fn run(args: &Args) -> anyhow::Result<ExitCode> {
         runtime.handle().clone(),
         Arc::clone(&audio_out),
         Arc::clone(&cinema_clock),
+        Arc::clone(&wake),
+    );
+    let clips = LiveClips::new(
+        started.session.clone(),
+        Arc::clone(&audio_out),
+        clip_clock,
         Arc::clone(&wake),
     );
     let cinema = LiveCinema::new(
@@ -171,6 +182,7 @@ fn run(args: &Args) -> anyhow::Result<ExitCode> {
         .with_updater(Box::new(LiveUpdater::new(Arc::clone(&wake))))
         .with_screen(Box::new(screen))
         .with_cinema(Box::new(cinema))
+        .with_clips(Box::new(clips))
         .with_radio(Box::new(radio))
         .with_images(images);
     if args.reconnect {

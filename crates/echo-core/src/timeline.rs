@@ -6,7 +6,7 @@ use std::time::SystemTime;
 
 use echo_protocol::{CommentDto, PostDto, ReactionDto};
 
-use crate::chat::{ChatImage, Reaction, group_reactions, unix_millis};
+use crate::chat::{ChatImage, ChatVideo, Reaction, group_reactions, unix_millis};
 
 /// Ein Post der Timeline.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -19,6 +19,7 @@ pub struct Post {
     pub own: bool,
     pub text: String,
     pub images: Vec<ChatImage>,
+    pub videos: Vec<ChatVideo>,
     pub reactions: Vec<Reaction>,
     /// Alle Kommentare, aelteste zuerst.
     pub comments: Vec<Comment>,
@@ -38,6 +39,7 @@ pub struct Comment {
     pub own: bool,
     pub text: String,
     pub images: Vec<ChatImage>,
+    pub videos: Vec<ChatVideo>,
     pub reactions: Vec<Reaction>,
 }
 
@@ -54,6 +56,7 @@ impl Post {
             own: dto.author == own_fingerprint,
             text: dto.text.clone(),
             images: dto.images.iter().cloned().map(ChatImage::from).collect(),
+            videos: dto.videos.iter().cloned().map(ChatVideo::from).collect(),
             reactions: reactions(&dto.reactions, own_fingerprint),
             comments: dto
                 .comments
@@ -83,6 +86,7 @@ fn comment(dto: &CommentDto, own: &str) -> Comment {
         own: dto.author == own,
         text: dto.text.clone(),
         images: dto.images.iter().cloned().map(ChatImage::from).collect(),
+        videos: dto.videos.iter().cloned().map(ChatVideo::from).collect(),
         reactions: reactions(&dto.reactions, own),
     }
 }
@@ -120,6 +124,7 @@ mod tests {
             author_name: "Bob".into(),
             text: format!("k{id}"),
             images: Vec::new(),
+            videos: Vec::new(),
             reactions: Vec::new(),
         };
         PostDto {
@@ -134,6 +139,7 @@ mod tests {
                 height: 3,
                 size: 4,
             }],
+            videos: Vec::new(),
             reactions: thumbs,
             comments: (1..=5).map(comment).collect(),
             channel: 4,

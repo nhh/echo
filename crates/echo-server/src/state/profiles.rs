@@ -59,9 +59,8 @@ impl ServerState {
         by: &Client,
         portrait: Portrait,
         size: u64,
-        (width, height): (u32, u32),
+        sides: (u32, u32),
     ) -> Result<Message, Refusal> {
-        check_portrait(size, width, height)?;
         let mut inner = self.inner.lock();
         inner
             .portrait_changes
@@ -72,6 +71,20 @@ impl ServerState {
         {
             return Err("Warte kurz, bevor du das Bild noch einmal wechselst.".into());
         }
+        drop(inner);
+        self.issue_portrait(by, portrait, size, sides)
+    }
+
+    /// Stellt die Eintrittskarte aus, ohne Wartezeit zwischen zwei Bildern.
+    pub(super) fn issue_portrait(
+        &self,
+        by: &Client,
+        portrait: Portrait,
+        size: u64,
+        (width, height): (u32, u32),
+    ) -> Result<Message, Refusal> {
+        check_portrait(portrait, size, width, height)?;
+        let mut inner = self.inner.lock();
         let image = PendingImage {
             id: new_id(),
             scope: ChatScope::Server,
@@ -134,6 +147,8 @@ impl ServerState {
                 replace_server_picture(&mut inner, archived.id)?;
                 "das Serverbild"
             }
+            // Zeigt erst die Nachricht, die es nennt.
+            Portrait::Poster => return Ok(()),
         };
         inner.portrait_changes.insert(
             changed_key(portrait, &transfer.by).to_owned(),
@@ -329,18 +344,22 @@ pub(super) fn server_picture(inner: &Inner) -> Message {
     }
 }
 
-fn check_portrait(size: u64, width: u32, height: u32) -> Result<(), Refusal> {
+fn check_portrait(portrait: Portrait, size: u64, width: u32, height: u32) -> Result<(), Refusal> {
     if size == 0 || size > Wire::MAX_AVATAR_BYTES {
         return Err(format!(
             "Das Bild darf höchstens {} MB groß sein.",
             Wire::MAX_AVATAR_BYTES / MEGABYTE
         ));
     }
-    let side_ok = |side: u32| (1..=Wire::MAX_AVATAR_SIDE).contains(&side);
+    let max = match portrait {
+        Portrait::Member | Portrait::Server => Wire::MAX_AVATAR_SIDE,
+        // Ein Standbild nennt die Masse seines Videos (echo-386).
+        Portrait::Poster => Wire::MAX_CHAT_IMAGE_SIDE,
+    };
+    let side_ok = |side: u32| (1..=max).contains(&side);
     if !side_ok(width) || !side_ok(height) {
         return Err(format!(
-            "Das Bild darf höchstens {0} × {0} Pixel groß sein.",
-            Wire::MAX_AVATAR_SIDE
+            "Das Bild darf höchstens {max} × {max} Pixel groß sein.",
         ));
     }
     Ok(())
@@ -350,7 +369,7 @@ fn check_portrait(size: u64, width: u32, height: u32) -> Result<(), Refusal> {
 fn changed_key(portrait: Portrait, fingerprint: &str) -> &str {
     match portrait {
         Portrait::Member => fingerprint,
-        Portrait::Server => "",
+        Portrait::Server | Portrait::Poster => "",
     }
 }
 

@@ -3,7 +3,7 @@
 
 use std::time::{Duration, SystemTime};
 
-use echo_protocol::{ArchiveRef, ChatImageDto, ChatScope as WireScope};
+use echo_protocol::{ArchiveRef, ChatImageDto, ChatScope as WireScope, VideoDto};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ChatScope {
@@ -109,6 +109,47 @@ impl From<ChatImageDto> for ChatImage {
     }
 }
 
+/// Ein Video an einer Nachricht, einem Post oder einem Kommentar (echo-386);
+/// abgespielt wird die Datei `file_id` direkt aus dem Dateibereich.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChatVideo {
+    pub file_id: String,
+    pub name: String,
+    pub size: u64,
+    pub width: u32,
+    pub height: u32,
+    pub duration_ms: u64,
+    /// Das Standbild im Server-Archiv, mit den Massen des Videos.
+    pub poster: Option<ChatImage>,
+}
+
+impl From<VideoDto> for ChatVideo {
+    fn from(dto: VideoDto) -> Self {
+        Self {
+            poster: (!dto.poster.is_empty()).then_some(ChatImage {
+                id: dto.poster,
+                width: dto.width,
+                height: dto.height,
+                size: 0,
+            }),
+            file_id: dto.file_id,
+            name: dto.name,
+            size: dto.size,
+            width: dto.width,
+            height: dto.height,
+            duration_ms: dto.duration_ms,
+        }
+    }
+}
+
+/// Was neben dem Text an einer Nachricht haengt: schon hochgeladene Bilder
+/// (Kennungen aus `send_image`) und Videos (aus `upload_video`).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Attachments {
+    pub images: Vec<String>,
+    pub videos: Vec<echo_protocol::VideoRefDto>,
+}
+
 /// Eine Zeile im Chatfenster mit Text, Bildern oder beidem (echo-345);
 /// `seq` ist die Nummer im Archiv des Servers, 0 fuer Systemzeilen.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -124,6 +165,7 @@ pub struct ChatLine {
     pub peer_name: String,
     pub kind: Option<SystemKind>,
     pub images: Vec<ChatImage>,
+    pub videos: Vec<ChatVideo>,
     pub seq: i64,
     /// Je Emoji, wer reagiert hat (echo-283).
     pub reactions: Vec<Reaction>,
@@ -214,6 +256,7 @@ impl ChatLine {
             peer_name: String::new(),
             kind: Some(kind),
             images: Vec::new(),
+            videos: Vec::new(),
             seq: 0,
             reactions: Vec::new(),
         }
@@ -278,6 +321,7 @@ mod tests {
             peer_name: String::new(),
             kind: None,
             images: Vec::new(),
+            videos: Vec::new(),
             seq: 1,
             reactions: Vec::new(),
         }

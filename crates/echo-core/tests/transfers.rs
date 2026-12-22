@@ -10,10 +10,10 @@ use std::time::Duration;
 
 use common::{TestClient, TestServer, event, link_samples, settings, until};
 use echo_core::{
-    AvatarChange, ChatArchive, ChatImageCache, ChatImageLoader, ChatImageState, EventKind,
-    TransferError, TransferProgress,
+    Attachments, AvatarChange, ChatArchive, ChatImageCache, ChatImageLoader, ChatImageState,
+    EventKind, TransferError, TransferProgress,
 };
-use echo_protocol::{ChatScope, ProfilePart};
+use echo_protocol::{ChatScope, ProfilePart, VideoRefDto};
 
 /// Der Kopf stimmt, der Rest ist egal: der Server dekodiert nie.
 fn fake_gif(size: usize) -> Vec<u8> {
@@ -198,7 +198,13 @@ async fn chat_images_reach_the_others_and_load_on_demand() {
     }
     alice
         .session
-        .send_channel_message("Screens", &ids)
+        .send_channel_message(
+            "Screens",
+            &Attachments {
+                images: ids.clone(),
+                videos: Vec::new(),
+            },
+        )
         .await
         .unwrap();
 
@@ -463,7 +469,7 @@ async fn posts_carry_images_comments_and_reactions_to_everyone() {
 
     let id = alice
         .session
-        .create_post("Raid heute Abend", 0)
+        .create_post("Raid heute Abend", 0, Vec::new())
         .await
         .unwrap();
     assert_eq!(
@@ -476,7 +482,7 @@ async fn posts_carry_images_comments_and_reactions_to_everyone() {
     let lobby = alice.session.snapshot().own_channel().unwrap().clone();
     alice
         .session
-        .create_post("Getaggt", lobby.id)
+        .create_post("Getaggt", lobby.id, Vec::new())
         .await
         .unwrap();
     let tagged = changed(&bob.session, |p| p.text == "Getaggt").await;
@@ -484,7 +490,11 @@ async fn posts_carry_images_comments_and_reactions_to_everyone() {
         (tagged.channel, tagged.channel_name),
         (lobby.id, lobby.name)
     );
-    alice.session.create_post("Ins Leere", 9999).await.unwrap();
+    alice
+        .session
+        .create_post("Ins Leere", 9999, Vec::new())
+        .await
+        .unwrap();
     let untagged = changed(&bob.session, |p| p.text == "Ins Leere").await;
     assert_eq!((untagged.channel, untagged.channel_name.as_str()), (0, ""));
 
@@ -514,7 +524,11 @@ async fn posts_carry_images_comments_and_reactions_to_everyone() {
         .find(|c| c.name == "Raid")
         .unwrap()
         .id;
-    alice.session.create_post("Im Raid", raid).await.unwrap();
+    alice
+        .session
+        .create_post("Im Raid", raid, Vec::new())
+        .await
+        .unwrap();
     changed(&bob.session, |p| p.text == "Im Raid").await;
     alice.session.delete_channel(raid).await.unwrap();
     until(&bob.session, |s| s.channel(raid).is_none()).await;
@@ -554,7 +568,11 @@ async fn posts_carry_images_comments_and_reactions_to_everyone() {
         "{foreign:?}"
     );
 
-    let comment = bob.session.comment_post(id, "Bin dabei").await.unwrap();
+    let comment = bob
+        .session
+        .comment_post(id, "Bin dabei", Vec::new())
+        .await
+        .unwrap();
     let post = changed(&alice.session, |p| !p.comments.is_empty()).await;
     assert_eq!(post.comments[0].text, "Bin dabei");
     assert_eq!(post.comments[0].id, comment);
@@ -645,4 +663,106 @@ async fn transfers_count_towards_the_traffic_of_the_link() {
         after.sent_bytes - before.sent_bytes >= SIZE as u64,
         "{before:?} {after:?}"
     );
+}
+
+/// Ein Video fuer Chat und Timeline (echo-386): die Datei liegt im Ordner
+/// der Videos, die Nachricht verweist darauf, und wer sie sieht, liest sie
+/// von dort. Nach dem Loeschen bleibt der Verweis.
+#[tokio::test(flavor = "multi_thread")]
+async fn videos_live_in_the_file_area_and_are_linked() {
+    let server = TestServer::start(settings());
+    let alice = TestClient::connect(&server, "Alice").await;
+    let bob = TestClient::connect(&server, "Bob").await;
+    until(&alice.session, |s| s.clients.len() == 2).await;
+
+    let content = vec![7u8; 5000];
+    let source = alice.dir.path().join("clip.mp4");
+    std::fs::write(&source, &content).unwrap();
+    let still = alice.dir.path().join("standbild.jpg");
+    std::fs::write(&still, fake_gif(300)).unwrap();
+
+    let progress = TransferProgress::new();
+    let first = alice
+        .session
+        .upload_video(&source, &progress)
+        .await
+        .unwrap();
+    let second = alice
+        .session
+        .upload_video(&source, &progress)
+        .await
+        .unwrap();
+    let poster = alice
+        .session
+        .upload_video_poster(&still, (3840, 2160))
+        .await
+        .unwrap();
+    let listing = bob.session.list_files("Videos").await.unwrap();
+    let mut names: Vec<_> = listing.entries.iter().map(|e| e.name.as_str()).collect();
+    names.sort_unstable();
+    assert_eq!(names, ["clip (2).mp4", "clip.mp4"]);
+
+    let reference = |file_id: &str, poster: &str| VideoRefDto {
+        file_id: file_id.into(),
+        width: 1920,
+        height: 1080,
+        duration_ms: 4200,
+        poster: poster.into(),
+    };
+    let videos = vec![
+        reference(&second, &poster),
+        reference("gibtesnicht", ""),
+        reference(&first, "auchnicht"),
+    ];
+    alice
+        .session
+        .send_channel_message(
+            "",
+            &Attachments {
+                images: Vec::new(),
+                videos: videos.clone(),
+            },
+        )
+        .await
+        .unwrap();
+    let line = event(&bob.session, |k| match k {
+        EventKind::Chat(line) if !line.videos.is_empty() => Some(line.clone()),
+        _ => None,
+    })
+    .await;
+    // Unbekanntes faellt heraus, Name und Groesse kommen vom Server.
+    assert_eq!(line.videos.len(), 2);
+    let shown = &line.videos[0];
+    assert_eq!((shown.name.as_str(), shown.size), ("clip (2).mp4", 5000));
+    assert_eq!((shown.width, shown.duration_ms), (1920, 4200));
+    assert_eq!(shown.poster.as_ref().unwrap().id, poster);
+    assert_eq!(line.videos[1].poster, None);
+
+    let mut file = bob.session.remote_file(&shown.file_id, shown.size).unwrap();
+    let read = tokio::task::spawn_blocking(move || {
+        let mut all = Vec::new();
+        file.read_to_end(&mut all).map(|_| all)
+    });
+    assert_eq!(read.await.unwrap().unwrap(), content);
+
+    let post = alice
+        .session
+        .create_post("", 0, vec![reference(&first, "")])
+        .await
+        .unwrap();
+    alice
+        .session
+        .comment_post(post, "", vec![reference(&second, &poster)])
+        .await
+        .unwrap();
+    alice.session.delete_file(&first).await.unwrap();
+    bob.session.load_posts(0).await.unwrap();
+    let posts = event(&bob.session, |k| match k {
+        EventKind::Posts { posts, .. } => Some(posts.clone()),
+        _ => None,
+    })
+    .await;
+    assert_eq!(posts[0].videos[0].file_id, first);
+    assert_eq!(posts[0].comments[0].videos[0].file_id, second);
+    assert!(bob.session.open_file(&first, 0).await.is_err());
 }

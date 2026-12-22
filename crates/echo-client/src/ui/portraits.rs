@@ -49,6 +49,13 @@ pub(super) fn path(key: &str, cx: &App) -> Option<PathBuf> {
     }
 }
 
+/// Ein Bild aus dem Archiv des Servers; stoesst das Laden an. `None` ohne
+/// Verbindung.
+pub(super) fn server_image(image: &ChatImage, cx: &App) -> Option<ChatImageState> {
+    let loader = cx.try_global::<Portraits>()?.loader.as_ref()?;
+    Some(loader.request(&ChatArchive::server(), image))
+}
+
 /// Die Datei rund und scharf in `size`.
 pub(super) fn round(path: PathBuf, size: Pixels) -> Img {
     img(move |window: &mut Window, cx: &mut App| {

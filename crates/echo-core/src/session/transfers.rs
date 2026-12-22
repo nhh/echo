@@ -3,6 +3,7 @@
 //! traegt eine eigene Verbindung die Bytes. Fehler kommen als Wert zurueck;
 //! den Toast zeigt die Oberflaeche, die weiss, wozu die Uebertragung war.
 
+use std::collections::HashSet;
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
@@ -11,7 +12,7 @@ use echo_protocol::{ChatScope, ImageFormat, Message, ProfilePart};
 use tokio::io::AsyncReadExt;
 
 use super::Session;
-use super::commands::refusal;
+use super::commands::{FileListing, refusal};
 use super::data_connection::{self, DataTarget, RemoteRead, TransferError, TransferProgress};
 use super::remote_file::RemoteFile;
 use crate::AvatarChange;
@@ -23,7 +24,12 @@ struct Ticket {
     token: String,
     name: String,
     size: u64,
+    file_id: Option<String>,
 }
+
+/// Wohin Videos aus Chat und Timeline kommen (echo-386): ein gewoehnlicher
+/// Ordner im Dateibereich, der bei Bedarf entsteht.
+const VIDEO_FOLDER: &str = "Videos";
 
 impl Session {
     /// Wie schnell Dateien hochgehen duerfen, in Bytes je Sekunde; 0 ist
@@ -48,11 +54,64 @@ impl Session {
         path: &Path,
         progress: &TransferProgress,
     ) -> Result<(), TransferError> {
+        let name = file_name(path)?;
+        self.upload_as(folder, name, path, progress).await.map(drop)
+    }
+
+    /// Laedt ein Video fuer Chat oder Timeline in den Ordner
+    /// [`VIDEO_FOLDER`] und liefert seine Kennung (echo-386). Ist der Name
+    /// dort vergeben, bekommt es eine Nummer.
+    pub async fn upload_video(
+        &self,
+        path: &Path,
+        progress: &TransferProgress,
+    ) -> Result<String, TransferError> {
+        let taken = self.video_names().await?;
+        let name = free_name(&file_name(path)?, &taken);
+        self.upload_as(VIDEO_FOLDER, name, path, progress).await
+    }
+
+    /// Laedt das Standbild eines Videos hoch und liefert seine Kennung.
+    pub async fn upload_video_poster(
+        &self,
+        path: &Path,
+        (width, height): (u32, u32),
+    ) -> Result<String, TransferError> {
+        self.upload_portrait(path, |size| Message::RequestVideoPoster {
+            size,
+            width,
+            height,
+        })
+        .await
+    }
+
+    /// Was im Ordner der Videos liegt; legt ihn an, wenn er fehlt.
+    async fn video_names(&self) -> Result<Vec<String>, TransferError> {
+        let names = |listing: FileListing| listing.entries.into_iter().map(|e| e.name).collect();
+        if let Ok(listing) = self.list_files(VIDEO_FOLDER).await {
+            return Ok(names(listing));
+        }
+        let created = self
+            .confirm(Message::CreateFolder {
+                folder: String::new(),
+                name: VIDEO_FOLDER.to_owned(),
+            })
+            .await;
+        // Legt ihn gerade jemand anderes an, scheitert nur das Anlegen.
+        match self.list_files(VIDEO_FOLDER).await {
+            Ok(listing) => Ok(names(listing)),
+            Err(error) => Err(created.err().unwrap_or(TransferError::Request(error))),
+        }
+    }
+
+    async fn upload_as(
+        &self,
+        folder: &str,
+        name: String,
+        path: &Path,
+        progress: &TransferProgress,
+    ) -> Result<String, TransferError> {
         let size = file_size(path).await.ok_or(TransferError::MissingFile)?;
-        let name = path
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .ok_or(TransferError::MissingFile)?;
         let ticket = self
             .ticket(Message::RequestUpload {
                 folder: folder.to_owned(),
@@ -67,7 +126,8 @@ impl Session {
             progress,
             &self.shared.upload_limit,
         )
-        .await
+        .await?;
+        Ok(ticket.file_id.unwrap_or_default())
     }
 
     /// Laedt eine Datei nach `target`; erst am Ende liegt sie dort.
@@ -203,14 +263,14 @@ impl Session {
                     })
                     .await
                 }
-                AvatarChange::Set { path, side } => {
-                    self.upload_portrait(&path, |size| Message::RequestAvatarUpload {
+                AvatarChange::Set { path, side } => self
+                    .upload_portrait(&path, |size| Message::RequestAvatarUpload {
                         size,
                         width: side,
                         height: side,
                     })
                     .await
-                }
+                    .map(drop),
             };
         }
         self.publish(EventKind::ProfileSaved(saved));
@@ -222,14 +282,14 @@ impl Session {
         let saved = match change {
             AvatarChange::Keep => Ok(()),
             AvatarChange::Remove => self.confirm(Message::RemoveServerPicture).await,
-            AvatarChange::Set { path, side } => {
-                self.upload_portrait(&path, |size| Message::RequestServerPictureUpload {
+            AvatarChange::Set { path, side } => self
+                .upload_portrait(&path, |size| Message::RequestServerPictureUpload {
                     size,
                     width: side,
                     height: side,
                 })
                 .await
-            }
+                .map(drop),
         };
         self.publish(EventKind::ServerPictureSaved(saved));
     }
@@ -242,12 +302,13 @@ impl Session {
         }
     }
 
-    /// `request` macht aus der Groesse der Datei die Anfrage.
+    /// `request` macht aus der Groesse der Datei die Anfrage; zurueck kommt
+    /// die Kennung des Bildes.
     async fn upload_portrait(
         &self,
         path: &Path,
         request: impl FnOnce(u64) -> Message,
-    ) -> Result<(), TransferError> {
+    ) -> Result<String, TransferError> {
         let bytes = file_size(path).await.ok_or(TransferError::MissingImage)?;
         let ticket = self.ticket(request(bytes)).await?;
         if let Some(cache) = &self.shared.config.image_cache {
@@ -261,7 +322,8 @@ impl Session {
             &TransferProgress::default(),
             &self.shared.upload_limit,
         )
-        .await
+        .await?;
+        Ok(ticket.name)
     }
 
     /// Ein Bild an einen eigenen Post (echo-285) oder, mit `comment`
@@ -341,7 +403,17 @@ impl Session {
 
     async fn ticket(&self, request: Message) -> Result<Ticket, TransferError> {
         match self.ask(request).await.map_err(TransferError::Request)? {
-            Message::TransferTicket { token, name, size } => Ok(Ticket { token, name, size }),
+            Message::TransferTicket {
+                token,
+                name,
+                size,
+                file_id,
+            } => Ok(Ticket {
+                token,
+                name,
+                size,
+                file_id,
+            }),
             answer => Err(TransferError::Request(refusal(answer))),
         }
     }
@@ -355,6 +427,26 @@ impl Session {
             traffic: Arc::clone(&live.traffic),
         })
     }
+}
+
+fn file_name(path: &Path) -> Result<String, TransferError> {
+    path.file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .ok_or(TransferError::MissingFile)
+}
+
+/// `clip.mp4`, sonst `clip (2).mp4` und so weiter; der Server vergleicht ohne
+/// Gross und Klein.
+fn free_name(name: &str, taken: &[String]) -> String {
+    let taken: HashSet<String> = taken.iter().map(|n| n.to_lowercase()).collect();
+    let (stem, extension) = match name.rsplit_once('.') {
+        Some((stem, extension)) if !stem.is_empty() => (stem, format!(".{extension}")),
+        _ => (name, String::new()),
+    };
+    std::iter::once(name.to_owned())
+        .chain((2..=u32::MAX).map(|n| format!("{stem} ({n}){extension}")))
+        .find(|candidate| !taken.contains(&candidate.to_lowercase()))
+        .unwrap_or_else(|| name.to_owned())
 }
 
 async fn file_size(path: &Path) -> Option<u64> {
@@ -377,4 +469,18 @@ async fn sniff(path: &Path) -> Option<ImageFormat> {
         }
     }
     ImageFormat::sniff(&head[..filled])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::free_name;
+
+    #[test]
+    fn taken_names_get_a_number() {
+        let taken = ["Clip.mp4".to_owned(), "clip (2).MP4".to_owned()];
+        assert_eq!(free_name("raid.mp4", &taken), "raid.mp4");
+        assert_eq!(free_name("clip.mp4", &taken), "clip (3).mp4");
+        assert_eq!(free_name("clip", &["clip".to_owned()]), "clip (2)");
+        assert_eq!(free_name(".mp4", &[".mp4".to_owned()]), ".mp4 (2)");
+    }
 }

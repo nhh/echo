@@ -10,8 +10,8 @@ use std::time::Duration;
 
 use common::{TestClient, TestServer, chat, event, link_samples, settings, until};
 use echo_core::{
-    ChatArchive, ChatScope, Command, ConnectOptions, ConnectionState, DisconnectReason, EventKind,
-    Failure, LINK_SAMPLE_INTERVAL, Notice, RequestError,
+    Attachments, ChatArchive, ChatScope, Command, ConnectOptions, ConnectionState,
+    DisconnectReason, EventKind, Failure, LINK_SAMPLE_INTERVAL, Notice, RequestError,
 };
 use echo_protocol::{LeaveReason, Role, ShapeDto};
 use tokio::sync::mpsc;
@@ -170,7 +170,7 @@ async fn chat_reaches_everyone_with_numbers_and_names() {
 
     alice
         .session
-        .send_channel_message("Hallo Kanal", &[])
+        .send_channel_message("Hallo Kanal", &Attachments::default())
         .await
         .unwrap();
     let mine = chat(&alice.session, "Hallo Kanal").await;
@@ -183,7 +183,7 @@ async fn chat_reaches_everyone_with_numbers_and_names() {
     let bob_id = bob.session.snapshot().own_client_id;
     alice
         .session
-        .send_private_message(bob_id, "Psst", &[])
+        .send_private_message(bob_id, "Psst", &Attachments::default())
         .await
         .unwrap();
     let private = chat(&bob.session, "Psst").await;
@@ -220,7 +220,7 @@ async fn the_mirror_keeps_history_across_restarts() {
     for i in 0..3 {
         alice
             .session
-            .send_channel_message(&format!("n{i}"), &[])
+            .send_channel_message(&format!("n{i}"), &Attachments::default())
             .await
             .unwrap();
         chat(&alice.session, &format!("n{i}")).await;
@@ -231,7 +231,7 @@ async fn the_mirror_keeps_history_across_restarts() {
     // Waehrend Alice weg ist, schreibt Bob weiter.
     let bob = TestClient::connect(&server, "Bob").await;
     bob.session
-        .send_channel_message("verpasst", &[])
+        .send_channel_message("verpasst", &Attachments::default())
         .await
         .unwrap();
     chat(&bob.session, "verpasst").await;
@@ -246,6 +246,7 @@ async fn the_mirror_keeps_history_across_restarts() {
         author_name: "Anduin".into(),
         text: "alter Serverchat".into(),
         images: Vec::new(),
+        videos: Vec::new(),
     }])
     .unwrap();
     drop(old);
@@ -292,7 +293,7 @@ async fn private_conversations_are_fetched_after_reconnect() {
     until(&bob.session, |s| s.clients.len() == 2).await;
     let alice_id = alice.session.snapshot().own_client_id;
     bob.session
-        .send_private_message(alice_id, "Bist du da?", &[])
+        .send_private_message(alice_id, "Bist du da?", &Attachments::default())
         .await
         .unwrap();
     chat(&alice.session, "Bist du da?").await;
@@ -755,7 +756,10 @@ async fn reactions_reach_everyone_and_survive_a_restart() {
     let server = TestServer::start(settings());
     let alice = TestClient::connect(&server, "Alice").await;
     let bob = TestClient::connect(&server, "Bob").await;
-    bob.session.send_channel_message("gg", &[]).await.unwrap();
+    bob.session
+        .send_channel_message("gg", &Attachments::default())
+        .await
+        .unwrap();
     let line = chat(&alice.session, "gg").await;
     chat(&bob.session, "gg").await;
 

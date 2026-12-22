@@ -26,7 +26,7 @@ pub use messages::{
     ChatImageDto, ChatMessageDto, ChatScope, CinemaActionDto, CinemaCommand, CinemaStateDto,
     ClientDto, CommentDto, DmSummary, EmojiDto, Envelope, FileEntryDto, LeaveReason, Message,
     PostDto, ProfileDto, ProfilePart, ProfilePostDto, ReactionDto, ReactorDto, Role, ShapeDto,
-    StreamDto, StreamKind,
+    StreamDto, StreamKind, VideoDto, VideoRefDto,
 };
 pub use rights::Rights;
 pub use video_frame::{VideoCodec, VideoFrame};

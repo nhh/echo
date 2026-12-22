@@ -160,6 +160,7 @@ async fn color_text_and_posts_show_even_when_offline() {
         bob.request(Message::CreatePost {
             text: text.into(),
             channel: 0,
+            videos: Vec::new(),
         })
         .await;
     }
@@ -233,6 +234,7 @@ async fn members_from_before_keep_their_history() {
                 target: 0,
                 text: "Hallo".into(),
                 images: Vec::new(),
+                videos: Vec::new(),
             })
             .await
             .unwrap();

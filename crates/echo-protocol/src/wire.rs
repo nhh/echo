@@ -15,7 +15,7 @@ impl Wire {
     /// MemoryPack nicht versionstolerant ist. Server und Client werden
     /// zusammen ausgeliefert. Der Rust-Port setzt die Zaehlung des
     /// C#-Vorgaengers (21) fort, mit dem er nicht spricht.
-    pub const VERSION: u32 = 39;
+    pub const VERSION: u32 = 40;
 
     pub const DEFAULT_PORT: u16 = 9988;
 
@@ -39,6 +39,10 @@ impl Wire {
     /// So viele Bilder traegt eine Chatnachricht (echo-345): genug fuer einen
     /// Abend voller Screenshots, ohne dass eine Nachricht den Verlauf sprengt.
     pub const MAX_CHAT_IMAGES: usize = 50;
+
+    /// So viele Videos traegt eine Nachricht, ein Post oder ein Kommentar
+    /// (echo-386).
+    pub const MAX_VIDEOS: usize = 10;
 
     /// Eigene Emojis (echo-284) sind klein; ein animiertes GIF wie auf
     /// slackmojis.com bleibt meist unter einem Megabyte.

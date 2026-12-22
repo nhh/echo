@@ -445,8 +445,9 @@ fn answer(state: &Arc<ServerState>, client: &Client, message: Message) -> Answer
             target,
             text,
             images,
+            videos,
         } => {
-            state.chat(client, scope, target, &text, &images);
+            state.chat(client, scope, target, &text, &images, &videos);
             Ok(None)
         }
         Message::SyncChat { archive, after_seq } => {
@@ -503,6 +504,7 @@ fn answer(state: &Arc<ServerState>, client: &Client, message: Message) -> Answer
         | Message::RequestEmojiUpload { .. }
         | Message::DeleteEmoji { .. }
         | Message::RequestPostImage { .. }
+        | Message::RequestVideoPoster { .. }
         | Message::RequestImageDownload { .. }) => file_request(state, client, request),
         request @ (Message::ListBoards { .. }
         | Message::CreateBoard { .. }
@@ -727,6 +729,13 @@ fn file_request(state: &Arc<ServerState>, client: &Client, message: Message) -> 
                 },
             )
             .map(Some),
+        Message::RequestVideoPoster {
+            size,
+            width,
+            height,
+        } => state
+            .begin_video_poster(client, size, (width, height))
+            .map(Some),
         Message::DeleteEmoji { name } => done(state.delete_emoji(client, &name)),
         Message::RequestPostImage {
             post,
@@ -748,10 +757,14 @@ fn file_request(state: &Arc<ServerState>, client: &Client, message: Message) -> 
 fn answer_timeline(state: &ServerState, client: &Client, message: Message) -> Answer {
     match message {
         Message::LoadPosts { before } => state.load_posts(before).map(Some),
-        Message::CreatePost { text, channel } => {
-            state.create_post(client, &text, channel).map(Some)
+        Message::CreatePost {
+            text,
+            channel,
+            videos,
+        } => state.create_post(client, &text, channel, &videos).map(Some),
+        Message::CommentPost { post, text, videos } => {
+            state.comment_post(client, post, &text, &videos).map(Some)
         }
-        Message::CommentPost { post, text } => state.comment_post(client, post, &text).map(Some),
         Message::DeletePost { post } => done(state.delete_post(client, post)),
         Message::DeleteComment { comment } => done(state.delete_comment(client, comment)),
         Message::ReactPost {

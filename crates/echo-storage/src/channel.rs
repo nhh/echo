@@ -7,8 +7,10 @@
 //! ganze Synchronisation. Tabellen und Spalten sind die des C#-Vorgaengers.
 
 mod timeline;
+mod videos;
 
 pub use timeline::{ArchivedComment, ArchivedPost, Byline, ChannelTag};
+pub use videos::ArchivedVideo;
 
 use std::io::Read;
 use std::path::Path;
@@ -102,6 +104,7 @@ pub struct ArchivedMessage {
     pub text: String,
     /// Kennungen der Bilder in Anzeigereihenfolge.
     pub images: Vec<String>,
+    pub videos: Vec<ArchivedVideo>,
 }
 
 /// Ein Bild aus dem Chat; der Inhalt liegt als sqlar-Eintrag `images/<id>`.
@@ -183,6 +186,7 @@ impl ChannelArchive {
             for statement in SCHEMA.iter().chain(&timeline::SCHEMA) {
                 c.execute(statement, &[])?;
             }
+            c.execute(videos::SCHEMA, &[])?;
             timeline::add_tag_columns(c)?;
             c.execute(&format!("PRAGMA application_id={APPLICATION_ID}"), &[])?;
             c.execute(&format!("PRAGMA user_version={SCHEMA_VERSION}"), &[])
@@ -212,6 +216,7 @@ impl ChannelArchive {
         author_name: &str,
         text: &str,
         images: &[String],
+        videos: &[ArchivedVideo],
     ) -> Result<ArchivedMessage, StorageError> {
         for image in images {
             check_id(image)?;
@@ -228,6 +233,7 @@ impl ChannelArchive {
                     author_name: author_name.to_owned(),
                     text: text.to_owned(),
                     images: images.to_vec(),
+                    videos: videos.to_vec(),
                 },
             )?;
             Ok(seq)
@@ -239,6 +245,7 @@ impl ChannelArchive {
             author_name: author_name.to_owned(),
             text: text.to_owned(),
             images: images.to_vec(),
+            videos: videos.to_vec(),
         })
     }
 
@@ -781,7 +788,7 @@ fn insert_message(c: &Connection, verb: &str, m: &ArchivedMessage) -> Result<(),
             &[param::int(m.seq), param::int(position), param::text(image)],
         )?;
     }
-    Ok(())
+    videos::attach(c, videos::Place::Message(m.seq), &m.videos)
 }
 
 fn message(c: &Connection, row: &Row) -> Result<ArchivedMessage, StorageError> {
@@ -803,6 +810,7 @@ fn message(c: &Connection, row: &Row) -> Result<ArchivedMessage, StorageError> {
         author_name: row.text(3)?.to_owned(),
         text: row.text(4)?.to_owned(),
         images,
+        videos: videos::of(c, videos::Place::Message(seq))?,
     })
 }
 

@@ -20,7 +20,7 @@ ui_chat:
   unseen_one: 1 nova mensagem
   unseen_many: "%{count} novas mensagens"
   write: Escreva uma mensagem …
-  send_image: Enviar imagem
+  send_media: "Enviar imagem ou vídeo"
   new: Novo
   react: Reagir
   close_conversation: Fechar conversa
@@ -43,7 +43,7 @@ ui_posts:
   react: Reagir
 ui_timeline:
   whats_new: O que há de novo?
-  attach_images: Anexar imagens
+  attach_media: "Anexar imagens ou vídeos"
   thread: Thread
   loading: Carregando …
   older_posts: Posts anteriores
@@ -222,6 +222,7 @@ client:
   partner_offline: A outra pessoa não está mais online.
   poke: cutucou você
   poke_text: "cutucou você: “%{text}”"
+  title_video: "Vídeo"
 link:
   post_failed: Post não criado.
   comment_failed: Comentário não criado.
@@ -589,11 +590,12 @@ ui_approvals:
   close: "Fechar"
   header_badge: "Aprovações (%{count})"
 ui_upload:
-  sending_one: "Enviando imagem …"
-  sending_many: "Enviando imagem %{current} de %{total} …"
+  sending_one: "Enviando …"
+  sending_many: "Enviando %{current} de %{total} …"
   failed: "%{n} com falha"
+  cancel: "Cancelar envio"
 ui_transfers:
-  images: "Imagens %{done}/%{total}"
+  images: "Mídias %{done}/%{total}"
   files_one: "1 transferência"
   files_many: "%{n} transferências"
 ui_connection:
@@ -729,3 +731,13 @@ ui_profile:
 ui_server_picture:
   title: "Imagem do servidor"
   seen_by: "Todos em %{server} veem esta imagem."
+chat_videos:
+  unplayable: "O echo não consegue reproduzir este vídeo. São aceitos MP4, MOV e MKV com H.264 ou H.265."
+  too_many: "No máximo %{max} vídeos de uma vez."
+ui_clip:
+  play: "Reproduzir"
+  pause: "Pausar"
+  mute: "Desativar som"
+  unmute: "Ativar som"
+  large: "Ver em tamanho grande"
+  small: "Reduzir (Esc)"

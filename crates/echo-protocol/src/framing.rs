@@ -90,6 +90,7 @@ mod tests {
                 target: 0,
                 text: text.to_owned(),
                 images: Vec::new(),
+                videos: Vec::new(),
             },
         }
     }

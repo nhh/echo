@@ -20,7 +20,7 @@ ui_chat:
   unseen_one: 1 new message
   unseen_many: "%{count} new messages"
   write: Write a message …
-  send_image: Send image
+  send_media: "Send image or video"
   new: New
   react: React
   close_conversation: Close conversation
@@ -43,7 +43,7 @@ ui_posts:
   react: React
 ui_timeline:
   whats_new: What's new?
-  attach_images: Attach images
+  attach_media: "Attach images or videos"
   thread: Thread
   loading: Loading …
   older_posts: Older posts
@@ -222,6 +222,7 @@ client:
   partner_offline: Your conversation partner is no longer online.
   poke: pokes you
   poke_text: "pokes you: “%{text}”"
+  title_video: "Video"
 link:
   post_failed: Post not created.
   comment_failed: Comment not created.
@@ -589,11 +590,12 @@ ui_approvals:
   close: "Close"
   header_badge: "Approvals (%{count})"
 ui_upload:
-  sending_one: "Sending image …"
-  sending_many: "Sending image %{current} of %{total} …"
+  sending_one: "Sending …"
+  sending_many: "Sending %{current} of %{total} …"
   failed: "%{n} failed"
+  cancel: "Cancel sending"
 ui_transfers:
-  images: "Images %{done}/%{total}"
+  images: "Media %{done}/%{total}"
   files_one: "1 transfer"
   files_many: "%{n} transfers"
 ui_connection:
@@ -729,3 +731,13 @@ ui_profile:
 ui_server_picture:
   title: "Server picture"
   seen_by: "Everyone on %{server} sees this picture."
+chat_videos:
+  unplayable: "echo cannot play this video. Allowed are MP4, MOV and MKV with H.264 or H.265."
+  too_many: "At most %{max} videos at once."
+ui_clip:
+  play: "Play"
+  pause: "Pause"
+  mute: "Mute"
+  unmute: "Unmute"
+  large: "View large"
+  small: "Shrink (Esc)"

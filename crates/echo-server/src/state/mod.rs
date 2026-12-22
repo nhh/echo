@@ -12,6 +12,7 @@ mod files;
 mod profiles;
 mod streams;
 mod timeline;
+mod videos;
 
 pub(crate) use files::{EmojiRequest, ImageRequest, UploadRequest};
 
@@ -23,10 +24,12 @@ use std::time::Instant;
 use arc_swap::{ArcSwap, Guard};
 use echo_protocol::{
     ApprovalState, ArchiveRef, ChatImageDto, ChatMessageDto, ChatScope, DmSummary, EmojiDto,
-    Envelope, LeaveReason, Message, PasswordProof, ReactionDto, ReactorDto, Rights, Role, Wire,
-    encode,
+    Envelope, LeaveReason, Message, PasswordProof, ReactionDto, ReactorDto, Rights, Role,
+    VideoRefDto, Wire, encode,
 };
-use echo_storage::{ArchivedMessage, ArchivedReaction, ChannelArchive, StorageError};
+use echo_storage::{
+    ArchivedMessage, ArchivedReaction, ArchivedVideo, ChannelArchive, StorageError,
+};
 use parking_lot::Mutex;
 
 use crate::archives::ArchiveSet;
@@ -695,9 +698,12 @@ impl ServerState {
         target: u16,
         text: &str,
         images: &[String],
+        videos: &[VideoRefDto],
     ) {
         let clean = text.trim();
-        if clean.chars().count() > MAX_CHAT_LENGTH || (clean.is_empty() && images.is_empty()) {
+        if clean.chars().count() > MAX_CHAT_LENGTH
+            || (clean.is_empty() && images.is_empty() && videos.is_empty())
+        {
             return;
         }
         // Den Serverchat ersetzt die Timeline (echo-287). Abgewiesen wird vor
@@ -715,7 +721,8 @@ impl ServerState {
         let held = inner
             .held_images
             .take(from.id(), scope, target, images, Wire::MAX_CHAT_IMAGES);
-        if clean.is_empty() && held.is_empty() {
+        let videos = videos::resolve(&inner, videos);
+        if clean.is_empty() && held.is_empty() && videos.is_empty() {
             return;
         }
         let channel = held.first().map_or_else(|| from.channel(), |h| h.channel);
@@ -728,7 +735,7 @@ impl ServerState {
             return;
         };
         let ids: Vec<String> = held.into_iter().map(|h| h.id).collect();
-        if let Err(error) = publish(&route, from, clean, &ids) {
+        if let Err(error) = publish(&route, from, clean, &ids, &videos) {
             self.log(&format!("Chat nicht gespeichert: {error}"));
         }
     }
@@ -1294,6 +1301,7 @@ fn publish(
     from: &Client,
     text: &str,
     images: &[String],
+    videos: &[ArchivedVideo],
 ) -> Result<(), StorageError> {
     let message = route.archive.append(
         ticks::unix_millis_now(),
@@ -1301,6 +1309,7 @@ fn publish(
         &from.name(),
         text,
         images,
+        videos,
     )?;
     // Eine neue Nachricht hat noch keine Reaktionen.
     let dto = to_dto(&route.archive, &message, Vec::new());
@@ -1356,6 +1365,7 @@ fn to_dto(
         author_name: message.author_name.clone(),
         text: message.text.clone(),
         images: image_dtos(store, &message.images),
+        videos: videos::dtos(&message.videos),
         reactions,
     }
 }

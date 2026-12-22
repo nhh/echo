@@ -20,6 +20,7 @@ use gpui_kit::{
 use time::{OffsetDateTime, UtcOffset};
 
 use super::chat::linked_text;
+use super::clip;
 use super::emoji_picker::EmojiPicker;
 use super::image_cache;
 use super::image_grid;
@@ -54,6 +55,9 @@ const COMMENT_STACK_GAP: f32 = 6.0;
 const COMMENT_AVATAR_GAP: f32 = 8.0;
 /// Bilder im Kommentar bleiben kleiner als im Post (echo-293).
 const COMMENT_IMAGES_W: f32 = 320.0;
+/// Videos stehen hoeher als Bilder: vom Telefon kommen sie meist hochkant.
+const POST_VIDEO_BOUNDS: (f32, f32) = (POST_IMAGES_W, 440.0);
+const COMMENT_VIDEO_BOUNDS: (f32, f32) = (COMMENT_IMAGES_W, 320.0);
 /// Abstand zwischen Kopf, Text, Bildern und Reaktionen eines Posts.
 const POST_GAP: f32 = 10.0;
 
@@ -81,6 +85,9 @@ pub(super) struct PostActions {
 
 /// Was zum Zeichnen gebraucht wird, ausser dem Post selbst.
 pub(super) struct Look<'a> {
+    /// Unterscheidet Timeline und Thread: beide zeigen denselben Post, ein
+    /// Video spielt nur dort, wo es gestartet wurde.
+    pub(super) place: &'static str,
     pub(super) client: &'a Client,
     pub(super) picker: &'a Entity<EmojiPicker>,
     /// Fuer welches Ziel der Picker offen ist.
@@ -214,6 +221,14 @@ pub(super) fn post_body(
                 cx,
             ))
         })
+        .when(!post.videos.is_empty(), |col| {
+            col.child(clip::frames(
+                &format!("{}post-{id}", look.place),
+                &post.videos,
+                POST_VIDEO_BOUNDS,
+                cx,
+            ))
+        })
         .child(reactions((id, 0), &post.reactions, look, actions, cx))
         .into_any_element()
 }
@@ -296,6 +311,19 @@ pub(super) fn comment(
                         actions,
                         cx,
                     )))
+                })
+                .when(!comment.videos.is_empty(), |col| {
+                    col.child(
+                        div()
+                            .w_full()
+                            .max_w(px(COMMENT_IMAGES_W))
+                            .child(clip::frames(
+                                &format!("{}comment-{id}", look.place),
+                                &comment.videos,
+                                COMMENT_VIDEO_BOUNDS,
+                                cx,
+                            )),
+                    )
                 })
                 .child(meta),
         )

@@ -3,12 +3,12 @@
 
 use crate::chat::unix_millis;
 
-use echo_protocol::{ChatMessageDto, Envelope, LeaveReason, Message, ReactionDto};
-use echo_storage::{ArchivedImage, ArchivedMessage, ArchivedReaction};
+use echo_protocol::{ChatMessageDto, Envelope, LeaveReason, Message, ReactionDto, VideoDto};
+use echo_storage::{ArchivedImage, ArchivedMessage, ArchivedReaction, ArchivedVideo};
 
 use super::Session;
 use crate::chat::{
-    ChatArchive, ChatImage, ChatLine, ChatScope, CustomEmoji, Reaction, group_reactions,
+    ChatArchive, ChatImage, ChatLine, ChatScope, ChatVideo, CustomEmoji, Reaction, group_reactions,
 };
 use crate::events::EventKind;
 use crate::mirror::Entry;
@@ -500,6 +500,7 @@ impl Session {
                     size: i.size,
                 })
                 .collect(),
+            videos: message.videos.iter().cloned().map(chat_video).collect(),
             seq: message.seq,
             reactions: self.reactions(&entry.reactions),
         }
@@ -591,6 +592,30 @@ fn is_contiguous(entries: &[Entry], before: i64) -> bool {
     }
 }
 
+fn archived_video(dto: VideoDto) -> ArchivedVideo {
+    ArchivedVideo {
+        file_id: dto.file_id,
+        name: dto.name,
+        size: dto.size,
+        width: dto.width,
+        height: dto.height,
+        duration_ms: dto.duration_ms,
+        poster: dto.poster,
+    }
+}
+
+fn chat_video(stored: ArchivedVideo) -> ChatVideo {
+    ChatVideo::from(VideoDto {
+        file_id: stored.file_id,
+        name: stored.name,
+        size: stored.size,
+        width: stored.width,
+        height: stored.height,
+        duration_ms: stored.duration_ms,
+        poster: stored.poster,
+    })
+}
+
 fn entry(message: &ChatMessageDto) -> Entry {
     Entry {
         message: ArchivedMessage {
@@ -600,6 +625,7 @@ fn entry(message: &ChatMessageDto) -> Entry {
             author_name: message.author_name.clone(),
             text: message.text.clone(),
             images: message.images.iter().map(|i| i.id.clone()).collect(),
+            videos: message.videos.iter().cloned().map(archived_video).collect(),
         },
         images: message
             .images
@@ -629,6 +655,7 @@ mod tests {
             author_name: "A".into(),
             text: String::new(),
             images: Vec::new(),
+            videos: Vec::new(),
             reactions: Vec::new(),
         })
     }

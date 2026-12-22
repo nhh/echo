@@ -143,8 +143,8 @@ impl ClientView {
         cx.notify();
     }
 
-    fn attach_images(window: &mut Window, cx: &mut Context<Self>) {
-        let picked = cx.prompt_for_paths(image_prompt_options());
+    fn attach_media(window: &mut Window, cx: &mut Context<Self>) {
+        let picked = cx.prompt_for_paths(media_prompt_options());
         cx.spawn_in(window, async move |this, cx| {
             if let Ok(Ok(Some(paths))) = picked.await {
                 let _ = this.update(cx, |v, cx| {
@@ -178,6 +178,7 @@ pub(super) fn render(
     let weak = cx.entity().downgrade();
     let actions = actions(&weak);
     let look = Look {
+        place: "",
         client: &view.client,
         picker: &view.timeline_ui.picker,
         picking: view.timeline_ui.picking,
@@ -404,7 +405,17 @@ fn composer(view: &ClientView, cx: &mut Context<ClientView>) -> AnyElement {
         .when(!ui.attached.is_empty(), |col| col.child(chips))
         .when_some(
             view.client.upload_progress(UploadTarget::Post),
-            |col, progress| col.child(upload_progress::render("post-upload", progress, cx)),
+            |col, progress| {
+                col.child(upload_progress::render(
+                    "post-upload",
+                    progress,
+                    cx.listener(|v, _, _, cx| {
+                        v.client.cancel_uploads(UploadTarget::Post);
+                        cx.notify();
+                    }),
+                    cx,
+                ))
+            },
         )
         .child(
             h_flex()
@@ -413,9 +424,9 @@ fn composer(view: &ClientView, cx: &mut Context<ClientView>) -> AnyElement {
                     Button::new("post-attach")
                         .ghost()
                         .icon(IconName::ImagePlus)
-                        .tooltip(t!("ui_timeline.attach_images"))
+                        .tooltip(t!("ui_timeline.attach_media"))
                         .on_click(
-                            cx.listener(|_, _, window, cx| ClientView::attach_images(window, cx)),
+                            cx.listener(|_, _, window, cx| ClientView::attach_media(window, cx)),
                         ),
                 )
                 .child(tag_button(view, cx))
@@ -541,8 +552,8 @@ impl ThreadPane {
         cx.notify();
     }
 
-    fn attach_images(window: &mut Window, cx: &mut Context<Self>) {
-        let picked = cx.prompt_for_paths(image_prompt_options());
+    fn attach_media(window: &mut Window, cx: &mut Context<Self>) {
+        let picked = cx.prompt_for_paths(media_prompt_options());
         cx.spawn_in(window, async move |this, cx| {
             if let Ok(Ok(Some(paths))) = picked.await {
                 let _ = this.update(cx, |this, cx| {
@@ -581,7 +592,18 @@ impl ThreadPane {
                     .read(cx)
                     .client
                     .upload_progress(UploadTarget::Comment(self.post)),
-                |col, progress| col.child(upload_progress::render("comment-upload", progress, cx)),
+                |col, progress| {
+                    col.child(upload_progress::render(
+                        "comment-upload",
+                        progress,
+                        cx.listener(|this, _, _, cx| {
+                            let target = UploadTarget::Comment(this.post);
+                            this.view.update(cx, |v, _| v.client.cancel_uploads(target));
+                            cx.notify();
+                        }),
+                        cx,
+                    ))
+                },
             )
             .child(
                 h_flex()
@@ -590,9 +612,9 @@ impl ThreadPane {
                         Button::new("comment-attach")
                             .ghost()
                             .icon(IconName::ImagePlus)
-                            .tooltip(t!("ui_timeline.attach_images"))
+                            .tooltip(t!("ui_timeline.attach_media"))
                             .on_click(
-                                cx.listener(|_, _, window, cx| Self::attach_images(window, cx)),
+                                cx.listener(|_, _, window, cx| Self::attach_media(window, cx)),
                             ),
                     )
                     .child(div().flex_1())
@@ -642,6 +664,7 @@ impl Render for ThreadPane {
                 .into_any_element();
         };
         let look = Look {
+            place: "thread-",
             client: &view.client,
             picker: &self.picker,
             picking: self.picking,
@@ -679,12 +702,12 @@ impl Render for ThreadPane {
     }
 }
 
-fn image_prompt_options() -> PathPromptOptions {
+fn media_prompt_options() -> PathPromptOptions {
     PathPromptOptions {
         files: true,
         directories: false,
         multiple: true,
-        prompt: Some(t!("ui_timeline.attach_images").into()),
+        prompt: Some(t!("ui_timeline.attach_media").into()),
     }
 }
 

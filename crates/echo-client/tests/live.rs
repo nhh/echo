@@ -436,9 +436,9 @@ fn chat_images_arrive_as_one_message_and_a_refused_one_reports_its_file() {
         sending(images[1].clone()),
     ];
     let handles: Vec<_> = album.iter().map(|(_, t)| t.clone()).collect();
-    link.perform(Action::SendImages {
+    link.perform(Action::SendMedia {
         target: ChatTarget::Channel,
-        images: album,
+        media: album,
     });
     let error = event(&mut link, |k| match k {
         EventKind::Error(e) => Some(echo_client::texts::failure(e)),
@@ -506,4 +506,113 @@ fn a_folder_goes_up_with_its_subfolders() {
     for t in upload(&mut link) {
         assert!(matches!(settled(&t), TransferState::Failed(_)));
     }
+}
+
+fn film(name: &str) -> std::path::PathBuf {
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../echo-media/tests/fixtures/video")
+        .join(name)
+}
+
+/// Der ganze Weg eines Videos (echo-386): Alice schickt es in den Kanal, es
+/// liegt im Dateibereich, und Bob spielt es von dort ab, bis die Datei weg
+/// ist.
+#[test]
+fn a_video_is_sent_linked_and_played_from_the_file_area() {
+    use echo_client::cinema::{CinemaPictureClock, NoCinemaAudio};
+    use echo_client::clip::{Clip, ClipPlayer as _, LiveClips};
+    use echo_client::files::{Direction, TransferState, Transfers};
+    echo_client::locale::set("de");
+    let setup = Setup::new();
+    let (alice, _a) = setup.client();
+    let (bob, _b) = setup.client();
+    let (mut from, mut to) = (setup.link(&alice), setup.link(&bob));
+    connect(&mut from, &setup.address(), "Alice");
+    connect(&mut to, &setup.address(), "Bob");
+    let mut transfers = Transfers::default();
+    let up = transfers.add(Direction::Up, "quer.mp4");
+    from.perform(Action::SendMedia {
+        target: ChatTarget::Channel,
+        media: vec![(film("quer.mp4"), up.clone())],
+    });
+    let line = event(&mut to, |k| match k {
+        EventKind::Chat(chat) if !chat.videos.is_empty() => Some(chat.clone()),
+        _ => None,
+    });
+    assert_eq!(settled(&up), TransferState::Done);
+    let video = line.videos[0].clone();
+    assert_eq!(video.name, "quer.mp4");
+    assert!(video.poster.is_some() && video.duration_ms > 0);
+
+    let mut player = LiveClips::new(
+        bob.session.clone(),
+        Arc::new(NoCinemaAudio),
+        CinemaPictureClock::new(),
+        echo_client::voice::WakeCell::new(),
+    );
+    let clip = Clip {
+        place: "chat".into(),
+        video: video.clone(),
+    };
+    player.open(clip.clone(), Duration::ZERO);
+    let deadline = Instant::now() + TIMEOUT;
+    while !player.state().is_some_and(|s| s.ended) {
+        assert!(Instant::now() < deadline, "{:?}", player.state());
+        assert_eq!(player.poll(), None);
+        std::thread::sleep(POLL);
+    }
+    assert!(player.picture().is_some());
+
+    from.perform(Action::DeleteFile(video.file_id));
+    event(&mut to, |k| {
+        matches!(k, EventKind::FilesChanged).then_some(())
+    });
+    player.open(clip, Duration::ZERO);
+    let error = loop {
+        if let Some(error) = player.poll() {
+            break error;
+        }
+        assert!(Instant::now() < deadline + TIMEOUT, "kein Fehler");
+        std::thread::sleep(POLL);
+    };
+    assert!(!error.is_empty() && player.clip().is_none());
+}
+
+/// Was echo nicht abspielen kann, geht gar nicht erst hoch, und ein Post
+/// ohne Text entsteht dann nicht.
+#[test]
+fn an_unplayable_video_is_refused_and_leaves_no_post() {
+    use echo_client::files::{Direction, TransferState, Transfers};
+    echo_client::locale::set("de");
+    let setup = Setup::new();
+    let (started, dir) = setup.client();
+    let mut link = setup.link(&started);
+    connect(&mut link, &setup.address(), "Alice");
+    let broken = dir.path().join("kaputt.webm");
+    std::fs::write(&broken, "kein Video").unwrap();
+    let mut transfers = Transfers::default();
+    let mut post = |link: &mut LiveLink, path: &std::path::Path, text: &str| {
+        let transfer = transfers.add(Direction::Up, "video");
+        link.perform(Action::CreatePost {
+            text: text.into(),
+            channel: 0,
+            media: vec![(path.to_owned(), transfer.clone())],
+        });
+        settled(&transfer)
+    };
+    let refused = post(&mut link, &broken, "");
+    assert!(
+        matches!(&refused, TransferState::Failed(e) if e.contains("H.264")),
+        "{refused:?}"
+    );
+    let sent = post(&mut link, &film("hochkant.mp4"), "Vom Telefon");
+    assert_eq!(sent, TransferState::Done);
+    link.perform(Action::LoadPosts { before: 0 });
+    let posts = event(&mut link, |k| match k {
+        EventKind::Posts { posts, .. } => Some(posts.clone()),
+        _ => None,
+    });
+    assert_eq!(posts.len(), 1, "{posts:?}");
+    let video = &posts[0].videos[0];
+    assert!(video.height > video.width, "hochkant bleibt hochkant");
 }

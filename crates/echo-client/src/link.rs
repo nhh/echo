@@ -5,19 +5,20 @@
 //! Aufzeichnung. So blockiert der Frame nie auf dem Netz: Aktionen laufen
 //! als Task, ihr Ergebnis kommt als Ereignis zurueck.
 
+mod uploads;
+
 use std::collections::VecDeque;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::{Arc, mpsc};
 use std::time::Duration;
 
 use echo_core::{
-    AvatarChange, ChannelDraft, ChannelUpdate, ChatArchive, ChatLine, ConnectOptions,
+    Attachments, AvatarChange, ChannelDraft, ChannelUpdate, ChatArchive, ChatLine, ConnectOptions,
     ConnectionState, EventKind, Failure, LinkSample, ServerSnapshot, Session,
 };
-use echo_protocol::{ChatScope, ProfilePart, Role};
+use echo_protocol::{ProfilePart, Role};
 use rust_i18n::t;
 
-use crate::chat_images::check_image;
 use crate::files::{Transfer, TransferState};
 
 /// Wohin eine Chatnachricht geht.
@@ -42,13 +43,13 @@ pub enum Action {
         target: ChatTarget,
         text: String,
     },
-    /// Bilder als eine Nachricht in den Chat (echo-345); geprueft und
+    /// Bilder und Videos als eine Nachricht in den Chat (echo-345); geprueft und
     /// hochgeladen wird im Hintergrund, eins nach dem anderen.
-    SendImages {
+    SendMedia {
         target: ChatTarget,
-        /// Je Bild sein Upload, fertig erst mit der Nachricht, damit die
+        /// Je Datei ihr Upload, fertig erst mit der Nachricht, damit die
         /// Eingabe so lange "wird gesendet" zeigt.
-        images: Vec<(PathBuf, Transfer)>,
+        media: Vec<(PathBuf, Transfer)>,
     },
     /// Ein Ordner des Dateibereichs; kommt als `EventKind::Files`.
     LoadFiles {
@@ -93,18 +94,19 @@ pub enum Action {
     LoadPosts {
         before: i64,
     },
-    /// Ein Post mit Bildern; die Bilder gehen nach dem Text hoch.
+    /// Ein Post mit Bildern und Videos; Videos gehen vor dem Text hoch,
+    /// Bilder danach.
     CreatePost {
         text: String,
         /// Der Kanal als Tag (echo-295), 0 ohne.
         channel: u64,
-        images: Vec<(PathBuf, Transfer)>,
+        media: Vec<(PathBuf, Transfer)>,
     },
-    /// Ein Kommentar mit Bildern (echo-293); wie beim Post folgen sie dem Text.
+    /// Ein Kommentar mit Bildern und Videos (echo-293), wie beim Post.
     CommentPost {
         post: i64,
         text: String,
-        images: Vec<(PathBuf, Transfer)>,
+        media: Vec<(PathBuf, Transfer)>,
     },
     DeletePost(i64),
     DeleteComment(i64),
@@ -215,7 +217,7 @@ impl Action {
     fn is_content(&self) -> bool {
         matches!(
             self,
-            Action::SendImages { .. }
+            Action::SendMedia { .. }
                 | Action::React { .. }
                 | Action::LoadPosts { .. }
                 | Action::CreatePost { .. }
@@ -331,112 +333,6 @@ impl LiveLink {
         });
     }
 
-    /// Prueft die Bilder, legt den Post an und laedt sie danach hoch.
-    fn create_post(&self, text: String, channel: u64, images: Vec<(PathBuf, Transfer)>) {
-        let session = self.session.clone();
-        let failures = self.failures.clone();
-        self.runtime.spawn(async move {
-            let images = check_post_images(&failures, images).await;
-            match session.create_post(&text, channel).await {
-                Ok(post) => upload_post_images(&session, &failures, (post, 0), images).await,
-                Err(_) => fail_all(&images, &t!("link.post_failed")),
-            }
-        });
-    }
-
-    /// Prueft die Bilder vor dem Anlegen: ohne Text und ohne gueltiges Bild
-    /// entstuende ein leerer Kommentar, der fuer alle stehen bliebe (echo-293).
-    fn comment_post(&self, post: i64, text: String, images: Vec<(PathBuf, Transfer)>) {
-        let session = self.session.clone();
-        let failures = self.failures.clone();
-        self.runtime.spawn(async move {
-            let images = check_post_images(&failures, images).await;
-            if text.trim().is_empty() && images.is_empty() {
-                return;
-            }
-            match session.comment_post(post, &text).await {
-                Ok(comment) => {
-                    upload_post_images(&session, &failures, (post, comment), images).await;
-                }
-                Err(_) => fail_all(&images, &t!("link.comment_failed")),
-            }
-        });
-    }
-
-    /// Misst das Bild abseits der UI und laedt es als Emoji hoch.
-    fn upload_emoji(&self, name: String, path: PathBuf, transfer: Transfer) {
-        let session = self.session.clone();
-        let failures = self.failures.clone();
-        self.runtime.spawn(async move {
-            let checked = {
-                let path = path.clone();
-                tokio::task::spawn_blocking(move || check_image(&path)).await
-            };
-            let outcome = match checked {
-                Ok(Ok(size)) => {
-                    transfer.set_state(TransferState::Running);
-                    session
-                        .upload_emoji(&name, &path, size, &transfer.progress)
-                        .await
-                        .map_err(|e| crate::texts::transfer_error(&e))
-                }
-                Ok(Err(refusal)) => Err(refusal.to_string()),
-                Err(e) => Err(e.to_string()),
-            };
-            match outcome {
-                Ok(()) => transfer.set_state(TransferState::Done),
-                Err(e) => {
-                    transfer.set_state(TransferState::Failed(e.clone()));
-                    let _ = failures.send(EventKind::Error(Failure::Text(format!(":{name}: {e}"))));
-                }
-            }
-        });
-    }
-
-    /// Laedt die Bilder einer Nachricht nacheinander hoch und schickt dann
-    /// die eine Nachricht mit allen, die angekommen sind (echo-345). Erst
-    /// danach gelten sie als fertig, damit "wird gesendet" so lange steht,
-    /// bis die Nachricht im Verlauf erscheinen kann.
-    fn send_images(&self, target: ChatTarget, images: Vec<(PathBuf, Transfer)>) {
-        let session = self.session.clone();
-        let failures = self.failures.clone();
-        self.runtime.spawn(async move {
-            let images = check_post_images(&failures, images).await;
-            let (scope, to) = match target {
-                ChatTarget::Channel => (ChatScope::Channel, 0),
-                ChatTarget::Client(id) => (ChatScope::Private, id),
-            };
-            let mut uploaded = Vec::with_capacity(images.len());
-            for (path, transfer, size) in images {
-                transfer.set_state(TransferState::Running);
-                match session
-                    .send_image(scope, to, &path, size, &transfer.progress)
-                    .await
-                {
-                    Ok(id) => uploaded.push((id, path, transfer)),
-                    Err(e) => {
-                        let reason = crate::texts::transfer_error(&e);
-                        report_failure(&failures, &path, &transfer, &reason);
-                    }
-                }
-            }
-            if uploaded.is_empty() {
-                return;
-            }
-            let ids: Vec<String> = uploaded.iter().map(|(id, _, _)| id.clone()).collect();
-            let sent = match target {
-                ChatTarget::Channel => session.send_channel_message("", &ids).await,
-                ChatTarget::Client(id) => session.send_private_message(id, "", &ids).await,
-            };
-            for (_, path, transfer) in uploaded {
-                match &sent {
-                    Ok(()) => transfer.set_state(TransferState::Done),
-                    Err(e) => report_failure(&failures, &path, &transfer, &e.to_string()),
-                }
-            }
-        });
-    }
-
     /// Faehrt eine Anfrage im Hintergrund. Ihr Fehler steht schon als
     /// `EventKind::Error` in der Queue der Session; das `Result` hier ist
     /// nur fuer Aufrufer, die warten.
@@ -479,7 +375,7 @@ impl LiveLink {
     /// Chatbilder, aelterer Verlauf und der Dateibereich.
     fn perform_content(&self, action: Action) {
         match action {
-            Action::SendImages { target, images } => self.send_images(target, images),
+            Action::SendMedia { target, media } => self.send_media(target, media),
             Action::React {
                 archive,
                 seq,
@@ -497,9 +393,9 @@ impl LiveLink {
             Action::CreatePost {
                 text,
                 channel,
-                images,
-            } => self.create_post(text, channel, images),
-            Action::CommentPost { post, text, images } => self.comment_post(post, text, images),
+                media,
+            } => self.create_post(text, channel, media),
+            Action::CommentPost { post, text, media } => self.comment_post(post, text, media),
             Action::DeletePost(post) => {
                 self.spawn(move |s| async move { s.delete_post(post).await });
             }
@@ -603,9 +499,10 @@ impl Link for LiveLink {
                 self.spawn(|s| async move { s.join_channel(channel, password).await });
             }
             Action::SendChat { target, text } => self.spawn(|s| async move {
+                let none = Attachments::default();
                 match target {
-                    ChatTarget::Channel => s.send_channel_message(&text, &[]).await,
-                    ChatTarget::Client(id) => s.send_private_message(id, &text, &[]).await,
+                    ChatTarget::Channel => s.send_channel_message(&text, &none).await,
+                    ChatTarget::Client(id) => s.send_private_message(id, &text, &none).await,
                 }
             }),
             Action::SetInputMuted(muted) => {
@@ -716,72 +613,4 @@ async fn queued<F>(
         Ok(()) => TransferState::Done,
         Err(e) => TransferState::Failed(crate::texts::transfer_error(&e)),
     });
-}
-
-fn fail_all(images: &[CheckedImage], reason: &str) {
-    for (_, transfer, _) in images {
-        transfer.set_state(TransferState::Failed(reason.into()));
-    }
-}
-
-/// Ein geprueftes Bild mit seinen Massen, bereit zum Hochladen.
-type CheckedImage = (PathBuf, Transfer, (u32, u32));
-
-/// Prueft jedes Bild abseits der UI; was kein Bild ist, wird als
-/// gescheitert gemeldet und faellt heraus.
-async fn check_post_images(
-    failures: &mpsc::Sender<EventKind>,
-    images: Vec<(PathBuf, Transfer)>,
-) -> Vec<CheckedImage> {
-    let mut checked = Vec::with_capacity(images.len());
-    for (path, transfer) in images {
-        let outcome = match tokio::task::spawn_blocking({
-            let path = path.clone();
-            move || check_image(&path)
-        })
-        .await
-        {
-            Ok(Ok(size)) => Ok(size),
-            Ok(Err(refusal)) => Err(refusal.to_string()),
-            Err(e) => Err(e.to_string()),
-        };
-        match outcome {
-            Ok(size) => checked.push((path, transfer, size)),
-            Err(e) => report_failure(failures, &path, &transfer, &e),
-        }
-    }
-    checked
-}
-
-/// Laedt gepruefte Bilder eines Posts (`comment` 0) oder Kommentars der
-/// Reihe nach hoch.
-async fn upload_post_images(
-    session: &Session,
-    failures: &mpsc::Sender<EventKind>,
-    target: (i64, i64),
-    images: Vec<CheckedImage>,
-) {
-    for (path, transfer, size) in images {
-        transfer.set_state(TransferState::Running);
-        match session
-            .upload_post_image(target, &path, size, &transfer.progress)
-            .await
-        {
-            Ok(()) => transfer.set_state(TransferState::Done),
-            Err(e) => report_failure(
-                failures,
-                &path,
-                &transfer,
-                &crate::texts::transfer_error(&e),
-            ),
-        }
-    }
-}
-
-fn report_failure(failures: &mpsc::Sender<EventKind>, path: &Path, transfer: &Transfer, e: &str) {
-    transfer.set_state(TransferState::Failed(e.to_owned()));
-    let _ = failures.send(EventKind::Error(Failure::Text(format!(
-        "„{}“: {e}",
-        path.file_name().unwrap_or_default().to_string_lossy()
-    ))));
 }
