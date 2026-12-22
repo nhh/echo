@@ -2,6 +2,34 @@
 
 All notable changes to **echo** are documented in this file.
 
+## v0.13.0 — 2026-12-23
+
+Videos in chat and timeline, played right where they were posted. **Wire version is now `40`.** Server and clients have to be updated together; clients from v0.12.x cannot connect to a v0.13.0 server and the other way round.
+
+### TL;DR
+
+- **Videos:** send them in chat, posts and comments, and play them in place or across the whole window.
+- **Cinema:** movies with an Opus audio track now have sound.
+
+### Summary of Changes
+
+- **Videos (`client`, `ui`, `server`)**
+  - Pick, paste or drop up to 10 videos per message. They go into the shared file area in the background; the message links them with a still picture and the length (echo-386).
+  - The player has a seek bar, volume and a large view with keys: space, arrow keys and Esc. One video plays at a time, and it stops when it is out of sight (echo-386).
+  - MP4, MOV and MKV with H.264 or H.265 work, including upright phone videos. Anything else is refused before the upload (echo-386).
+  - Deleting the file in the file area ends the video; the message stays (echo-386).
+  - Running uploads of images and videos can be cancelled (echo-386).
+- **Cinema (`video`)**
+  - Movies with an Opus audio track are no longer silent (echo-387).
+
+**Upgrading a server:** make a backup first.
+
+### Screenshots
+
+| Playing in chat | In the timeline |
+| :---: | :---: |
+| ![A video playing in the chat](docs/changelog/v0.13.0/video-chat.png) | ![Post with a video in the timeline](docs/changelog/v0.13.0/video-timeline.png) |
+
 ## v0.12.0 — 2026-12-22
 
 The host keeps control of their movie, and the whole server shares one file area. **Wire version is now `39`.** Server and clients have to be updated together; clients from v0.11.x cannot connect to a v0.12.0 server and the other way round.
