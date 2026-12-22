@@ -194,6 +194,8 @@ ui_person_menu:
   kick_channel_menu: Aus dem Kanal werfen …
   kick_server_menu: Vom Server werfen …
   ban_menu: Bannen …
+  remove_picture: "Profilbild entfernen"
+  remove_bio: "Profiltext entfernen"
 client:
   connecting: Verbinde …
   status_online: Verbunden · %{online} online
@@ -677,3 +679,29 @@ update:
   error_checksum: "Die Datei stimmt nicht mit ihrer Prüfsumme überein und wurde verworfen."
   error_replace: "Die laufende Datei ließ sich nicht ersetzen: %{detail}"
   error_io: "Dateifehler: %{detail}"
+profile:
+  online: "Online"
+  online_since: "Online · seit %{span}"
+  away: "Abwesend"
+  away_message: "Abwesend · %{message}"
+  offline: "Offline"
+  last_seen: "Zuletzt online: %{when}"
+  minute: "einer Minute"
+  minutes: "%{count} Minuten"
+  hour: "einer Stunde"
+  hours: "%{count} Stunden"
+  day: "einem Tag"
+  days: "%{count} Tagen"
+ui_profile:
+  title: "Dein Profil"
+  only_here: "Gilt nur auf %{server}."
+  picture: "Profilbild"
+  choose: "Bild wählen …"
+  remove: "Bild entfernen"
+  crop_hint: "Wird mittig rund zugeschnitten."
+  color: "Profilfarbe"
+  about: "Über mich"
+  preview: "So sehen dich andere"
+  cancel: "Abbrechen"
+  apply: "Übernehmen"
+  load_failed: "Das Profil ließ sich nicht laden."

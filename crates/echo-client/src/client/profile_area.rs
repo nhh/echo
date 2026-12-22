@@ -2,13 +2,14 @@
 //! fremde aufraeumen. Steht neben `client.rs`; es sind dieselben Felder.
 
 use std::path::PathBuf;
-use std::time::Instant;
+use std::time::{Instant, SystemTime};
 
 use echo_core::{AvatarChange, ChatImageLoader, EventKind};
 use echo_protocol::ProfilePart;
 
 use super::Client;
 use crate::link::Action;
+use crate::profile_card::{CardInfo, Clock};
 use crate::profiles::ProfilesModel;
 
 /// Wohin vorbereitete Profilbilder kommen, bis sie hochgeladen sind.
@@ -32,6 +33,23 @@ impl Client {
             self.link
                 .perform(Action::LoadProfile(fingerprint.to_owned()));
         }
+    }
+
+    /// Was die Karte zu einer Person zeigt; `name` gilt nur fuer jemanden,
+    /// den weder Baum noch Profil kennen.
+    #[must_use]
+    pub fn card_info(&self, key: &str, name: &str) -> CardInfo {
+        let clock = Clock {
+            now: SystemTime::now(),
+            offset: self.offset,
+        };
+        CardInfo::new(
+            (key, name),
+            &self.link.snapshot(),
+            self.profiles.profile(key),
+            self.profiles.is_loading(key),
+            clock,
+        )
     }
 
     pub fn save_profile(&mut self, color: Option<[u8; 3]>, bio: String, avatar: AvatarChange) {

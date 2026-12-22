@@ -29,6 +29,8 @@ mod people_dialog;
 mod person_menu;
 pub(crate) mod portraits;
 mod posts;
+mod profile_card;
+mod profile_dialog;
 mod radio_dialog;
 mod reactions;
 mod timeline;
@@ -101,6 +103,8 @@ pub enum Scene {
     Connection,
     /// Im schmalen Fenster ist der Chat-Reiter gewaehlt.
     NarrowChat,
+    /// Der Dialog "Dein Profil" ist offen.
+    OwnProfile,
     /// Der Dialog zum Andocken ist offen.
     Dock,
     /// "Kanal bearbeiten" fuer den eigenen Kanal ist offen.
@@ -352,6 +356,13 @@ impl ClientView {
                 self.show_feature(Feature::Cinema, cx);
             }
             Scene::Dock => self.open_dock(window, cx),
+            Scene::OwnProfile => {
+                // Der Dialog liest die Ansicht; die ist hier noch in Arbeit.
+                let owner = cx.entity();
+                window.defer(cx, move |window, cx| {
+                    profile_dialog::open(&owner, window, cx);
+                });
+            }
             Scene::Ban => {
                 let snapshot = self.client.snapshot();
                 if let Some(c) = snapshot

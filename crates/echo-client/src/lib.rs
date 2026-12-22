@@ -27,6 +27,7 @@ pub mod locale;
 pub mod min_delay;
 pub mod paths;
 pub mod people;
+pub mod profile_card;
 pub mod profiles;
 pub mod radio;
 pub mod screen;

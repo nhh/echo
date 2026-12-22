@@ -3,7 +3,7 @@
 //! `people::person_rights` erlaubt; die Dialoge liegen in `people_dialog`.
 
 use echo_core::ClientInfo;
-use echo_protocol::Role;
+use echo_protocol::{ProfilePart, Role};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
 use gpui_kit::{App, Context, Entity, SharedString, Window};
@@ -50,7 +50,8 @@ pub(super) fn build(
         }
     }
     if rights.moderate {
-        menu = moderation(menu.separator(), client, owner);
+        menu = profile_items(menu.separator(), client, owner, cx);
+        menu = moderation(menu, client, owner);
     }
     menu
 }
@@ -213,6 +214,43 @@ fn role_item(role: Role, id: u16, owner: &Entity<ClientView>) -> PopupMenuItem {
                 v.after_change(window, cx);
             });
         })
+}
+
+/// Bild und Text entfernen (echo-375), soweit bekannt ist, dass es sie gibt.
+fn profile_items(
+    menu: PopupMenu,
+    client: &ClientInfo,
+    owner: &Entity<ClientView>,
+    cx: &App,
+) -> PopupMenu {
+    let profiles = owner.read(cx).client().profiles();
+    let has_picture = profiles.avatar(&client.fingerprint).is_some();
+    // Ohne geladenes Profil weiss es nur der Server; entfernen schadet nicht.
+    let may_have_text = profiles
+        .profile(&client.fingerprint)
+        .is_none_or(|p| !p.bio.is_empty());
+    let item = |label: SharedString, icon, part| {
+        let (owner, who) = (owner.clone(), client.fingerprint.clone());
+        PopupMenuItem::new(label)
+            .icon(icon)
+            .danger()
+            .on_click(move |_, window, cx| {
+                owner.update(cx, |v, cx| {
+                    v.client_mut().clear_profile(who.clone(), part);
+                    v.after_change(window, cx);
+                });
+            })
+    };
+    let mut menu = menu;
+    if has_picture {
+        let label = t!("ui_person_menu.remove_picture").into();
+        menu = menu.item(item(label, IconName::ImageOff, ProfilePart::Avatar));
+    }
+    if may_have_text {
+        let label = t!("ui_person_menu.remove_bio").into();
+        menu = menu.item(item(label, IconName::Eraser, ProfilePart::Bio));
+    }
+    menu
 }
 
 fn moderation(menu: PopupMenu, client: &ClientInfo, owner: &Entity<ClientView>) -> PopupMenu {

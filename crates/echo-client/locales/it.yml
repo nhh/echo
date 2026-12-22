@@ -194,6 +194,8 @@ ui_person_menu:
   kick_channel_menu: Espelli dal canale …
   kick_server_menu: Espelli dal server …
   ban_menu: Banna …
+  remove_picture: "Rimuovi immagine del profilo"
+  remove_bio: "Rimuovi testo del profilo"
 client:
   connecting: Connessione …
   status_online: Connesso · %{online} online
@@ -677,3 +679,29 @@ update:
   error_checksum: "Il file non corrisponde al checksum ed è stato scartato."
   error_replace: "Impossibile sostituire il file in esecuzione: %{detail}"
   error_io: "Errore file: %{detail}"
+profile:
+  online: "Online"
+  online_since: "Online · da %{span}"
+  away: "Assente"
+  away_message: "Assente · %{message}"
+  offline: "Offline"
+  last_seen: "Ultimo accesso: %{when}"
+  minute: "un minuto"
+  minutes: "%{count} minuti"
+  hour: "un’ora"
+  hours: "%{count} ore"
+  day: "un giorno"
+  days: "%{count} giorni"
+ui_profile:
+  title: "Il tuo profilo"
+  only_here: "Vale solo su %{server}."
+  picture: "Immagine del profilo"
+  choose: "Scegli immagine …"
+  remove: "Rimuovi immagine"
+  crop_hint: "Viene ritagliata in un cerchio centrale."
+  color: "Colore del profilo"
+  about: "Su di me"
+  preview: "Così ti vedono gli altri"
+  cancel: "Annulla"
+  apply: "Applica"
+  load_failed: "Impossibile caricare il profilo."

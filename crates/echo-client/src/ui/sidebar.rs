@@ -10,24 +10,26 @@ use gpui_kit::component::avatar::Avatar;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::spinner::Spinner;
+use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Selectable as _, Sizable as _, StyledExt as _,
 };
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::{
-    AnyElement, Context, IntoElement, ParentElement as _, Styled as _, Window, div,
-    prelude::FluentBuilder as _,
+    AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _,
+    StatefulInteractiveElement as _, Styled as _, Window, div, prelude::FluentBuilder as _,
 };
 
 use rust_i18n::t;
 
 use super::ClientView;
 use super::layout;
+use super::profile_dialog;
 use super::user_avatar::{self, user_avatar};
 use crate::channels::{ChannelRights, top_level_rights};
 use crate::client::{Me, Presence, ServerInfo};
 use crate::dock::Edge;
-use crate::people::{may_manage_approvals, may_manage_emojis};
+use crate::people::{may_edit_profile, may_manage_approvals, may_manage_emojis};
 
 /// Was im schmalen Fenster unter den Aktionsknoepfen steckt: die gemeinsame
 /// Icon-Tableiste (Kanaele + Apps) und der Inhalt der gewaehlten App.
@@ -76,7 +78,7 @@ pub(super) fn render(
         .child(server)
         .children(narrow_tabs)
         .child(div().flex_1().min_h_0().child(middle))
-        .child(command_bar(&me, cx))
+        .child(command_bar(&me, may_edit_profile(snapshot), cx))
         .into_any_element()
 }
 
@@ -378,14 +380,27 @@ fn voice_buttons(me: &Me, cx: &mut Context<ClientView>) -> impl IntoElement {
         )
 }
 
+/// Das eigene Bild; ein Klick oeffnet das Profil (echo-375).
+fn own_picture(me: &Me, may_edit: bool, cx: &mut Context<ClientView>) -> impl IntoElement {
+    let picture = user_avatar(&me.key, &me.name, user_avatar::SMALL, cx).id("own-picture");
+    if !may_edit {
+        return picture;
+    }
+    let owner = cx.entity();
+    picture
+        .cursor_pointer()
+        .tooltip(|window, cx| Tooltip::new(t!("ui_profile.title").into_owned()).build(window, cx))
+        .on_click(move |_, window, cx| profile_dialog::open(&owner, window, cx))
+}
+
 /// Unten unter dem Baum und immer sichtbar (echo-348): wer man ist und die
 /// Knoepfe, die man im Spiel braucht. Als leicht erhabene Karte ueber den
 /// Kanaelen, damit sie vom Baum abgesetzt ist, ohne eine Linie zu ziehen.
-fn command_bar(me: &Me, cx: &mut Context<ClientView>) -> impl IntoElement {
+fn command_bar(me: &Me, may_edit: bool, cx: &mut Context<ClientView>) -> impl IntoElement {
     layout::floating_bar_slot().child(
         layout::floating_bar(cx.theme().background, cx)
             .items_center()
-            .child(user_avatar(&me.key, &me.name, user_avatar::SMALL, cx))
+            .child(own_picture(me, may_edit, cx))
             .child(identity(me, cx))
             .child(voice_buttons(me, cx)),
     )

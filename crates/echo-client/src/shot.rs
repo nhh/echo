@@ -93,6 +93,8 @@ pub enum View {
     EdgeBar,
     /// Der Dialog "Leiste am Bildschirmrand" mit den echten Bildschirmen.
     Dock,
+    /// Der Dialog "Dein Profil".
+    OwnProfile,
     /// "Kanal bearbeiten" fuer den Raid-Kanal.
     Channel,
     /// "Bannen" fuer Arthas.
@@ -149,7 +151,7 @@ pub enum View {
 const SHOT_LOADING_MS: u64 = 60_000;
 
 impl View {
-    pub const ALL: [View; 38] = [
+    pub const ALL: [View; 39] = [
         View::Chat,
         View::Disconnected,
         View::Connect,
@@ -163,6 +165,7 @@ impl View {
         View::NarrowChat,
         View::EdgeBar,
         View::Dock,
+        View::OwnProfile,
         View::Channel,
         View::Ban,
         View::Files,
@@ -206,6 +209,7 @@ impl View {
             View::NarrowChat => "schmal",
             View::EdgeBar => "leiste",
             View::Dock => "andocken",
+            View::OwnProfile => "profil",
             View::Channel => "kanal",
             View::Ban => "bannen",
             View::Files => "dateien",
@@ -265,6 +269,7 @@ impl View {
                 | View::CinemaEmpty
                 | View::NarrowChat
                 | View::EdgeBar
+                | View::OwnProfile
                 | View::Channel
                 | View::Ban
                 | View::Files
@@ -310,6 +315,7 @@ impl View {
             View::Settings => Scene::Settings,
             View::Connection => Scene::Connection,
             View::Dock => Scene::Dock,
+            View::OwnProfile => Scene::OwnProfile,
             View::Channel => Scene::Channel,
             View::Ban => Scene::Ban,
             View::Files | View::FilesLoading | View::FilesEmpty | View::DragFiles => Scene::Files,

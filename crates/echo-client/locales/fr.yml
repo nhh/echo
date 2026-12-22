@@ -194,6 +194,8 @@ ui_person_menu:
   kick_channel_menu: Expulser du salon …
   kick_server_menu: Expulser du serveur …
   ban_menu: Bannir …
+  remove_picture: "Supprimer la photo de profil"
+  remove_bio: "Supprimer le texte du profil"
 client:
   connecting: Connexion …
   status_online: Connecté · %{online} en ligne
@@ -677,3 +679,29 @@ update:
   error_checksum: "Le fichier ne correspond pas à sa somme de contrôle et a été rejeté."
   error_replace: "Impossible de remplacer le fichier en cours : %{detail}"
   error_io: "Erreur de fichier : %{detail}"
+profile:
+  online: "En ligne"
+  online_since: "En ligne · depuis %{span}"
+  away: "Absent"
+  away_message: "Absent · %{message}"
+  offline: "Hors ligne"
+  last_seen: "Dernière connexion : %{when}"
+  minute: "une minute"
+  minutes: "%{count} minutes"
+  hour: "une heure"
+  hours: "%{count} heures"
+  day: "un jour"
+  days: "%{count} jours"
+ui_profile:
+  title: "Ton profil"
+  only_here: "Valable uniquement sur %{server}."
+  picture: "Photo de profil"
+  choose: "Choisir une image …"
+  remove: "Supprimer l’image"
+  crop_hint: "Recadrée en cercle au centre."
+  color: "Couleur du profil"
+  about: "À propos de moi"
+  preview: "Ce que voient les autres"
+  cancel: "Annuler"
+  apply: "Appliquer"
+  load_failed: "Impossible de charger le profil."

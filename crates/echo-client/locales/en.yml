@@ -194,6 +194,8 @@ ui_person_menu:
   kick_channel_menu: Kick from channel …
   kick_server_menu: Kick from server …
   ban_menu: Ban …
+  remove_picture: "Remove profile picture"
+  remove_bio: "Remove profile text"
 client:
   connecting: Connecting …
   status_online: Connected · %{online} online
@@ -677,3 +679,29 @@ update:
   error_checksum: "The file does not match its checksum and was discarded."
   error_replace: "The running file could not be replaced: %{detail}"
   error_io: "File error: %{detail}"
+profile:
+  online: "Online"
+  online_since: "Online · for %{span}"
+  away: "Away"
+  away_message: "Away · %{message}"
+  offline: "Offline"
+  last_seen: "Last online: %{when}"
+  minute: "one minute"
+  minutes: "%{count} minutes"
+  hour: "one hour"
+  hours: "%{count} hours"
+  day: "one day"
+  days: "%{count} days"
+ui_profile:
+  title: "Your profile"
+  only_here: "Only applies on %{server}."
+  picture: "Profile picture"
+  choose: "Choose picture …"
+  remove: "Remove picture"
+  crop_hint: "Cropped to a centered circle."
+  color: "Profile color"
+  about: "About me"
+  preview: "How others see you"
+  cancel: "Cancel"
+  apply: "Apply"
+  load_failed: "The profile could not be loaded."

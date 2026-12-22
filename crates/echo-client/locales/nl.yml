@@ -194,6 +194,8 @@ ui_person_menu:
   kick_channel_menu: Uit kanaal zetten …
   kick_server_menu: Van server zetten …
   ban_menu: Verbannen …
+  remove_picture: "Profielfoto verwijderen"
+  remove_bio: "Profieltekst verwijderen"
 client:
   connecting: Verbinden …
   status_online: Verbonden · %{online} online
@@ -677,3 +679,29 @@ update:
   error_checksum: "Het bestand komt niet overeen met de controlesom en is verworpen."
   error_replace: "Het actieve bestand kon niet worden vervangen: %{detail}"
   error_io: "Bestandsfout: %{detail}"
+profile:
+  online: "Online"
+  online_since: "Online · sinds %{span}"
+  away: "Afwezig"
+  away_message: "Afwezig · %{message}"
+  offline: "Offline"
+  last_seen: "Laatst online: %{when}"
+  minute: "één minuut"
+  minutes: "%{count} minuten"
+  hour: "één uur"
+  hours: "%{count} uur"
+  day: "één dag"
+  days: "%{count} dagen"
+ui_profile:
+  title: "Je profiel"
+  only_here: "Geldt alleen op %{server}."
+  picture: "Profielfoto"
+  choose: "Afbeelding kiezen …"
+  remove: "Afbeelding verwijderen"
+  crop_hint: "Wordt in het midden rond bijgesneden."
+  color: "Profielkleur"
+  about: "Over mij"
+  preview: "Zo zien anderen je"
+  cancel: "Annuleren"
+  apply: "Toepassen"
+  load_failed: "Het profiel kon niet worden geladen."

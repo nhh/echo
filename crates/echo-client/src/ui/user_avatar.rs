@@ -38,18 +38,23 @@ pub(super) fn user_avatar(key: &str, name: &str, size: Pixels, cx: &App) -> Div 
     } else {
         px(0.)
     };
-    div()
-        .relative()
-        .size(size)
-        .flex_shrink_0()
-        .child(
-            div()
-                .absolute()
-                .inset(inset)
-                .rounded_full()
-                .bg(color(name, cx.theme().is_dark())),
-        )
+    circle(name, size, inset, cx)
         .children(picture.map(|path| portraits::round(path, size).absolute().inset_0()))
+}
+
+/// Nur der Farbkreis, auch wenn es ein Bild gibt.
+pub(super) fn user_circle(name: &str, size: Pixels, cx: &App) -> Div {
+    circle(name, size, px(0.), cx)
+}
+
+fn circle(name: &str, size: Pixels, inset: Pixels, cx: &App) -> Div {
+    div().relative().size(size).flex_shrink_0().child(
+        div()
+            .absolute()
+            .inset(inset)
+            .rounded_full()
+            .bg(color(name, cx.theme().is_dark())),
+    )
 }
 
 /// Dieselbe Person hat immer dieselbe Farbe.

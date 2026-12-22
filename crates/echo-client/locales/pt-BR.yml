@@ -194,6 +194,8 @@ ui_person_menu:
   kick_channel_menu: Expulsar do canal …
   kick_server_menu: Expulsar do servidor …
   ban_menu: Banir …
+  remove_picture: "Remover foto do perfil"
+  remove_bio: "Remover texto do perfil"
 client:
   connecting: Conectando …
   status_online: Conectado · %{online} online
@@ -677,3 +679,29 @@ update:
   error_checksum: "O arquivo não confere com a soma de verificação e foi descartado."
   error_replace: "Não foi possível substituir o arquivo em execução: %{detail}"
   error_io: "Erro de arquivo: %{detail}"
+profile:
+  online: "Online"
+  online_since: "Online · há %{span}"
+  away: "Ausente"
+  away_message: "Ausente · %{message}"
+  offline: "Offline"
+  last_seen: "Última vez online: %{when}"
+  minute: "um minuto"
+  minutes: "%{count} minutos"
+  hour: "uma hora"
+  hours: "%{count} horas"
+  day: "um dia"
+  days: "%{count} dias"
+ui_profile:
+  title: "Seu perfil"
+  only_here: "Vale apenas em %{server}."
+  picture: "Foto do perfil"
+  choose: "Escolher imagem …"
+  remove: "Remover imagem"
+  crop_hint: "É recortada em um círculo central."
+  color: "Cor do perfil"
+  about: "Sobre mim"
+  preview: "Como os outros veem você"
+  cancel: "Cancelar"
+  apply: "Aplicar"
+  load_failed: "Não foi possível carregar o perfil."

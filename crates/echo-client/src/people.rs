@@ -83,6 +83,12 @@ pub fn may_moderate(snapshot: &ServerSnapshot) -> bool {
     snapshot.own_role.is_some_and(Rights::may_moderate)
 }
 
+/// Ob der eigene Nutzer sein Profil auf diesem Server aendern darf.
+#[must_use]
+pub fn may_edit_profile(snapshot: &ServerSnapshot) -> bool {
+    snapshot.own_role.is_some_and(Rights::may_edit_profile)
+}
+
 /// Ob der eigene Nutzer eigene Emojis verwalten darf; dieselbe Grenze wie
 /// die Pruefung des Servers.
 #[must_use]
