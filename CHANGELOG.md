@@ -2,6 +2,45 @@
 
 All notable changes to **echo** are documented in this file.
 
+## v0.10.0 — 2026-12-22
+
+Gives everyone a face: profile pictures, a profile card on hover and next to private chats, and a dialog to edit your own profile. **Wire version is now `36`.** Server and clients have to be updated together; clients from v0.9.0 cannot connect to a v0.10.0 server and the other way round.
+
+### TL;DR
+
+- **Profile pictures:** they replace the colored circles in the server tree, chat, timeline, streams and the bar at the screen edge. Without a picture the circle stays.
+- **Profile card:** hover over a picture to see who someone is, with buttons to write or poke. In a private chat the full card stands on the right.
+- **Your profile:** click your own picture at the bottom left to set picture, color and a short text. It applies to this server only.
+
+### Summary of Changes
+
+- **Server (`server`, `protocol`)**
+  - Profiles are stored per server and announced to everyone. Existing archives are migrated on the first start; make a backup first, because older servers may not open them afterwards (echo-372).
+  - A profile picture can be changed once every 30 seconds.
+- **Profile Pictures (`client`, `ui`)**
+  - Pictures are cropped to a centered circle and scaled down on your machine before the upload. Rotation is applied, metadata such as the location is removed, and animated pictures become stills (echo-373, echo-374).
+- **Your Profile (`ui`)**
+  - The dialog shows a live preview and only saves with "Apply". If the server refuses, the dialog stays open and says why.
+  - Moderators can remove the picture or text of others in the person menu (echo-375).
+- **Profile Card (`ui`)**
+  - The small card stays open while the mouse is on the picture or the card. In the bar at the screen edge there are only pictures.
+  - A private chat names the person in the header. The full card shows the text, current channel, member since, role and the last two posts; "Show all" filters the timeline by that person. In a narrow window it opens as a dialog (echo-376).
+  - The conversation tabs name the channel and show the picture of the person.
+
+### Screenshots
+
+| Private chat | Card on hover |
+| :---: | :---: |
+| ![Private chat with the profile card on the right](docs/changelog/v0.10.0/private-desktop.png) | ![Small profile card over a picture in the chat](docs/changelog/v0.10.0/hover-desktop.png) |
+
+| Your profile | Narrow window |
+| :---: | :---: |
+| ![Dialog to edit your own profile](docs/changelog/v0.10.0/own-desktop.png) | ![The same dialog in the narrow window](docs/changelog/v0.10.0/own-mobile.png) |
+
+| Private chat, narrow | Card as a dialog |
+| :---: | :---: |
+| ![Private chat in the narrow window](docs/changelog/v0.10.0/private-mobile.png) | ![Profile card as a dialog in the narrow window](docs/changelog/v0.10.0/card-mobile.png) |
+
 ## v0.9.0 — 2026-12-22
 
 Gives the dark theme a calmer look without lines, lets you tint the background with a color of your own, and replaces the footer with a ping dot that opens a connection dialog. **Wire version stays `35`.** Only the client changes; the server can stay on v0.8.2. Install it by hand: the update dialog only appears when the wire version differs.
