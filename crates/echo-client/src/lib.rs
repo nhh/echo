@@ -21,6 +21,7 @@ pub mod dock;
 pub mod emoji;
 pub mod files;
 pub mod link;
+pub mod link_quality;
 pub mod locale;
 pub mod min_delay;
 pub mod paths;

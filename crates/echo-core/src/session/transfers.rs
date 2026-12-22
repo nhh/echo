@@ -4,6 +4,7 @@
 //! den Toast zeigt die Oberflaeche, die weiss, wozu die Uebertragung war.
 
 use std::path::Path;
+use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
 use echo_protocol::{ChatScope, ImageFormat, Message};
@@ -276,6 +277,7 @@ impl Session {
             address: live.connection.remote_address(),
             host: live.host.clone(),
             fingerprint: self.host_fingerprint(),
+            traffic: Arc::clone(&live.traffic),
         })
     }
 }

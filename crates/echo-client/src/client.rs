@@ -26,6 +26,7 @@ use crate::cinema::{Cinema, NoCinema, VideoQuality};
 use crate::dock::{BarInfo, Edge, MuteLevel, Person};
 use crate::files::{FilesModel, Transfers};
 use crate::link::{Action, ChatTarget, Link};
+use crate::link_quality::{Level, Report};
 use crate::radio::{NoRadio, Radio, RadioChoice};
 use crate::screen::{NoScreen, RenderImage, Screen, ScreenChoice};
 use crate::settings::Settings;
@@ -260,6 +261,8 @@ pub struct Client {
     offset: UtcOffset,
     away: bool,
     was_connected: bool,
+    /// Stufe des Pings beim letzten Nachsehen (echo-367).
+    link_level: Option<Level>,
     notices: Vec<Notice>,
     prompts: Vec<Prompt>,
     /// Holt Chatbilder in den Cache; ohne ihn (in Tests) bleiben sie
@@ -316,6 +319,7 @@ impl Client {
             offset,
             away: false,
             was_connected: false,
+            link_level: None,
             notices: Vec::new(),
             prompts: Vec::new(),
             images: None,
@@ -954,6 +958,34 @@ impl Client {
         }
     }
 
+    /// Wie gut der Ping gerade ist; `None` ohne Verbindung und vor der
+    /// ersten Messung.
+    #[must_use]
+    pub fn link_level(&self) -> Option<Level> {
+        self.link_level
+    }
+
+    /// Sieht nach dem Ping; `true`, wenn sich die Stufe geaendert hat.
+    pub fn refresh_link_level(&mut self) -> bool {
+        let level = self
+            .link
+            .round_trip()
+            .filter(|_| self.connected())
+            .map(|ping| Level::of(ping, self.link_level));
+        std::mem::replace(&mut self.link_level, level) != level
+    }
+
+    /// Die letzte Minute der Verbindung; `None`, solange nichts gemessen ist.
+    #[must_use]
+    pub fn link_report(&self) -> Option<Report> {
+        Report::new(&self.link.link_samples())
+    }
+
+    #[must_use]
+    pub fn connected_for(&self) -> Option<Duration> {
+        self.link.connected_for()
+    }
+
     /// Aktueller Mikrofonpegel (0..1) und ob gerade gesendet wird, fuer den
     /// Schwellen-Pegel in den Einstellungen.
     #[must_use]
@@ -1025,6 +1057,7 @@ impl Client {
             }
         }
         self.was_connected = connected;
+        self.refresh_link_level();
         let snapshot = self.link.snapshot();
         self.chat
             .set_current_channel(snapshot.own_channel().map_or(0, |c| c.id));

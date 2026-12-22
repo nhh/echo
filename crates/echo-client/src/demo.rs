@@ -7,7 +7,8 @@ use std::time::{Duration, SystemTime};
 
 use echo_core::{
     ChannelInfo, ChatArchive, ChatImage, ChatImageCache, ChatImageLoader, ChatLine, ClientInfo,
-    ConnectionState, EventKind, FileListing, Reaction, ServerSnapshot, StreamInfo, SystemKind,
+    ConnectionState, EventKind, FileListing, LINK_SAMPLES, LinkSample, Reaction, ServerSnapshot,
+    StreamInfo, SystemKind,
 };
 use echo_protocol::{FileEntryDto, Role, StreamKind};
 use echo_storage::Favorite;
@@ -15,6 +16,7 @@ use time::macros::time;
 use time::{OffsetDateTime, Time};
 
 use crate::link::{Action, Link};
+use crate::link_quality::HISTORY;
 use crate::screen::{
     DecodedPicture, LoopbackTarget, RenderImage, Screen, ScreenChoice, ScreenSource,
     into_render_image,
@@ -24,8 +26,47 @@ use crate::voice::{AudioDevice, Cue, Direction, Voice};
 
 /// Antwortzeit, die der Kopf der Seitenleiste zeigt.
 const ROUND_TRIP: Duration = Duration::from_millis(24);
+/// So lange steht die erfundene Verbindung schon.
+const CONNECTED_FOR: Duration = Duration::from_mins(72);
 /// Wann der Abend im Verlauf beginnt (Ortszeit).
 const EVENING: Time = time!(20:14);
+
+/// Eine Minute Leitung: ruhiger Ping mit einer Spitze, zweimal selbst
+/// gesprochen und wenig Verlust.
+fn link_samples() -> Vec<LinkSample> {
+    /// Abweichung vom Ping in ms, im Kreis.
+    const WOBBLE: [u64; 8] = [0, 2, 1, 4, 3, 1, 5, 2];
+    /// Sekunde und Ping der Spitze.
+    const SPIKE: [(u64, u64); 4] = [(37, 41), (38, 92), (39, 57), (40, 31)];
+    const PACKETS: u64 = 25;
+    let start = CONNECTED_FOR.saturating_sub(HISTORY);
+    let mut sample = LinkSample {
+        min_ping: Duration::from_millis(19),
+        sent_packets: 5_482,
+        lost_packets: 9,
+        sent_bytes: 6_600_000,
+        received_bytes: 77_300_000,
+        mtu: 1_452,
+        ..LinkSample::default()
+    };
+    (0..LINK_SAMPLES as u64)
+        .map(|second| {
+            let wobble = WOBBLE[usize::from((second % 8) as u8)];
+            let ping = SPIKE
+                .iter()
+                .find(|(at, _)| *at == second)
+                .map_or(21 + wobble, |(_, ping)| *ping);
+            let speaking = (10..24).contains(&second) || (44..58).contains(&second);
+            sample.at = start + Duration::from_secs(second);
+            sample.ping = Duration::from_millis(ping);
+            sample.sent_packets += PACKETS;
+            sample.lost_packets += u64::from(matches!(second, 17 | 38 | 39 | 41));
+            sample.sent_bytes += if speaking { 8_000 } else { 900 } + wobble * 90;
+            sample.received_bytes += 17_000 + wobble * 900;
+            sample
+        })
+        .collect()
+}
 const SECONDS_PER_DAY: u64 = 24 * 60 * 60;
 
 fn channel(id: u64, parent: u64, order: u64, name: &str) -> ChannelInfo {
@@ -695,6 +736,18 @@ impl Link for DemoLink {
 
     fn round_trip(&self) -> Option<Duration> {
         self.connected.then_some(ROUND_TRIP)
+    }
+
+    fn link_samples(&self) -> Vec<LinkSample> {
+        if self.connected {
+            link_samples()
+        } else {
+            Vec::new()
+        }
+    }
+
+    fn connected_for(&self) -> Option<Duration> {
+        self.connected.then_some(CONNECTED_FOR)
     }
 
     fn next_event(&mut self) -> Option<EventKind> {

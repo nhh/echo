@@ -5,7 +5,7 @@ use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
 use std::rc::Rc;
 
-use echo_core::{ChatLine, ChatScope};
+use echo_core::{ChatLine, ChatScope, LinkSample};
 
 use super::*;
 use crate::demo;
@@ -14,6 +14,7 @@ use crate::voice::{AudioDevice, Cue, Direction};
 /// Was die App an die Verbindung schickt, und ihr Zustand von aussen.
 #[derive(Default)]
 struct Recorder {
+    round_trip: Cell<Option<Duration>>,
     connected: Cell<bool>,
     /// Statt des Demo-Baums, wenn gesetzt.
     snapshot: RefCell<Option<ServerSnapshot>>,
@@ -44,6 +45,14 @@ impl Link for FakeLink {
     }
 
     fn round_trip(&self) -> Option<Duration> {
+        self.0.round_trip.get()
+    }
+
+    fn link_samples(&self) -> Vec<LinkSample> {
+        Vec::new()
+    }
+
+    fn connected_for(&self) -> Option<Duration> {
         None
     }
 
@@ -524,6 +533,22 @@ fn favorites_are_saved_and_removed() {
     h.client.remove_favorite(&f.address);
     assert!(db.favorites().unwrap().is_empty());
     assert!(h.client.favorites().is_empty());
+}
+
+#[test]
+fn the_link_level_follows_the_ping_and_reports_changes_once() {
+    let mut h = Harness::new(true, Store::memory());
+    assert!(!h.client.refresh_link_level());
+    assert_eq!(h.client.link_level(), None, "noch nichts gemessen");
+    h.link.round_trip.set(Some(Duration::from_millis(90)));
+    assert!(h.client.refresh_link_level());
+    assert_eq!(h.client.link_level(), Some(Level::Medium));
+    assert!(!h.client.refresh_link_level());
+    h.link.round_trip.set(Some(Duration::from_millis(75)));
+    assert!(!h.client.refresh_link_level(), "knapp darunter bleibt gelb");
+    h.link.connected.set(false);
+    assert!(h.client.refresh_link_level());
+    assert_eq!(h.client.link_level(), None);
 }
 
 #[test]

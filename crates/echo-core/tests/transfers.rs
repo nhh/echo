@@ -8,7 +8,7 @@ mod common;
 use std::io::{Read, Seek, SeekFrom};
 use std::time::Duration;
 
-use common::{TestClient, TestServer, event, settings, until};
+use common::{TestClient, TestServer, event, link_samples, settings, until};
 use echo_core::{
     ChatArchive, ChatImageCache, ChatImageLoader, ChatImageState, EventKind, TransferError,
     TransferProgress,
@@ -514,4 +514,28 @@ async fn posts_carry_images_comments_and_reactions_to_everyone() {
     })
     .await;
     assert_eq!(gone, id);
+}
+
+/// Eine Uebertragung laeuft ueber eine eigene Verbindung und ist meist
+/// schneller vorbei, als gemessen wird; gezaehlt wird sie trotzdem.
+#[tokio::test(flavor = "multi_thread")]
+async fn transfers_count_towards_the_traffic_of_the_link() {
+    const SIZE: usize = 300_000;
+    let server = TestServer::start(settings());
+    let alice = TestClient::connect(&server, "Alice").await;
+    let channel = alice.session.snapshot().own_channel().unwrap().id;
+    let before = link_samples(&alice.session, 1).await[0];
+    let source = alice.dir.path().join("daten.bin");
+    std::fs::write(&source, vec![7u8; SIZE]).unwrap();
+    alice
+        .session
+        .upload(channel, "", &source, &TransferProgress::new())
+        .await
+        .unwrap();
+    let samples = link_samples(&alice.session, 3).await;
+    let after = samples[samples.len() - 1];
+    assert!(
+        after.sent_bytes - before.sent_bytes >= SIZE as u64,
+        "{before:?} {after:?}"
+    );
 }

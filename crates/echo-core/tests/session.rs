@@ -8,10 +8,10 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
-use common::{TestClient, TestServer, chat, event, settings, until};
+use common::{TestClient, TestServer, chat, event, link_samples, settings, until};
 use echo_core::{
     ChatArchive, ChatScope, Command, ConnectOptions, ConnectionState, DisconnectReason, EventKind,
-    Failure, Notice, RequestError,
+    Failure, LINK_SAMPLE_INTERVAL, Notice, RequestError,
 };
 use echo_protocol::{LeaveReason, Role, ShapeDto};
 use tokio::sync::mpsc;
@@ -836,4 +836,30 @@ async fn reactions_reach_everyone_and_survive_a_restart() {
         .unwrap();
     let (_, gone) = reactions(&alice.session).await;
     assert!(gone.is_empty());
+}
+
+#[tokio::test]
+async fn the_link_is_measured_every_second_and_starts_over_on_reconnect() {
+    let server = TestServer::start(settings());
+    let alice = TestClient::connect(&server, "Alice").await;
+    let samples = link_samples(&alice.session, 3).await;
+    let (first, last) = (samples[0], samples[samples.len() - 1]);
+    assert!(last.at >= first.at + LINK_SAMPLE_INTERVAL * 2);
+    assert!(last.sent_packets > first.sent_packets);
+    assert!(last.sent_bytes > first.sent_bytes && last.received_bytes > first.received_bytes);
+    assert!(last.mtu > 0 && !last.ping.is_zero());
+    let connected = alice.session.connected_for().unwrap();
+    assert!(connected >= last.at);
+
+    alice.session.disconnect().await;
+    assert!(alice.session.link_samples().is_empty());
+    assert_eq!(alice.session.connected_for(), None);
+
+    alice
+        .session
+        .connect(ConnectOptions::new(&server.address(), "Alice"))
+        .await
+        .unwrap();
+    let again = link_samples(&alice.session, 1).await;
+    assert!(again[0].at < last.at, "die Zaehlung beginnt von vorn");
 }

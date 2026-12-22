@@ -15,6 +15,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio_util::sync::CancellationToken;
 
 use crate::images::PARTIAL_EXTENSION;
+use crate::link_history::{Traffic, TrafficGuard};
 
 /// So lange darf der Aufbau der Datenverbindung dauern.
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(15);
@@ -198,6 +199,8 @@ pub(super) struct DataTarget {
     pub(super) address: SocketAddr,
     pub(super) host: String,
     pub(super) fingerprint: String,
+    /// Hier zaehlen die Bytes der Leitung mit.
+    pub(super) traffic: Arc<Traffic>,
 }
 
 /// Eine angemeldete Daten- oder Medienverbindung.
@@ -207,6 +210,7 @@ pub(super) struct DataLink {
     pub(super) connection: quinn::Connection,
     send: quinn::SendStream,
     recv: quinn::RecvStream,
+    _counted: TrafficGuard,
 }
 
 impl DataLink {
@@ -244,6 +248,7 @@ impl DataLink {
         write_message(&mut send, &hello).await?;
         let mut link = Self {
             _endpoint: endpoint,
+            _counted: target.traffic.count(&connection),
             connection,
             send,
             recv,

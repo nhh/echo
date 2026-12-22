@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use echo_core::{
     ChannelDraft, ChannelUpdate, ChatArchive, ChatLine, ConnectOptions, ConnectionState, EventKind,
-    Failure, ServerSnapshot, Session,
+    Failure, LinkSample, ServerSnapshot, Session,
 };
 use echo_protocol::{ChatScope, Role};
 use rust_i18n::t;
@@ -234,6 +234,10 @@ pub trait Link {
     fn state(&self) -> ConnectionState;
     fn snapshot(&self) -> Arc<ServerSnapshot>;
     fn round_trip(&self) -> Option<Duration>;
+    /// Die Messungen der letzten Minute (echo-367).
+    fn link_samples(&self) -> Vec<LinkSample>;
+    /// Wie lange die Verbindung steht.
+    fn connected_for(&self) -> Option<Duration>;
     /// Das naechste Ereignis; die App leert die Queue je Frame.
     fn next_event(&mut self) -> Option<EventKind>;
     /// Der Verlauf, wie er beim Verbinden schon da ist.
@@ -538,6 +542,14 @@ impl Link for LiveLink {
 
     fn round_trip(&self) -> Option<Duration> {
         self.session.round_trip()
+    }
+
+    fn link_samples(&self) -> Vec<LinkSample> {
+        self.session.link_samples()
+    }
+
+    fn connected_for(&self) -> Option<Duration> {
+        self.session.connected_for()
     }
 
     fn next_event(&mut self) -> Option<EventKind> {

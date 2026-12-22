@@ -126,3 +126,18 @@ pub async fn chat(session: &Session, text: &str) -> echo_core::ChatLine {
     })
     .await
 }
+
+/// Wartet auf mindestens `count` Messungen der Leitung.
+pub async fn link_samples(session: &Session, count: usize) -> Vec<echo_core::LinkSample> {
+    tokio::time::timeout(TIMEOUT, async {
+        loop {
+            let samples = session.link_samples();
+            if samples.len() >= count {
+                return samples;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .unwrap()
+}

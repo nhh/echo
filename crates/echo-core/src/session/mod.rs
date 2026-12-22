@@ -45,13 +45,18 @@ use self::streams::Watching;
 use crate::address::parse_address;
 use crate::events::{ConnectionState, EventKind, SessionEvent};
 use crate::images::ChatImageCache;
+use crate::link_history::{
+    Bytes as LinkBytes, LINK_SAMPLE_INTERVAL, LinkHistory, LinkSample, Traffic,
+};
 use crate::mirror::ChatMirror;
 use crate::round_trip::RoundTripMeter;
 use crate::snapshot::ServerSnapshot;
 use crate::{DisconnectReason, Notice};
 
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
-const PING_INTERVAL: Duration = Duration::from_secs(10);
+/// Die Oberflaeche erfaehrt nur jeden zehnten Ping; sonst zeichnete sie
+/// sich im Leerlauf jede Sekunde neu.
+const PINGS_PER_CHANGE: u32 = 10;
 const IDLE_TIMEOUT: Duration = Duration::from_secs(45);
 const MAX_VOICE_IN_FLIGHT: u32 = 64;
 const MAX_VOICE_PACKET: usize = Wire::MAX_VOICE_FRAME_BYTES + VoiceFrame::HEADER_SIZE;
@@ -132,6 +137,8 @@ struct Live {
     /// Warum der Server uns geworfen hat, fuer die Meldung beim Trennen.
     kicked: Mutex<Option<DisconnectReason>>,
     started: Instant,
+    /// Bytes der Datenverbindungen neben dieser (echo-367).
+    traffic: Arc<Traffic>,
     voice_in_flight: Arc<AtomicU32>,
     /// Der Name des Servers, wie verbunden; die Datenverbindung nennt ihn
     /// wieder.
@@ -142,6 +149,23 @@ struct Live {
     video_keyframe_seq: Arc<Mutex<HashMap<u16, u32>>>,
 }
 
+impl Live {
+    fn sample(&self, ping: Duration) -> LinkSample {
+        let path = self.connection.stats().path;
+        let bytes = LinkBytes::of(&self.connection).plus(self.traffic.total());
+        LinkSample {
+            at: self.started.elapsed(),
+            ping,
+            min_ping: path.min_rtt,
+            sent_packets: path.sent_packets,
+            lost_packets: path.lost_packets,
+            sent_bytes: bytes.sent,
+            received_bytes: bytes.received,
+            mtu: path.current_mtu,
+        }
+    }
+}
+
 struct Shared {
     config: SessionConfig,
     snapshot: ArcSwap<ServerSnapshot>,
@@ -149,6 +173,7 @@ struct Shared {
     events: Mutex<VecDeque<SessionEvent>>,
     state: AtomicU8,
     round_trip: RoundTripMeter,
+    link_history: LinkHistory,
     on_change: Mutex<Option<Callback>>,
     on_voice: Mutex<Option<VoiceSink>>,
     on_video: ArcSwap<Vec<VideoSink>>,
@@ -188,6 +213,7 @@ impl Session {
                 events: Mutex::new(VecDeque::new()),
                 state: AtomicU8::new(0),
                 round_trip: RoundTripMeter::default(),
+                link_history: LinkHistory::default(),
                 on_change: Mutex::new(None),
                 on_voice: Mutex::new(None),
                 on_video: ArcSwap::from_pointee(Vec::new()),
@@ -224,6 +250,22 @@ impl Session {
     #[must_use]
     pub fn round_trip(&self) -> Option<Duration> {
         self.shared.round_trip.current()
+    }
+
+    /// Die Messungen der letzten Minute, die aelteste zuerst; leer ohne
+    /// Verbindung (echo-367).
+    #[must_use]
+    pub fn link_samples(&self) -> Vec<LinkSample> {
+        match self.live() {
+            Some(_) => self.shared.link_history.samples(),
+            None => Vec::new(),
+        }
+    }
+
+    /// Wie lange die Verbindung steht.
+    #[must_use]
+    pub fn connected_for(&self) -> Option<Duration> {
+        self.live().map(|live| live.started.elapsed())
     }
 
     /// Der Fingerabdruck des Servers der laufenden Verbindung.
@@ -486,6 +528,7 @@ impl Session {
             cancel: CancellationToken::new(),
             kicked: Mutex::new(None),
             started: Instant::now(),
+            traffic: Arc::default(),
             voice_in_flight: Arc::new(AtomicU32::new(0)),
             host: host.to_owned(),
             watching,
@@ -525,6 +568,7 @@ impl Session {
         outgoing: mpsc::UnboundedReceiver<Vec<u8>>,
     ) {
         self.shared.round_trip.reset();
+        self.shared.link_history.clear();
         let reason = tokio::select! {
             () = live.cancel.cancelled() => None,
             reason = write_loop(send, outgoing) => Some(reason),
@@ -532,7 +576,7 @@ impl Session {
             reason = self.datagram_loop(&live) => Some(reason),
             reason = self.voice_stream_loop(&live) => Some(reason),
             reason = self.voice_out_loop(&live) => Some(reason),
-            reason = self.ping_loop() => Some(reason),
+            reason = self.ping_loop(&live) => Some(reason),
         };
         // Ein `disconnect` hat schon aufgeraeumt.
         let Some(reason) = reason else {
@@ -606,16 +650,21 @@ impl Session {
         }
     }
 
-    async fn ping_loop(&self) -> DisconnectReason {
-        loop {
+    async fn ping_loop(&self, live: &Live) -> DisconnectReason {
+        for count in (0..PINGS_PER_CHANGE).cycle() {
             let sent = Instant::now();
-            match self.ask(Message::Ping).await {
-                Ok(Message::Pong) => self.shared.round_trip.add(sent.elapsed()),
-                _ => return DisconnectReason::NoPing,
+            let Ok(Message::Pong) = self.ask(Message::Ping).await else {
+                break;
+            };
+            let ping = sent.elapsed();
+            self.shared.round_trip.add(ping);
+            self.shared.link_history.add(live.sample(ping));
+            if count == 0 {
+                self.changed();
             }
-            self.changed();
-            tokio::time::sleep(PING_INTERVAL).await;
+            tokio::time::sleep(LINK_SAMPLE_INTERVAL).await;
         }
+        DisconnectReason::NoPing
     }
 
     fn deliver_voice(&self, packet: &[u8]) {
