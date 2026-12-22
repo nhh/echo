@@ -2,6 +2,42 @@
 
 All notable changes to **echo** are documented in this file.
 
+## v0.12.0 — 2026-12-22
+
+The host keeps control of their movie, and the whole server shares one file area. **Wire version is now `39`.** Server and clients have to be updated together; clients from v0.11.x cannot connect to a v0.12.0 server and the other way round.
+
+### TL;DR
+
+- **Cinema:** only the streamer can play, pause, seek and switch the audio track. They can let everyone join in, and take the control back at any time.
+- **Files:** there is one file area for everyone, no matter which channel you are in.
+
+### Summary of Changes
+
+- **Cinema (`client`, `ui`, `server`)**
+  - A switch in the streamer's bar shares the control. Every new movie starts locked, and the server refuses commands without permission (echo-383).
+  - Viewers keep their own volume, the pop-out window and fullscreen (echo-383).
+  - In the narrow window the audio track is an icon, so all buttons fit (echo-383).
+- **Files (`server`, `client`)**
+  - Files stay when a channel is deleted (echo-384).
+  - Existing channel files move over at the first start of the new server. If a name is already taken, the entry gets a number, such as `plan (2).txt` (echo-384).
+  - Dragging files onto a channel is gone; dragging into folders still works (echo-384).
+
+**Upgrading a server:** make a backup first. After the first start an older server no longer finds the moved files.
+
+### Screenshots
+
+| Watching | Streaming, control shared |
+| :---: | :---: |
+| ![Movie of someone else with locked controls](docs/changelog/v0.12.0/cinema-viewer-desktop.png) | ![Own movie with the control shared with everyone](docs/changelog/v0.12.0/cinema-host-desktop.png) |
+
+| Watching, narrow | Streaming, narrow |
+| :---: | :---: |
+| ![Locked controls in the narrow window](docs/changelog/v0.12.0/cinema-viewer-mobile.png) | ![The streamer's bar in the narrow window](docs/changelog/v0.12.0/cinema-host-mobile.png) |
+
+| Files |
+| :---: |
+| ![The file area of the server](docs/changelog/v0.12.0/files-desktop.png) |
+
 ## v0.11.0 — 2026-12-22
 
 Gives the server a picture of its own. **Wire version is now `37`.** Server and clients have to be updated together; clients from v0.10.x cannot connect to a v0.11.0 server and the other way round.
