@@ -2,7 +2,7 @@
 //! Rust, transkodiert H.264/H.265 nach einheitlichem H.264 (Option A) sowie
 //! alle Tonformate (AC-3, E-AC-3, DTS, AAC, MP3, FLAC, Vorbis, ALAC, Opus,
 //! PCM) nach 48-kHz-Stereo-Opus, taktet alles an [`FilmClock`] und fuehrt
-//! WatchTogether-Befehle aller Kanalmitglieder aus.
+//! WatchTogether-Befehle aus, die der Server durchlaesst.
 //!
 //! Die Verarbeitung laeuft in vier entkoppelten Stufen auf eigenen Threads:
 //! 1. `echo-cinema-demux`: Datei/NAS-Lesen (4-MiB-Puffer) + Ton-Pipeline
@@ -75,6 +75,8 @@ pub(super) enum HostCommand {
         command: CinemaCommand,
     },
     SetQuality(VideoQuality),
+    /// Gibt die Steuerung fuer alle im Kanal frei oder nimmt sie zurueck.
+    ShareControl(bool),
     Keyframe,
     Stop,
 }
@@ -644,6 +646,7 @@ impl WorkerContext {
             pending_video: VecDeque::new(),
             pending_audio: VecDeque::new(),
             last_action: None,
+            shared_control: false,
             last_broadcast: Instant::now()
                 .checked_sub(STATE_HEARTBEAT)
                 .unwrap_or_else(Instant::now),
@@ -696,6 +699,7 @@ struct PlaybackLoop<'a> {
     pending_video: VecDeque<ReadyVideo>,
     pending_audio: VecDeque<EncodedAudioFrame>,
     last_action: Option<CinemaActionDto>,
+    shared_control: bool,
     last_broadcast: Instant,
     drop_cooldown: KeyframeCooldown,
     last_presented: Option<Instant>,
@@ -851,6 +855,10 @@ impl PlaybackLoop<'_> {
                 }
                 HostCommand::Keyframe => self.ctrl.request_keyframe(),
                 HostCommand::SetQuality(q) => self.ctrl.set_quality(q),
+                HostCommand::ShareControl(on) => {
+                    self.shared_control = on;
+                    self.broadcast_state();
+                }
                 HostCommand::WatchTogether { by_name, command } => {
                     self.apply_watch_together(by_name, command);
                 }
@@ -1022,6 +1030,7 @@ impl PlaybackLoop<'_> {
             audio_tracks: self.audio_dtos.clone(),
             active_audio: self.active_audio,
             last_action: self.last_action.clone(),
+            shared_control: self.shared_control,
         };
         *self.ctx.state.lock() = Some(dto.clone());
         self.ctx.session.send_cinema_state(dto);

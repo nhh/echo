@@ -367,6 +367,11 @@ ui_cinema:
   popped_out_title: "Video läuft im eigenen Fenster"
   popped_out_hint: "Du kannst hier weiterchatten oder das Video jederzeit zurückholen."
   focus_window: "Fenster zeigen"
+  control_locked: "Nur der Streamer steuert"
+  control_own: "Nur ich steuere"
+  control_shared: "Alle steuern"
+  control_share: "Steuerung für alle freigeben"
+  control_take: "Steuerung wieder nur für mich"
 cli:
   expected_one_of: "eins von %{names} erwartet"
   expected_size: "BxH erwartet, nicht „%{value}“"

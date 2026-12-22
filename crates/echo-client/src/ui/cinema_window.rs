@@ -25,8 +25,9 @@ use gpui_kit::{
 use rust_i18n::t;
 
 use super::cinema::{
-    self, CHROME_OVERLAY_OPACITY, CONTROLS_HIDE_DELAY, ControlsHide, FullscreenSync, SEEK_SCALE,
-    SEEK_STEP_MS, STAGE_BAR_H, STREAM_DOT, StageRole, StreamSettings, THEATER_BG, VOLUME_SLIDER_W,
+    self, CHROME_OVERLAY_OPACITY, CONTROLS_HIDE_DELAY, Control, ControlsHide, FullscreenSync,
+    SEEK_SCALE, SEEK_STEP_MS, STAGE_BAR_H, STREAM_DOT, StageRole, StreamSettings, THEATER_BG,
+    VOLUME_SLIDER_W,
 };
 use super::screen::StageImage;
 use super::typography::Typography as _;
@@ -307,6 +308,7 @@ struct PopoutSnapshot {
     state: Option<CinemaStateDto>,
     image: Option<Arc<RenderImage>>,
     stream_cfg: StreamSettings,
+    control: Control,
     volume: f32,
     muted: bool,
     stats: Option<StreamStats>,
@@ -336,6 +338,7 @@ impl Render for CinemaWindow {
                 .flatten();
             let image = self.stage.update(picture, window);
             Some(PopoutSnapshot {
+                control: Control::new(role, state.as_ref()),
                 role,
                 stream,
                 state,
@@ -648,6 +651,7 @@ impl CinemaWindow {
                 position_ms,
                 duration_ms,
                 &self.seek_slider,
+                snap.control,
                 cx,
             ))
             .child(
@@ -656,7 +660,11 @@ impl CinemaWindow {
                     .items_center()
                     .justify_between()
                     .gap_2()
-                    .child(Self::playback_buttons(snap.state.as_ref(), cx))
+                    .child(if snap.control.allowed() {
+                        Self::playback_buttons(snap.state.as_ref(), cx)
+                    } else {
+                        cinema::locked_note(cx)
+                    })
                     .child(self.right_controls(snap, fullscreen, narrow, cx)),
             )
             .into_any_element()
@@ -749,8 +757,12 @@ impl CinemaWindow {
     ) -> AnyElement {
         let icon = cinema::volume_icon(snap.volume, snap.muted);
         let next_muted = !snap.muted;
-        let mut right = h_flex().items_center().gap_2();
+        let mut right = h_flex().flex_none().items_center().gap_2();
+        if let Control::Host { shared } = snap.control {
+            right = right.child(Self::share_control_button(shared, narrow, cx));
+        }
         if let Some(state) = snap.state.as_ref()
+            && snap.control.allowed()
             && !state.audio_tracks.is_empty()
         {
             right = right.child(self.audio_track_button(state, narrow, cx));
@@ -789,13 +801,32 @@ impl CinemaWindow {
             .into_any_element()
     }
 
+    fn share_control_button(shared: bool, narrow: bool, cx: &mut Context<Self>) -> AnyElement {
+        let (icon, label, tip) = cinema::share_control_meta(shared);
+        Button::new("popout-share-control")
+            .ghost()
+            .small()
+            .icon(icon)
+            .when(!narrow, |b| b.label(label))
+            .selected(shared)
+            .tooltip(tip)
+            .on_click(cx.listener(move |v, _, _, cx| {
+                let _ = v.owner.update(cx, |owner, cx| {
+                    owner.client.share_cinema_control(!shared);
+                    cx.notify();
+                });
+                cx.notify();
+            }))
+            .into_any_element()
+    }
+
     fn audio_track_button(
         &self,
         state: &CinemaStateDto,
         narrow: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let active_label = cinema::active_audio_label(state, narrow);
+        let active_label = cinema::active_audio_label(state);
         let tracks = state.audio_tracks.clone();
         let active = state.active_audio;
         let owner = self.owner.clone();
@@ -804,7 +835,7 @@ impl CinemaWindow {
             .ghost()
             .small()
             .icon(IconName::AudioLines)
-            .label(active_label)
+            .when(!narrow, |b| b.label(active_label))
             .tooltip(t!("ui_cinema.audio_track"))
             .dropdown_menu(move |mut menu, _, _| {
                 for track in &tracks {

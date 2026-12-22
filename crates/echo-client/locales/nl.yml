@@ -367,6 +367,11 @@ ui_cinema:
   popped_out_title: "Video wordt afgespeeld in een eigen venster"
   popped_out_hint: "Je kunt hier verder chatten of de video op elk moment terughalen."
   focus_window: "Venster tonen"
+  control_locked: "Alleen de streamer bestuurt"
+  control_own: "Alleen ik bestuur"
+  control_shared: "Iedereen bestuurt"
+  control_share: "Iedereen de film laten besturen"
+  control_take: "Besturing terugnemen"
 cli:
   expected_one_of: "verwacht een van %{names}"
   expected_size: "BxH verwacht, niet “%{value}”"

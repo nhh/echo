@@ -367,6 +367,11 @@ ui_cinema:
   popped_out_title: "Video is playing in its own window"
   popped_out_hint: "You can keep chatting here or dock the video back at any time."
   focus_window: "Show window"
+  control_locked: "Only the streamer is in control"
+  control_own: "Only I control"
+  control_shared: "Everyone controls"
+  control_share: "Let everyone control the movie"
+  control_take: "Take back control"
 cli:
   expected_one_of: "expected one of %{names}"
   expected_size: "expected WxH, not “%{value}”"

@@ -367,6 +367,11 @@ ui_cinema:
   popped_out_title: "O vídeo está rodando em sua própria janela"
   popped_out_hint: "Você pode continuar conversando aqui ou trazer o vídeo de volta quando quiser."
   focus_window: "Mostrar janela"
+  control_locked: "Só quem transmite controla"
+  control_own: "Só eu controlo"
+  control_shared: "Todos controlam"
+  control_share: "Permitir que todos controlem o filme"
+  control_take: "Retomar o controle"
 cli:
   expected_one_of: "esperado um de %{names}"
   expected_size: "esperado LxA, não “%{value}”"

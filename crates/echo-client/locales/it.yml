@@ -367,6 +367,11 @@ ui_cinema:
   popped_out_title: "Il video è in riproduzione in una finestra separata"
   popped_out_hint: "Puoi continuare a chattare qui o riportare il video quando vuoi."
   focus_window: "Mostra finestra"
+  control_locked: "Controlla solo chi trasmette"
+  control_own: "Controllo solo io"
+  control_shared: "Controllano tutti"
+  control_share: "Consenti a tutti di controllare il film"
+  control_take: "Riprendi il controllo"
 cli:
   expected_one_of: "atteso uno tra %{names}"
   expected_size: "atteso LxA, non «%{value}»"

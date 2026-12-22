@@ -677,8 +677,25 @@ impl Client {
         self.cinema.state_of(stream)
     }
 
-    /// WatchTogether-Aktion (Play, Pause, Seek, Tonspur) fuer alle im Kanal.
+    /// Steuert man den Film auf der Buehne? Den eigenen immer, einen fremden
+    /// nur, wenn der Host die Steuerung freigibt (echo-383).
+    #[must_use]
+    pub fn may_control_cinema(&self) -> bool {
+        self.cinema_state()
+            .is_some_and(|state| state.shared_control || self.cinema.watching().is_none())
+    }
+
+    /// Gibt die Steuerung des eigenen Films fuer alle im Kanal frei.
+    pub fn share_cinema_control(&mut self, on: bool) {
+        self.cinema.share_control(on);
+    }
+
+    /// WatchTogether-Aktion (Play, Pause, Seek, Tonspur) fuer alle im Kanal;
+    /// ohne Freigabe geschieht nichts.
     pub fn cinema_control(&mut self, command: CinemaCommand) {
+        if !self.may_control_cinema() {
+            return;
+        }
         let snapshot = self.link.snapshot();
         let actor = self.me(&snapshot).name;
         self.cinema.send_control(&actor, command);

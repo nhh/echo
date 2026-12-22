@@ -133,9 +133,10 @@ impl ServerState {
         Ok(())
     }
 
-    /// WatchTogether-Steuerung: jedes Mitglied im selben Kanal darf
-    /// abspielen, pausieren, springen oder die Tonspur wechseln. Der Server
-    /// traegt den Namen des Ausloesers ein und reicht an den Host weiter.
+    /// WatchTogether-Steuerung: hat der Host sie freigegeben (echo-383), darf
+    /// jedes Mitglied im selben Kanal abspielen, pausieren, springen oder die
+    /// Tonspur wechseln. Der Server traegt den Namen des Ausloesers ein und
+    /// reicht an den Host weiter.
     pub(crate) fn control_cinema(
         &self,
         actor: &Client,
@@ -150,6 +151,9 @@ impl ServerState {
             .ok_or("Diesen Kinostream gibt es nicht.")?;
         if stream.channel() != actor.channel() {
             return Err("Der Kinostream läuft in einem anderen Kanal.".into());
+        }
+        if !stream.cinema_state().is_some_and(|s| s.shared_control) {
+            return Err("Diesen Film steuert nur, wer ihn zeigt.".into());
         }
         let Some(owner) = inner.clients.get(stream.owner) else {
             return Err("Der Host ist nicht mehr verbunden.".into());

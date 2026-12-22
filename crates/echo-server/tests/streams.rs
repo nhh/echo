@@ -582,7 +582,7 @@ async fn cinema_watch_together_state_and_controls_work_across_channel() {
     let (id, _media) = start_stream(&mut host, server.address(), StreamKind::Kino).await;
     started(&mut viewer).await;
 
-    let state = CinemaStateDto {
+    let mut state = CinemaStateDto {
         stream_id: id,
         title: "Dune".into(),
         duration_ms: 9_000_000,
@@ -594,6 +594,7 @@ async fn cinema_watch_together_state_and_controls_work_across_channel() {
         }],
         active_audio: Some(2),
         last_action: None,
+        shared_control: false,
     };
 
     // Nur der Besitzer darf den Zustand setzen.
@@ -623,7 +624,24 @@ async fn cinema_watch_together_state_and_controls_work_across_channel() {
         }
     );
 
-    // Jeder im Kanal darf steuern; der Host erhaelt den Namen des Ausloesers.
+    // Ohne Freigabe steuert nur der Host (echo-383).
+    assert_eq!(
+        viewer
+            .ask(Message::CinemaControl {
+                stream_id: id,
+                command: CinemaCommand::Pause,
+            })
+            .await,
+        Err("Diesen Film steuert nur, wer ihn zeigt.".into())
+    );
+    state.shared_control = true;
+    host.ask(Message::CinemaState {
+        state: state.clone(),
+    })
+    .await
+    .unwrap();
+
+    // Danach jeder im Kanal; der Host erhaelt den Namen des Ausloesers.
     viewer
         .ask(Message::CinemaControl {
             stream_id: id,

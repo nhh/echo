@@ -185,6 +185,7 @@ mod tests {
                         by_name: "Arthas".into(),
                         command: CinemaCommand::Pause,
                     }),
+                    shared_control: true,
                 },
             },
         };

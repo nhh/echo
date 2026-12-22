@@ -228,6 +228,12 @@ impl Cinema for LiveCinema {
         }
     }
 
+    fn share_control(&mut self, on: bool) {
+        if let Some(host) = &self.host {
+            host.send_command(HostCommand::ShareControl(on));
+        }
+    }
+
     fn keyframe_requested(&mut self, stream_id: u16) {
         if let Some(host) = &self.host
             && host.stream_id() == Some(stream_id)

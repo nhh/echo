@@ -961,6 +961,7 @@ fn render_stage(
             image,
             role,
             stream_cfg,
+            control: Control::new(role, state.as_ref()),
             volume,
             muted,
             layout,
@@ -1025,12 +1026,43 @@ pub(super) struct StreamSettings {
     pub(super) share_audio: bool,
 }
 
+/// Laenger wird die Tonspur in der Leiste nicht ausgeschrieben; schmal
+/// steht dort nur ihr Symbol.
+const AUDIO_LABEL_CHARS: usize = 22;
+
+/// Wer den Film auf der Buehne steuert (echo-383).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Control {
+    /// Der eigene Film; `shared`, wenn alle mitsteuern duerfen.
+    Host { shared: bool },
+    /// Ein fremder Film, dessen Host die Steuerung freigibt.
+    Shared,
+    /// Ein fremder Film, den nur sein Host steuert.
+    Locked,
+}
+
+impl Control {
+    pub(super) fn new(role: StageRole, state: Option<&CinemaStateDto>) -> Self {
+        let shared = state.is_some_and(|s| s.shared_control);
+        match (role, shared) {
+            (StageRole::Host, _) => Self::Host { shared },
+            (_, true) => Self::Shared,
+            (_, false) => Self::Locked,
+        }
+    }
+
+    pub(super) const fn allowed(self) -> bool {
+        !matches!(self, Self::Locked)
+    }
+}
+
 struct StageProps<'a> {
     stream: Option<&'a VideoStream>,
     state: Option<&'a CinemaStateDto>,
     image: Option<Arc<RenderImage>>,
     role: StageRole,
     stream_cfg: StreamSettings,
+    control: Control,
     volume: f32,
     muted: bool,
     layout: StageLayout,
@@ -1680,14 +1712,24 @@ fn transport_bar(props: &StageProps<'_>, cx: &mut Context<ClientView>) -> AnyEle
         .py_2()
         .gap_1p5()
         .bg(cx.theme().background.opacity(CHROME_OVERLAY_OPACITY))
-        .child(seek_row(position_ms, duration_ms, props.seek_slider, cx))
+        .child(seek_row(
+            position_ms,
+            duration_ms,
+            props.seek_slider,
+            props.control,
+            cx,
+        ))
         .child(
             h_flex()
                 .w_full()
                 .items_center()
                 .justify_between()
                 .gap_2()
-                .child(playback_buttons(props, cx))
+                .child(if props.control.allowed() {
+                    playback_buttons(props, cx)
+                } else {
+                    locked_note(cx)
+                })
                 .child(right_transport_controls(props, cx)),
         )
         .into_any_element()
@@ -1697,6 +1739,7 @@ pub(super) fn seek_row(
     position_ms: u64,
     duration_ms: u64,
     seek_slider: &Entity<SliderState>,
+    control: Control,
     cx: &App,
 ) -> AnyElement {
     h_flex()
@@ -1710,7 +1753,12 @@ pub(super) fn seek_row(
                 .text_color(cx.theme().muted_foreground)
                 .child(format_clock(position_ms)),
         )
-        .child(div().flex_1().min_w_0().child(Slider::new(seek_slider)))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .child(Slider::new(seek_slider).disabled(!control.allowed())),
+        )
         .child(
             div()
                 .w(px(CLOCK_W))
@@ -1720,6 +1768,58 @@ pub(super) fn seek_row(
                 .text_color(cx.theme().muted_foreground)
                 .child(format_clock(duration_ms)),
         )
+        .into_any_element()
+}
+
+/// Statt der Knoepfe, solange nur der Host steuert.
+pub(super) fn locked_note(cx: &App) -> AnyElement {
+    h_flex()
+        .min_w_0()
+        .gap_1p5()
+        .text_xs()
+        .text_color(cx.theme().muted_foreground)
+        .child(Icon::new(IconName::Lock).xsmall())
+        .child(
+            div()
+                .min_w_0()
+                .truncate()
+                .child(t!("ui_cinema.control_locked")),
+        )
+        .into_any_element()
+}
+
+/// Symbol, Beschriftung und Hinweis des Schalters, mit dem der Host die
+/// Steuerung freigibt.
+pub(super) fn share_control_meta(shared: bool) -> (IconName, SharedString, SharedString) {
+    if shared {
+        (
+            IconName::LockOpen,
+            t!("ui_cinema.control_shared").into(),
+            t!("ui_cinema.control_take").into(),
+        )
+    } else {
+        (
+            IconName::Lock,
+            t!("ui_cinema.control_own").into(),
+            t!("ui_cinema.control_share").into(),
+        )
+    }
+}
+
+fn share_control_button(shared: bool, narrow: bool, cx: &mut Context<ClientView>) -> AnyElement {
+    let (icon, label, tip) = share_control_meta(shared);
+    Button::new("cinema-share-control")
+        .ghost()
+        .small()
+        .icon(icon)
+        .when(!narrow, |b| b.label(label))
+        .selected(shared)
+        .tooltip(tip)
+        .on_click(cx.listener(move |v, _, _, cx| {
+            v.client.share_cinema_control(!shared);
+            v.notify_popout(cx);
+            cx.notify();
+        }))
         .into_any_element()
 }
 
@@ -1843,8 +1943,12 @@ fn volume_controls(
 }
 
 fn right_transport_controls(props: &StageProps<'_>, cx: &mut Context<ClientView>) -> AnyElement {
-    let mut right = h_flex().items_center().gap_2();
+    let mut right = h_flex().flex_none().items_center().gap_2();
+    if let Control::Host { shared } = props.control {
+        right = right.child(share_control_button(shared, props.layout.is_narrow(), cx));
+    }
     if let Some(state) = props.state
+        && props.control.allowed()
         && !state.audio_tracks.is_empty()
     {
         right = right.child(audio_track_button(state, props.layout.is_narrow(), cx));
@@ -1903,7 +2007,7 @@ fn audio_track_button(
     narrow: bool,
     cx: &mut Context<ClientView>,
 ) -> AnyElement {
-    let active_label = active_audio_label(state, narrow);
+    let active_label = active_audio_label(state);
     let tracks = state.audio_tracks.clone();
     let active = state.active_audio;
     let view = cx.entity();
@@ -1912,7 +2016,7 @@ fn audio_track_button(
         .ghost()
         .small()
         .icon(IconName::AudioLines)
-        .label(active_label)
+        .when(!narrow, |b| b.label(active_label))
         .tooltip(t!("ui_cinema.audio_track"))
         .dropdown_menu(move |mut menu, _, _| {
             for track in &tracks {
@@ -1935,13 +2039,13 @@ fn audio_track_button(
         .into_any_element()
 }
 
-pub(super) fn active_audio_label(state: &CinemaStateDto, narrow: bool) -> String {
+pub(super) fn active_audio_label(state: &CinemaStateDto) -> String {
     state
         .active_audio
         .and_then(|id| state.audio_tracks.iter().find(|t| t.id == id))
         .map_or_else(
             || t!("ui_cinema.audio_track").into_owned(),
-            |t| short_label(&t.label, if narrow { 14 } else { 22 }),
+            |t| short_label(&t.label, AUDIO_LABEL_CHARS),
         )
 }
 
@@ -2353,6 +2457,7 @@ mod tests {
             audio_tracks: Vec::new(),
             active_audio: None,
             last_action: None,
+            shared_control: false,
         };
         let p = seek_permille(&state);
         assert!((p - 250.0).abs() < 0.01);

@@ -126,6 +126,8 @@ pub struct CinemaStateDto {
     pub audio_tracks: Vec<AudioTrackDto>,
     pub active_audio: Option<u32>,
     pub last_action: Option<CinemaActionDto>,
+    /// Ob alle im Kanal steuern duerfen; sonst nur der Host (echo-383).
+    pub shared_control: bool,
 }
 
 /// Ein Eintrag im Dateibereich eines Kanals (echo-20). Ordner tragen keine Groesse.
@@ -804,8 +806,9 @@ pub enum Message {
         invoker_id: u16,
         invoker_name: Option<String>,
     },
-    /// WatchTogether-Steuerung im gemeinsamen Kino: jedes Kanalmitglied darf
-    /// steuern; der Server prueft den Kanal und reicht an den Host weiter.
+    /// WatchTogether-Steuerung im gemeinsamen Kino: wer im Kanal ist, darf
+    /// steuern, solange der Host es freigibt (echo-383). Der Server prueft
+    /// beides und reicht an den Host weiter.
     CinemaControl {
         stream_id: u16,
         command: CinemaCommand,

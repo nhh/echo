@@ -88,6 +88,8 @@ pub enum View {
     Screen,
     /// Gemeinsames Kino mit laufendem Film und WatchTogether-Leiste.
     Cinema,
+    /// Der eigene Film mit freigegebener Steuerung.
+    CinemaHost,
     /// Alle Streams des Kanals als Karten.
     CinemaGallery,
     /// Gemeinsames Kino im Leerzustand.
@@ -164,7 +166,7 @@ pub enum View {
 const SHOT_LOADING_MS: u64 = 60_000;
 
 impl View {
-    pub const ALL: [View; 43] = [
+    pub const ALL: [View; 44] = [
         View::Chat,
         View::Disconnected,
         View::Connect,
@@ -173,6 +175,7 @@ impl View {
         View::Connection,
         View::Screen,
         View::Cinema,
+        View::CinemaHost,
         View::CinemaGallery,
         View::CinemaEmpty,
         View::NarrowChat,
@@ -221,6 +224,7 @@ impl View {
             View::Connection => "verbindung",
             View::Screen => "bildschirm",
             View::Cinema => "kino",
+            View::CinemaHost => "kino-host",
             View::CinemaGallery => "kino-auswahl",
             View::CinemaEmpty => "kino-leer",
             View::NarrowChat => "schmal",
@@ -286,6 +290,7 @@ impl View {
                 | View::Connection
                 | View::Screen
                 | View::Cinema
+                | View::CinemaHost
                 | View::CinemaGallery
                 | View::CinemaEmpty
                 | View::NarrowChat
@@ -334,7 +339,7 @@ impl View {
             | View::Update
             | View::UpdateDownloading => Scene::Live,
             View::Screen => Scene::Screen,
-            View::Cinema | View::CinemaGallery => Scene::Cinema,
+            View::Cinema | View::CinemaHost | View::CinemaGallery => Scene::Cinema,
             View::CinemaEmpty => Scene::CinemaEmpty,
             View::Connect => Scene::Connect,
             View::Settings => Scene::Settings,
@@ -359,7 +364,7 @@ impl View {
     fn client(self, dark: bool, accent: Option<Accent>) -> Client {
         let link = if self == View::FilesEmpty {
             DemoLink::connected().with_empty_folders()
-        } else if matches!(self, View::Cinema | View::CinemaGallery) {
+        } else if matches!(self, View::Cinema | View::CinemaHost | View::CinemaGallery) {
             DemoLink::connected().with_cinema()
         } else if self == View::CinemaEmpty {
             DemoLink::connected().without_streams()
@@ -413,6 +418,8 @@ impl View {
         }
         if self == View::Cinema {
             client = client.with_cinema(Box::new(DemoCinema::playing(DEMO_CINEMA)));
+        } else if self == View::CinemaHost {
+            client = client.with_cinema(Box::new(DemoCinema::hosted(DEMO_CINEMA)));
         } else if self == View::CinemaGallery {
             client = client.with_cinema(Box::new(DemoCinema::listed(DEMO_CINEMA)));
         } else if self == View::CinemaEmpty {

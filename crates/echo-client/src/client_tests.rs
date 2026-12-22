@@ -722,6 +722,25 @@ fn with_screen(connected: bool) -> (Harness, Rc<ScreenLog>) {
 }
 
 #[test]
+fn a_foreign_movie_obeys_only_when_its_host_shares_the_control() {
+    let mut h = Harness::new(true, Store::memory());
+    h.client.cinema = Box::new(crate::cinema::DemoCinema::playing(9));
+    let paused = |c: &Client| c.cinema_state().unwrap().paused;
+    assert!(!h.client.may_control_cinema());
+    h.client.cinema_control(CinemaCommand::Pause);
+    assert!(!paused(&h.client), "gesperrt");
+    h.client.share_cinema_control(true);
+    h.client.cinema_control(CinemaCommand::Pause);
+    assert!(paused(&h.client), "freigegeben");
+
+    // Den eigenen Film steuert man immer.
+    h.client.cinema = Box::new(crate::cinema::DemoCinema::hosted(9));
+    h.client.share_cinema_control(false);
+    h.client.cinema_control(CinemaCommand::Pause);
+    assert!(paused(&h.client));
+}
+
+#[test]
 fn the_streams_in_the_own_channel_are_listed_with_their_owner() {
     let (h, _) = with_screen(true);
     let streams = h.client.video_streams();

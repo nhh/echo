@@ -367,6 +367,11 @@ ui_cinema:
   popped_out_title: "El vídeo se reproduce en su propia ventana"
   popped_out_hint: "Puedes seguir chateando aquí o devolver el vídeo en cualquier momento."
   focus_window: "Mostrar ventana"
+  control_locked: "Solo controla quien transmite"
+  control_own: "Solo controlo yo"
+  control_shared: "Controlan todos"
+  control_share: "Permitir que todos controlen la película"
+  control_take: "Recuperar el control"
 cli:
   expected_one_of: "se esperaba uno de %{names}"
   expected_size: "se esperaba AnxAl, no «%{value}»"

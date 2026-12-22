@@ -202,6 +202,9 @@ pub trait Cinema {
     fn apply_control(&mut self, stream_id: u16, by_name: String, command: CinemaCommand);
     /// Loest eine WatchTogether-Aktion des lokalen Nutzers aus.
     fn send_control(&mut self, actor_name: &str, command: CinemaCommand);
+    /// Gibt die Steuerung des eigenen Films fuer alle frei oder nimmt sie
+    /// zurueck (echo-383).
+    fn share_control(&mut self, on: bool);
     /// Ein Zuschauer braucht ein frisches Keyframe vom eigenen Kinostream.
     fn keyframe_requested(&mut self, stream_id: u16);
     /// Gewaehlte Ausgabequalitaet fuer den Host-Stream (720p / 1080p).
@@ -262,6 +265,7 @@ impl Cinema for NoCinema {
     fn apply_remote_state(&mut self, _state: CinemaStateDto) {}
     fn apply_control(&mut self, _stream_id: u16, _by_name: String, _command: CinemaCommand) {}
     fn send_control(&mut self, _actor_name: &str, _command: CinemaCommand) {}
+    fn share_control(&mut self, _on: bool) {}
     fn keyframe_requested(&mut self, _stream_id: u16) {}
     fn quality(&self) -> VideoQuality {
         self.quality
@@ -331,12 +335,25 @@ impl DemoCinema {
                     by_name: "Arthas".into(),
                     command: CinemaCommand::Play,
                 }),
+                shared_control: false,
             }),
             picture: into_render_image(demo_cinema_frame()),
             quality: VideoQuality::P1080,
             volume: 0.80,
             muted: false,
         }
+    }
+
+    /// Derselbe Film als eigener, die Steuerung fuer alle freigegeben.
+    #[must_use]
+    pub fn hosted(stream_id: u16) -> Self {
+        let mut demo = Self {
+            hosting: true,
+            watching: None,
+            ..Self::playing(stream_id)
+        };
+        demo.share_control(true);
+        demo
     }
 
     /// Derselbe Film laeuft im Kanal, aber man schaut noch nicht zu.
@@ -415,6 +432,11 @@ impl Cinema for DemoCinema {
                 by_name: actor_name.to_owned(),
                 command,
             });
+        }
+    }
+    fn share_control(&mut self, on: bool) {
+        if let Some(state) = &mut self.state {
+            state.shared_control = on;
         }
     }
     fn keyframe_requested(&mut self, _stream_id: u16) {}
