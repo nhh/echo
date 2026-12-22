@@ -65,6 +65,21 @@ pub enum EventKind {
     /// Die eigenen Emojis des Servers (echo-284), nach dem Verbinden und
     /// nach jeder Aenderung.
     Emojis(Vec<crate::CustomEmoji>),
+    /// Wer welches Profilbild hat (echo-372), nach dem Verbinden; bei
+    /// vielen kommen mehrere, sie ergaenzen sich.
+    Avatars(Vec<(String, crate::ChatImage)>),
+    /// Ein Profil hat sich geaendert; `avatar` ist der neue Stand.
+    ProfileChanged {
+        fingerprint: String,
+        avatar: Option<crate::ChatImage>,
+    },
+    /// Die Antwort auf `load_profile`; `None`, wenn es keins gab.
+    Profile {
+        fingerprint: String,
+        profile: Option<Box<crate::Profile>>,
+    },
+    /// Das eigene Profil ist gespeichert oder nicht.
+    ProfileSaved(Result<(), crate::TransferError>),
     /// Neue Reaktionen auf eine Nachricht (echo-283).
     Reactions {
         archive: ChatArchive,

@@ -6,10 +6,10 @@
 #![allow(clippy::unwrap_used)]
 
 use echo_protocol::{
-    ApprovalDto, ApprovalState, ArchiveRef, BoardDto, ChannelDto, ChatImageDto, ChatMessageDto,
-    ChatScope, ClientDto, CommentDto, DmSummary, EmojiDto, Envelope, FileEntryDto, LeaveReason,
-    Message, PostDto, ReactionDto, ReactorDto, Role, ShapeDto, StreamDto, StreamKind, decode,
-    encode,
+    ApprovalDto, ApprovalState, ArchiveRef, AvatarDto, BoardDto, ChannelDto, ChatImageDto,
+    ChatMessageDto, ChatScope, ClientDto, CommentDto, DmSummary, EmojiDto, Envelope, FileEntryDto,
+    LeaveReason, Message, PostDto, ProfileDto, ProfilePart, ProfilePostDto, ReactionDto,
+    ReactorDto, Role, ShapeDto, StreamDto, StreamKind, decode, encode,
 };
 
 fn channel() -> ChannelDto {
@@ -305,6 +305,50 @@ fn every_message() -> Vec<Message> {
                 image: chat_message().images[0].clone(),
             }],
         },
+        Message::RequestAvatarUpload {
+            size: 900,
+            width: 256,
+            height: 256,
+        },
+        Message::SetProfile {
+            color: Some([31, 122, 128]),
+            bio: "Heiler".into(),
+        },
+        Message::RemoveProfilePart {
+            fingerprint: "SHA256:bob".into(),
+            part: ProfilePart::Avatar,
+        },
+        Message::LoadProfile {
+            fingerprint: "SHA256:bob".into(),
+        },
+        Message::Profile {
+            profile: ProfileDto {
+                fingerprint: "SHA256:bob".into(),
+                name: "Bob".into(),
+                role: Role::Member,
+                avatar: Some(chat_message().images[0].clone()),
+                color: None,
+                bio: String::new(),
+                joined_at: Some(5),
+                last_seen: 9,
+                online_since: None,
+                posts: vec![ProfilePostDto {
+                    id: 3,
+                    time: 8,
+                    text: "Neu".into(),
+                }],
+            },
+        },
+        Message::Avatars {
+            avatars: vec![AvatarDto {
+                fingerprint: "SHA256:bob".into(),
+                image: chat_message().images[0].clone(),
+            }],
+        },
+        Message::ProfileChanged {
+            fingerprint: "SHA256:bob".into(),
+            avatar: None,
+        },
         Message::LoadPosts { before: 9 },
         Message::Posts {
             posts: vec![post()],
@@ -489,8 +533,9 @@ fn every_message_survives_the_wire() {
     // 73 Nachrichten im C#-Vorgaenger, ohne DatagramOffer (echo-231), mit
     // MoveChannel (echo-275), React und Reactions (echo-283), die drei zu
     // eigenen Emojis (echo-284), die elf der Timeline (echo-285), mit
-    // CommentCreated (echo-293) und den vier der Freigaben (echo-39).
-    assert_eq!(messages.len(), 90);
+    // CommentCreated (echo-293), den vier der Freigaben (echo-39) und den
+    // sieben der Profile (echo-372).
+    assert_eq!(messages.len(), 97);
     for (index, message) in messages.into_iter().enumerate() {
         let envelope = Envelope {
             request_id: u32::try_from(index).unwrap() + 1,

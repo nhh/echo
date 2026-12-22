@@ -29,11 +29,14 @@ impl Client {
     }
 
     /// Laeuft etwas, dessen Fortschritt kein Ereignis meldet, oder wartet
-    /// eine Dateiliste auf ihre Mindestladezeit (echo-290)? Dann fragt
+    /// eine Dateiliste oder ein Profil auf die Mindestladezeit (echo-290)? Dann fragt
     /// die UI im Takt nach.
     #[must_use]
     pub fn transferring(&self) -> bool {
-        !self.transfers.is_empty() || !self.image_sends.is_empty() || self.files.is_holding()
+        !self.transfers.is_empty()
+            || !self.image_sends.is_empty()
+            || self.files.is_holding()
+            || self.profiles.is_holding()
     }
 
     /// Der Bereich ist offen: er folgt dem eigenen Kanal.
@@ -76,7 +79,7 @@ impl Client {
     }
 
     /// Jetzt, mit der eingestellten Mindestzeit fuer Ladezustaende.
-    fn load_start(&self) -> Start {
+    pub(super) fn load_start(&self) -> Start {
         Start {
             now: Instant::now(),
             min: self.settings.min_loading(),

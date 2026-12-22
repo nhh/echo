@@ -14,6 +14,7 @@ mod failures;
 mod images;
 mod link_history;
 mod mirror;
+mod profile;
 mod round_trip;
 mod session;
 mod snapshot;
@@ -38,6 +39,7 @@ pub use images::{
     THUMB_SIDE, full_path, is_gif, make_thumbnail, thumbnail_path,
 };
 pub use link_history::{LINK_SAMPLE_INTERVAL, LINK_SAMPLES, LinkSample};
+pub use profile::{AvatarChange, Profile, ProfilePost};
 pub use round_trip::{RoundTripMeter, SMOOTHING};
 pub use session::{
     ChannelDraft, ChannelUpdate, ConnectOptions, FileListing, Queued, ReceivedVideo, ReceivedVoice,

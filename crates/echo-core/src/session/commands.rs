@@ -4,14 +4,14 @@
 
 use std::sync::atomic::Ordering;
 
-use echo_protocol::{ChatScope, Envelope, FileEntryDto, Message, Role, ShapeDto};
+use echo_protocol::{ChatScope, Envelope, FileEntryDto, Message, ProfilePart, Role, ShapeDto};
 use tokio::sync::oneshot;
 
 use super::{REQUEST_TIMEOUT, Session, frame};
 use crate::board::BoardInfo;
 use crate::events::EventKind;
 use crate::timeline::Post;
-use crate::{ChatArchive, Command, Failure, RequestError};
+use crate::{ChatArchive, Command, Failure, Profile, RequestError};
 
 /// Ein neuer Kanal, wie `CreateChannel` ihn braucht. `max_clients` -1 ist
 /// unbegrenzt; ein leeres Passwort heisst keins.
@@ -448,6 +448,36 @@ impl Session {
             name: name.to_owned(),
         };
         self.run(request, Command::DeleteEmoji).await
+    }
+
+    /// Das Profil eines Mitglieds (echo-372) als `Profile`-Ereignis. Ein
+    /// Fehlschlag ist keiner Meldung wert: die Karte zeigt dann nur, was
+    /// der Client schon weiss.
+    pub async fn load_profile(&self, fingerprint: String) {
+        let request = Message::LoadProfile {
+            fingerprint: fingerprint.clone(),
+        };
+        let profile = match self.ask(request).await {
+            Ok(Message::Profile { profile }) => Some(Box::new(Profile::from_wire(profile))),
+            _ => None,
+        };
+        self.publish(EventKind::Profile {
+            fingerprint,
+            profile,
+        });
+    }
+
+    /// Entfernt Bild oder Text aus dem Profil eines anderen.
+    pub async fn clear_profile(
+        &self,
+        fingerprint: &str,
+        part: ProfilePart,
+    ) -> Result<(), RequestError> {
+        let request = Message::RemoveProfilePart {
+            fingerprint: fingerprint.to_owned(),
+            part,
+        };
+        self.run(request, Command::ClearProfile).await
     }
 
     /// Laedt die Freigabeliste fuer Moderatoren (echo-39) als `Approvals`-Ereignis.

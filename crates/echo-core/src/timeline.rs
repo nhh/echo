@@ -4,7 +4,7 @@
 
 use std::time::SystemTime;
 
-use echo_protocol::{ChatImageDto, CommentDto, PostDto, ReactionDto};
+use echo_protocol::{CommentDto, PostDto, ReactionDto};
 
 use crate::chat::{ChatImage, Reaction, group_reactions, unix_millis};
 
@@ -14,6 +14,8 @@ pub struct Post {
     pub id: i64,
     pub time: SystemTime,
     pub author: String,
+    /// Fingerabdruck, fuer das Profilbild.
+    pub author_key: String,
     pub own: bool,
     pub text: String,
     pub images: Vec<ChatImage>,
@@ -31,6 +33,8 @@ pub struct Comment {
     pub id: i64,
     pub time: SystemTime,
     pub author: String,
+    /// Fingerabdruck, fuer das Profilbild.
+    pub author_key: String,
     pub own: bool,
     pub text: String,
     pub images: Vec<ChatImage>,
@@ -46,9 +50,10 @@ impl Post {
             id: dto.id,
             time: unix_millis(dto.time),
             author: dto.author_name.clone(),
+            author_key: dto.author.clone(),
             own: dto.author == own_fingerprint,
             text: dto.text.clone(),
-            images: dto.images.iter().map(image).collect(),
+            images: dto.images.iter().cloned().map(ChatImage::from).collect(),
             reactions: reactions(&dto.reactions, own_fingerprint),
             comments: dto
                 .comments
@@ -74,19 +79,11 @@ fn comment(dto: &CommentDto, own: &str) -> Comment {
         id: dto.id,
         time: unix_millis(dto.time),
         author: dto.author_name.clone(),
+        author_key: dto.author.clone(),
         own: dto.author == own,
         text: dto.text.clone(),
-        images: dto.images.iter().map(image).collect(),
+        images: dto.images.iter().cloned().map(ChatImage::from).collect(),
         reactions: reactions(&dto.reactions, own),
-    }
-}
-
-fn image(dto: &ChatImageDto) -> ChatImage {
-    ChatImage {
-        id: dto.id.clone(),
-        width: dto.width,
-        height: dto.height,
-        size: dto.size,
     }
 }
 
@@ -100,7 +97,7 @@ fn reactions(dtos: &[ReactionDto], own: &str) -> Vec<Reaction> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use echo_protocol::ReactorDto;
+    use echo_protocol::{ChatImageDto, ReactorDto};
 
     fn dto() -> PostDto {
         let thumbs = vec![ReactionDto {

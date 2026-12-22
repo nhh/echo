@@ -51,6 +51,7 @@ pub fn command(command: Command) -> String {
         Command::DeleteComment => t!("commands.delete_comment"),
         Command::React => t!("commands.react"),
         Command::DeleteEmoji => t!("commands.delete_emoji"),
+        Command::ClearProfile => t!("commands.clear_profile"),
         Command::CreateFolder => t!("commands.create_folder"),
         Command::Rename => t!("commands.rename"),
         Command::Delete => t!("commands.delete"),
@@ -187,7 +188,7 @@ pub fn image_failure(failure: &ImageFailure) -> String {
 mod tests {
     use super::*;
 
-    fn all_commands() -> [Command; 33] {
+    fn all_commands() -> [Command; 34] {
         use Command::*;
         [
             JoinChannel,
@@ -214,6 +215,7 @@ mod tests {
             DeleteComment,
             React,
             DeleteEmoji,
+            ClearProfile,
             CreateFolder,
             Rename,
             Delete,

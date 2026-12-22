@@ -3,7 +3,7 @@
 
 use std::time::{Duration, SystemTime};
 
-use echo_protocol::{ArchiveRef, ChatScope as WireScope};
+use echo_protocol::{ArchiveRef, ChatImageDto, ChatScope as WireScope};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ChatScope {
@@ -98,6 +98,17 @@ pub struct ChatImage {
     pub size: u64,
 }
 
+impl From<ChatImageDto> for ChatImage {
+    fn from(dto: ChatImageDto) -> Self {
+        Self {
+            id: dto.id,
+            width: dto.width,
+            height: dto.height,
+            size: dto.size,
+        }
+    }
+}
+
 /// Eine Zeile im Chatfenster mit Text, Bildern oder beidem (echo-345);
 /// `seq` ist die Nummer im Archiv des Servers, 0 fuer Systemzeilen.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -105,6 +116,8 @@ pub struct ChatLine {
     pub time: SystemTime,
     pub archive: ChatArchive,
     pub from: String,
+    /// Fingerabdruck des Absenders, fuer sein Bild; leer bei Systemzeilen.
+    pub author: String,
     pub text: String,
     pub own: bool,
     /// Bei privaten Gespraechen der Name des Gegenuebers, fuer den Reiter.
@@ -195,6 +208,7 @@ impl ChatLine {
                 peer: String::new(),
             },
             from: String::new(),
+            author: String::new(),
             text: text.to_owned(),
             own: false,
             peer_name: String::new(),
@@ -258,6 +272,7 @@ mod tests {
             time: SystemTime::UNIX_EPOCH + Duration::from_secs(seconds),
             archive: ChatArchive::server(),
             from: from.into(),
+            author: String::new(),
             text: "x".into(),
             own: false,
             peer_name: String::new(),

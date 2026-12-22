@@ -165,6 +165,7 @@ mod tests {
             id,
             time: SystemTime::UNIX_EPOCH,
             author: "A".into(),
+            author_key: String::new(),
             own: false,
             text: text.into(),
             images: Vec::new(),

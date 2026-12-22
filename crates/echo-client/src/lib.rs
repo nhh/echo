@@ -10,6 +10,7 @@ rust_i18n::i18n!("locales", fallback = "de");
 
 pub mod accent;
 pub mod app_status;
+pub mod avatar_picture;
 pub mod channels;
 pub mod chat;
 pub mod chat_images;
@@ -26,6 +27,7 @@ pub mod locale;
 pub mod min_delay;
 pub mod paths;
 pub mod people;
+pub mod profiles;
 pub mod radio;
 pub mod screen;
 pub mod selftest;

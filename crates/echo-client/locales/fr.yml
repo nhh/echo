@@ -496,6 +496,7 @@ commands:
   delete_comment: "Supprimer le commentaire"
   react: "Réagir"
   delete_emoji: "Supprimer l’emoji"
+  clear_profile: "Nettoyer le profil"
   create_folder: "Créer un dossier"
   rename: "Renommer"
   delete: "Supprimer"

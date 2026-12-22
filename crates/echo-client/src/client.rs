@@ -27,6 +27,7 @@ use crate::dock::{BarInfo, Edge, MuteLevel, Person};
 use crate::files::{FilesModel, Transfers};
 use crate::link::{Action, ChatTarget, Link};
 use crate::link_quality::{Level, Report};
+use crate::profiles::ProfilesModel;
 use crate::radio::{NoRadio, Radio, RadioChoice};
 use crate::screen::{NoScreen, RenderImage, Screen, ScreenChoice};
 use crate::settings::Settings;
@@ -275,6 +276,7 @@ pub struct Client {
     upload_batches: Vec<crate::upload_batch::UploadBatch>,
     emojis: Vec<CustomEmoji>,
     timeline: TimelineModel,
+    profiles: ProfilesModel,
     emoji_revision: u64,
     files_shown: bool,
     transfers: Transfers,
@@ -328,6 +330,7 @@ impl Client {
             upload_batches: Vec::new(),
             emojis: Vec::new(),
             timeline: TimelineModel::default(),
+            profiles: ProfilesModel::default(),
             emoji_revision: 0,
             files_shown: false,
             transfers: Transfers::default(),
@@ -412,6 +415,7 @@ impl Client {
         client.favorites = crate::demo::favorites();
         client.emojis = crate::demo::emojis();
         client.timeline.received(0, crate::demo::posts(), false);
+        client.profiles.add_avatars(crate::demo::avatars());
         client.settings.nickname = "Thrall".into();
         // Eine Aufnahme ist ein einzelnes Bild: sie zeigt den fertigen
         // Zustand, nicht den Spinner der Mindestladezeit.
@@ -1065,6 +1069,7 @@ impl Client {
         self.forget_vanished_cinema(&snapshot);
         self.forget_vanished_radios(&snapshot);
         self.tick_files();
+        self.profiles.release(Instant::now());
         let _ = self.image_sends.sweep();
         self.upload_batches.retain(|b| !b.is_finished());
         if let Some(cue) = self.channel_cues.update(&snapshot)
@@ -1085,8 +1090,17 @@ impl Client {
                 posts,
                 more,
             } => self.timeline.received(before, posts, more),
-            EventKind::PostChanged(post) => self.timeline.changed(post),
-            EventKind::PostDeleted(id) => self.timeline.deleted(id),
+            EventKind::PostChanged(post) => {
+                let author = post.author_key.clone();
+                self.timeline.changed(post);
+                self.refresh_profile(&author);
+            }
+            EventKind::PostDeleted(id) => {
+                self.timeline.deleted(id);
+                if let Some(author) = self.profiles.showing_post(id) {
+                    self.open_profile(&author);
+                }
+            }
             EventKind::OlderHistory { archive, lines } => self.chat.add_older(archive, lines),
             EventKind::Reactions {
                 archive,
@@ -1154,6 +1168,7 @@ impl Client {
         self.chat.clear();
         self.files.clear();
         self.timeline.clear();
+        self.profiles.clear();
         self.chat.load(self.link.history());
         self.chat.system(
             SystemKind::Info,
@@ -1225,11 +1240,16 @@ impl Client {
             | EventKind::FilesChanged { .. }
             | EventKind::Approvals(_)
             | EventKind::ApprovalsChanged { .. }) => self.content_changed(later),
+            profile @ (EventKind::Avatars(_)
+            | EventKind::ProfileChanged { .. }
+            | EventKind::Profile { .. }
+            | EventKind::ProfileSaved(_)) => self.profile_changed(profile),
             EventKind::ClientJoined { .. } => {
                 self.sync_voice_volumes();
+                self.refresh_presence();
             }
+            EventKind::ClientLeft { .. } => self.refresh_presence(),
             EventKind::ClientMoved { .. }
-            | EventKind::ClientLeft { .. }
                         | EventKind::BoardsChanged { .. }
             | EventKind::BoardOpened { .. }
             | EventKind::BoardEdited { .. }
@@ -2112,6 +2132,7 @@ fn poke_text(text: &str) -> String {
 }
 
 mod file_area;
+mod profile_area;
 
 #[cfg(test)]
 #[path = "client_tests.rs"]

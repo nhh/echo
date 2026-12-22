@@ -1525,3 +1525,50 @@ fn approvals_events_and_decisions_flow_through_client() {
         allow: true,
     }));
 }
+
+#[test]
+fn profiles_load_refresh_and_save() {
+    let mut h = Harness::new(true, Store::memory());
+    let who = "SHA256:demo-jaina";
+    let profile = || crate::demo::profile(who).map(Box::new);
+    let loads = |h: &Harness| {
+        h.actions()
+            .iter()
+            .filter(|a| matches!(a, Action::LoadProfile(w) if w == who))
+            .count()
+    };
+    // Ohne offene Karte interessiert eine Aenderung nur das Bild.
+    h.event(EventKind::ProfileChanged {
+        fingerprint: who.into(),
+        avatar: None,
+    });
+    assert_eq!(loads(&h), 0);
+
+    h.client.open_profile(who);
+    h.client.open_profile(who);
+    assert_eq!(loads(&h), 1);
+    h.event(EventKind::Profile {
+        fingerprint: who.into(),
+        profile: profile(),
+    });
+    assert!(h.client.profiles().is_known(who));
+    h.event(EventKind::ProfileChanged {
+        fingerprint: who.into(),
+        avatar: None,
+    });
+    assert_eq!(loads(&h), 2);
+
+    h.client
+        .save_profile(None, "Hallo".into(), echo_core::AvatarChange::Keep);
+    assert!(h.client.profiles().is_saving());
+    h.event(EventKind::ProfileSaved(Err(
+        echo_core::TransferError::NotConnected,
+    )));
+    assert!(matches!(h.client.take_profile_saved(), Some(Err(_))));
+    h.client
+        .clear_profile(who.into(), echo_protocol::ProfilePart::Bio);
+    assert!(matches!(
+        h.actions().last(),
+        Some(Action::ClearProfile { .. })
+    ));
+}

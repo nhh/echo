@@ -7,14 +7,16 @@ use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
-use echo_protocol::{ChatScope, ImageFormat, Message};
+use echo_protocol::{ChatScope, ImageFormat, Message, ProfilePart};
 use tokio::io::AsyncReadExt;
 
 use super::Session;
 use super::commands::refusal;
 use super::data_connection::{self, DataTarget, RemoteRead, TransferError, TransferProgress};
 use super::remote_file::RemoteFile;
+use crate::AvatarChange;
 use crate::chat::ChatArchive;
+use crate::events::EventKind;
 
 /// Was eine Eintrittskarte verspricht.
 struct Ticket {
@@ -184,6 +186,57 @@ impl Session {
             &ticket.token,
             path,
             progress,
+            &self.shared.upload_limit,
+        )
+        .await
+    }
+
+    /// Speichert das eigene Profil (echo-372): Farbe und Text, dann das
+    /// Bild. Das Ergebnis kommt als `ProfileSaved`.
+    pub async fn save_profile(&self, color: Option<[u8; 3]>, bio: String, avatar: AvatarChange) {
+        let mut saved = self.confirm(Message::SetProfile { color, bio }).await;
+        if saved.is_ok() {
+            saved = match avatar {
+                AvatarChange::Keep => Ok(()),
+                AvatarChange::Remove => {
+                    self.confirm(Message::RemoveProfilePart {
+                        fingerprint: self.own_fingerprint().to_owned(),
+                        part: ProfilePart::Avatar,
+                    })
+                    .await
+                }
+                AvatarChange::Set { path, side } => self.upload_avatar(&path, side).await,
+            };
+        }
+        self.publish(EventKind::ProfileSaved(saved));
+    }
+
+    async fn confirm(&self, request: Message) -> Result<(), TransferError> {
+        match self.ask(request).await {
+            Ok(Message::Reply { ok: true, .. }) => Ok(()),
+            Ok(other) => Err(TransferError::Request(refusal(other))),
+            Err(error) => Err(TransferError::Request(error)),
+        }
+    }
+
+    async fn upload_avatar(&self, path: &Path, side: u32) -> Result<(), TransferError> {
+        let bytes = file_size(path).await.ok_or(TransferError::MissingImage)?;
+        let ticket = self
+            .ticket(Message::RequestAvatarUpload {
+                size: bytes,
+                width: side,
+                height: side,
+            })
+            .await?;
+        if let Some(cache) = &self.shared.config.image_cache {
+            // Ohne Kopie holt der Lader es spaeter vom Server.
+            let _ = cache.adopt(&ticket.name, path);
+        }
+        data_connection::upload(
+            &self.data_target()?,
+            &ticket.token,
+            path,
+            &TransferProgress::default(),
             &self.shared.upload_limit,
         )
         .await

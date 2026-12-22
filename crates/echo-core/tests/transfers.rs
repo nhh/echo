@@ -10,10 +10,10 @@ use std::time::Duration;
 
 use common::{TestClient, TestServer, event, link_samples, settings, until};
 use echo_core::{
-    ChatArchive, ChatImageCache, ChatImageLoader, ChatImageState, EventKind, TransferError,
-    TransferProgress,
+    AvatarChange, ChatArchive, ChatImageCache, ChatImageLoader, ChatImageState, EventKind,
+    TransferError, TransferProgress,
 };
-use echo_protocol::ChatScope;
+use echo_protocol::{ChatScope, ProfilePart};
 
 /// Der Kopf stimmt, der Rest ist egal: der Server dekodiert nie.
 fn fake_gif(size: usize) -> Vec<u8> {
@@ -336,6 +336,78 @@ async fn admins_add_custom_emojis_that_everyone_sees() {
 
     alice.session.delete_emoji("party_parrot").await.unwrap();
     assert!(emojis(&bob.session).await.is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn profiles_are_saved_seen_and_cleared() {
+    let server = TestServer::start(settings());
+    let alice = TestClient::connect(&server, "Alice").await;
+    let bob = TestClient::connect(&server, "Bob").await;
+    let own = bob.session.snapshot().me().unwrap().fingerprint.clone();
+    let saved = |session| async move {
+        event(session, |k| match k {
+            EventKind::ProfileSaved(result) => Some(result.clone()),
+            _ => None,
+        })
+        .await
+    };
+    let changed = |session| async move {
+        event(session, |k| match k {
+            EventKind::ProfileChanged { avatar, .. } => Some(avatar.clone()),
+            _ => None,
+        })
+        .await
+    };
+    let loaded = |session| async move {
+        event(session, |k| match k {
+            EventKind::Profile { profile, .. } => Some(profile.clone()),
+            _ => None,
+        })
+        .await
+    };
+
+    let gif = bob.dir.path().join("ich.gif");
+    std::fs::write(&gif, fake_gif(2000)).unwrap();
+    let picture = AvatarChange::Set {
+        path: gif,
+        side: 256,
+    };
+    let color = Some([31, 122, 128]);
+    bob.session
+        .save_profile(color, "Heiler".into(), picture)
+        .await;
+    assert_eq!(saved(&bob.session).await, Ok(()));
+    // Erst Farbe und Text, dann das Bild.
+    assert_eq!(changed(&alice.session).await, None);
+    let image = changed(&alice.session).await.unwrap();
+    assert_eq!((image.width, image.size), (256, 2000));
+
+    alice.session.load_profile(own.clone()).await;
+    let profile = loaded(&alice.session).await.unwrap();
+    assert_eq!(
+        (profile.name.as_str(), profile.bio.as_str()),
+        ("Bob", "Heiler")
+    );
+    assert_eq!((profile.color, profile.avatar), (color, Some(image)));
+    assert!(profile.joined.is_some() && profile.online_since.is_some());
+
+    alice
+        .session
+        .clear_profile(&own, ProfilePart::Avatar)
+        .await
+        .unwrap();
+    assert_eq!(changed(&alice.session).await, None);
+    alice.session.load_profile("SHA256:fremd".into()).await;
+    assert_eq!(loaded(&alice.session).await, None);
+
+    let too_long = "x".repeat(500);
+    bob.session
+        .save_profile(None, too_long, AvatarChange::Remove)
+        .await;
+    assert!(matches!(
+        saved(&bob.session).await,
+        Err(TransferError::Request(_))
+    ));
 }
 
 #[tokio::test(flavor = "multi_thread")]

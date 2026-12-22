@@ -52,6 +52,8 @@ pub enum Command {
     DeleteComment,
     React,
     DeleteEmoji,
+    /// Bild oder Text eines anderen entfernen (echo-372).
+    ClearProfile,
     CreateFolder,
     Rename,
     Delete,

@@ -11,10 +11,10 @@ use std::sync::{Arc, mpsc};
 use std::time::Duration;
 
 use echo_core::{
-    ChannelDraft, ChannelUpdate, ChatArchive, ChatLine, ConnectOptions, ConnectionState, EventKind,
-    Failure, LinkSample, ServerSnapshot, Session,
+    AvatarChange, ChannelDraft, ChannelUpdate, ChatArchive, ChatLine, ConnectOptions,
+    ConnectionState, EventKind, Failure, LinkSample, ServerSnapshot, Session,
 };
-use echo_protocol::{ChatScope, Role};
+use echo_protocol::{ChatScope, ProfilePart, Role};
 use rust_i18n::t;
 
 use crate::chat_images::check_image;
@@ -126,6 +126,18 @@ pub enum Action {
         transfer: Transfer,
     },
     DeleteEmoji(String),
+    /// Ein Profil fuer die Karte holen (echo-373).
+    LoadProfile(String),
+    SaveProfile {
+        color: Option<[u8; 3]>,
+        bio: String,
+        avatar: AvatarChange,
+    },
+    /// Bild oder Text eines anderen entfernen.
+    ClearProfile {
+        fingerprint: String,
+        part: ProfilePart,
+    },
     /// Emoji unter einer Nachricht setzen oder nehmen (echo-283).
     React {
         archive: ChatArchive,
@@ -216,6 +228,9 @@ impl Action {
                 | Action::ReactPost { .. }
                 | Action::UploadEmoji { .. }
                 | Action::DeleteEmoji(_)
+                | Action::LoadProfile(_)
+                | Action::SaveProfile { .. }
+                | Action::ClearProfile { .. }
                 | Action::LoadOlder { .. }
                 | Action::LoadFiles { .. }
                 | Action::CreateFolder { .. }
@@ -480,6 +495,19 @@ impl LiveLink {
             } => self.spawn(move |s| async move { s.react_post(post, comment, &emoji, on).await }),
             Action::DeleteEmoji(name) => {
                 self.spawn(move |s| async move { s.delete_emoji(&name).await });
+            }
+            Action::LoadProfile(fingerprint) => {
+                let session = self.session.clone();
+                self.runtime
+                    .spawn(async move { session.load_profile(fingerprint).await });
+            }
+            Action::SaveProfile { color, bio, avatar } => {
+                let session = self.session.clone();
+                self.runtime
+                    .spawn(async move { session.save_profile(color, bio, avatar).await });
+            }
+            Action::ClearProfile { fingerprint, part } => {
+                self.spawn(move |s| async move { s.clear_profile(&fingerprint, part).await });
             }
             Action::LoadOlder { archive, before } => {
                 let session = self.session.clone();

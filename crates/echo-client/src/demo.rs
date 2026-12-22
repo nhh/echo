@@ -7,8 +7,8 @@ use std::time::{Duration, SystemTime};
 
 use echo_core::{
     ChannelInfo, ChatArchive, ChatImage, ChatImageCache, ChatImageLoader, ChatLine, ClientInfo,
-    ConnectionState, EventKind, FileListing, LINK_SAMPLES, LinkSample, Reaction, ServerSnapshot,
-    StreamInfo, SystemKind,
+    ConnectionState, EventKind, FileListing, LINK_SAMPLES, LinkSample, Profile, ProfilePost,
+    Reaction, ServerSnapshot, StreamInfo, SystemKind,
 };
 use echo_protocol::{FileEntryDto, Role, StreamKind};
 use echo_storage::Favorite;
@@ -86,12 +86,17 @@ fn channel(id: u64, parent: u64, order: u64, name: &str) -> ChannelInfo {
     }
 }
 
+/// Der Fingerabdruck einer erfundenen Person.
+fn key(name: &str) -> String {
+    format!("SHA256:demo-{}", name.to_lowercase())
+}
+
 fn client(id: u16, channel: u64, name: &str) -> ClientInfo {
     ClientInfo {
         id,
         channel,
         name: name.to_owned(),
-        fingerprint: format!("SHA256:demo-{}", name.to_lowercase()),
+        fingerprint: key(name),
         input_muted: false,
         output_muted: false,
         away_message: None,
@@ -188,6 +193,7 @@ fn line(archive: ChatArchive, from: &str, text: &str, seq: i64, time: SystemTime
         time,
         archive,
         from: from.to_owned(),
+        author: key(from),
         text: text.to_owned(),
         own: from == "Thrall",
         peer_name: String::new(),
@@ -284,6 +290,7 @@ pub fn posts() -> Vec<echo_core::timeline::Post> {
         id,
         time: evening(0, minutes),
         author: author.into(),
+        author_key: key(author),
         own: author == "Thrall",
         text: text.into(),
         images: Vec::new(),
@@ -294,6 +301,7 @@ pub fn posts() -> Vec<echo_core::timeline::Post> {
             id: 3,
             time: evening(0, 50),
             author: "Großmagierin Jaina Prachtmeer von Theramore".into(),
+            author_key: key("Jaina"),
             own: true,
             text: "Raid am Donnerstag um 20 Uhr.".into(),
             images: vec![ChatImage {
@@ -330,6 +338,7 @@ pub fn posts() -> Vec<echo_core::timeline::Post> {
             id: 2,
             time: evening(0, 30),
             author: "Jaina".into(),
+            author_key: key("Jaina"),
             own: false,
             text: "Lichkönig liegt! Danke an alle, war ein super Abend. Screenshots vom Kill:"
                 .into(),
@@ -360,6 +369,7 @@ pub fn posts() -> Vec<echo_core::timeline::Post> {
             id: 1,
             time: evening(1, 10),
             author: "Thrall".into(),
+            author_key: key("Thrall"),
             own: true,
             text: "Willkommen auf der neuen Timeline. Hier stehen Ankündigungen, Raidpläne und alles, was nicht im Chat untergehen soll."
                 .into(),
@@ -409,6 +419,7 @@ pub fn photo_posts() -> Vec<echo_core::timeline::Post> {
             id: i64::from(100 + p),
             time: evening(0, u64::from(p)),
             author: "Jaina".into(),
+            author_key: key("Jaina"),
             own: false,
             text: format!("Fotos vom Abend, Teil {}", p + 1),
             images: (0..PHOTOS_PER_POST)
@@ -469,11 +480,21 @@ pub fn images() -> Option<ChatImageLoader> {
     write_sunset(&path).ok()?;
     echo_core::make_thumbnail(&path).ok()?;
     write_pulse(&cache.path_of(DEMO_GIF).ok()?).ok()?;
+    write_portraits(&cache)?;
     Some(ChatImageLoader::new(
         cache,
         runtime.handle().clone(),
         |_, _, _| async { Err(echo_core::ImageFailure::Unavailable) },
     ))
+}
+
+fn write_portraits(cache: &ChatImageCache) -> Option<()> {
+    for portrait in &PORTRAITS {
+        let path = cache.path_of(portrait.image).ok()?;
+        std::fs::write(&path, portrait.jpeg).ok()?;
+        echo_core::make_thumbnail(&path).ok()?;
+    }
+    Some(())
 }
 
 /// Ein kleines GIF, dessen Farbe pulsiert: zeigt Originalgroesse und
@@ -522,6 +543,133 @@ fn write_sunset(path: &std::path::Path) -> Result<(), png::EncodingError> {
         }
     }
     writer.write_image_data(&pixels)
+}
+
+/// Ein gemaltes Profilbild; die anderen Leute haben keins, damit auch der
+/// Farbkreis zu sehen ist.
+struct Portrait {
+    name: &'static str,
+    image: &'static str,
+    jpeg: &'static [u8],
+}
+
+const PORTRAITS: [Portrait; 4] = [
+    Portrait {
+        name: "Thrall",
+        image: "a001",
+        jpeg: include_bytes!("../assets/profile/thrall.jpg"),
+    },
+    Portrait {
+        name: "Jaina",
+        image: "a002",
+        jpeg: include_bytes!("../assets/profile/jaina.jpg"),
+    },
+    Portrait {
+        name: "Sylvanas",
+        image: "a003",
+        jpeg: include_bytes!("../assets/profile/sylvanas.jpg"),
+    },
+    Portrait {
+        name: "Arthas",
+        image: "a004",
+        jpeg: include_bytes!("../assets/profile/arthas.jpg"),
+    },
+];
+
+impl Portrait {
+    fn image(&self) -> ChatImage {
+        ChatImage {
+            id: self.image.into(),
+            width: crate::avatar_picture::AVATAR_SIDE,
+            height: crate::avatar_picture::AVATAR_SIDE,
+            size: self.jpeg.len() as u64,
+        }
+    }
+}
+
+/// Wer ein Profilbild hat.
+#[must_use]
+pub fn avatars() -> Vec<(String, ChatImage)> {
+    PORTRAITS.iter().map(|p| (key(p.name), p.image())).collect()
+}
+
+/// Das Profil einer erfundenen Person: Jaina und Thrall mit allem, Uther
+/// ohne Bild und Farbe, Kael'thas ist offline.
+#[must_use]
+pub fn profile(fingerprint: &str) -> Option<Profile> {
+    const DAY: Duration = Duration::from_hours(24);
+    let ago = |time: Duration| SystemTime::now() - time;
+    let (name, color, bio, online, member_for) = if fingerprint == key("Jaina") {
+        (
+            "Jaina",
+            Some([31, 122, 128]),
+            "Erzmagierin und Raidleitung. Meist ab 20 Uhr da, sonntags wird gekocht statt geraidet.",
+            Some(Duration::from_hours(2)),
+            DAY * 650,
+        )
+    } else if fingerprint == key("Thrall") {
+        (
+            "Thrall",
+            Some([47, 98, 196]),
+            "Schamane, Wächter der Elemente und der Gildenkasse.",
+            Some(CONNECTED_FOR),
+            DAY * 900,
+        )
+    } else if fingerprint == key("Kaelthas") {
+        ("Kaelthas", None, "", None, DAY * 200)
+    } else {
+        let snapshot = snapshot();
+        let known = snapshot
+            .clients
+            .iter()
+            .find(|c| c.fingerprint == fingerprint)?;
+        return Some(Profile {
+            name: known.name.clone(),
+            role: known.role,
+            ..plain_profile(fingerprint, Some(ago(CONNECTED_FOR)))
+        });
+    };
+    let posts = posts()
+        .into_iter()
+        .filter(|p| p.author_key == fingerprint)
+        .map(|p| ProfilePost {
+            id: p.id,
+            time: p.time,
+            text: p.text,
+        })
+        .collect();
+    Some(Profile {
+        name: name.into(),
+        role: if name == "Thrall" {
+            Role::Owner
+        } else {
+            Role::Member
+        },
+        color,
+        bio: bio.into(),
+        joined: Some(ago(member_for)),
+        last_seen: ago(DAY * 2),
+        posts,
+        ..plain_profile(fingerprint, online.map(ago))
+    })
+}
+
+fn plain_profile(fingerprint: &str, online_since: Option<SystemTime>) -> Profile {
+    Profile {
+        fingerprint: fingerprint.to_owned(),
+        name: String::new(),
+        role: Role::Member,
+        avatar: PORTRAITS
+            .iter()
+            .find(|p| key(p.name) == fingerprint)
+            .map(Portrait::image),
+        color: None,
+        bio: String::new(),
+        joined: None,
+        last_seen: SystemTime::now(),
+        online_since,
+        posts: Vec::new(),
+    }
 }
 
 /// Kommt nach dem Verlauf ungelesen dazu: Anstupsen und eine lange
@@ -762,14 +910,24 @@ impl Link for DemoLink {
         }
     }
 
-    /// Nur Dateien antworten, damit `--shot` sie zeigt.
+    /// Nur Dateien und Profile antworten, damit `--shot` sie zeigt.
     fn perform(&mut self, action: Action) {
-        if let Action::LoadFiles { channel, folder } = action {
-            let mut listing = files(channel, &folder);
-            if self.empty_folders {
-                listing.entries.clear();
+        match action {
+            Action::LoadFiles { channel, folder } => {
+                let mut listing = files(channel, &folder);
+                if self.empty_folders {
+                    listing.entries.clear();
+                }
+                self.events.push(EventKind::Files(listing));
             }
-            self.events.push(EventKind::Files(listing));
+            Action::LoadProfile(fingerprint) => {
+                let profile = profile(&fingerprint).map(Box::new);
+                self.events.push(EventKind::Profile {
+                    fingerprint,
+                    profile,
+                });
+            }
+            _ => {}
         }
     }
 }

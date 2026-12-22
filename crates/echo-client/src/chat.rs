@@ -402,6 +402,7 @@ mod tests {
             time: SystemTime::UNIX_EPOCH + Duration::from_secs(u64::try_from(seq).unwrap() * 60),
             archive,
             from: from.to_owned(),
+            author: String::new(),
             text: text.to_owned(),
             own: false,
             peer_name: String::new(),

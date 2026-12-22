@@ -91,6 +91,9 @@ impl Session {
                 reactions,
             } => self.reacted(&archive, seq, &reactions),
             Message::Emojis { emojis } => self.emojis(emojis),
+            profile @ (Message::Avatars { .. } | Message::ProfileChanged { .. }) => {
+                self.profile_event(profile);
+            }
             Message::PostChanged { post } => {
                 let post = Post::from_wire(&post, self.own_fingerprint());
                 self.publish(EventKind::PostChanged(post));
@@ -482,6 +485,7 @@ impl Session {
             time: unix_millis(message.time),
             archive: archive.clone(),
             from: message.author_name.clone(),
+            author: message.author.clone(),
             text: message.text.clone(),
             own,
             peer_name,
@@ -501,17 +505,33 @@ impl Session {
         }
     }
 
+    /// Wer welches Profilbild hat (echo-372).
+    fn profile_event(&self, message: Message) {
+        match message {
+            Message::Avatars { avatars } => {
+                let avatars = avatars
+                    .into_iter()
+                    .map(|a| (a.fingerprint, a.image.into()))
+                    .collect();
+                self.publish(EventKind::Avatars(avatars));
+            }
+            Message::ProfileChanged {
+                fingerprint,
+                avatar,
+            } => self.publish(EventKind::ProfileChanged {
+                fingerprint,
+                avatar: avatar.map(ChatImage::from),
+            }),
+            _ => {}
+        }
+    }
+
     fn emojis(&self, emojis: Vec<echo_protocol::EmojiDto>) {
         let emojis = emojis
             .into_iter()
             .map(|e| CustomEmoji {
                 name: e.name,
-                image: ChatImage {
-                    id: e.image.id,
-                    width: e.image.width,
-                    height: e.image.height,
-                    size: e.image.size,
-                },
+                image: e.image.into(),
             })
             .collect();
         self.publish(EventKind::Emojis(emojis));
