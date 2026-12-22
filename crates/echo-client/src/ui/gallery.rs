@@ -114,7 +114,12 @@ fn card(
                 .w_full()
                 .items_center()
                 .gap_2p5()
-                .child(user_avatar(&stream.owner, user_avatar::SMALL, cx))
+                .child(user_avatar(
+                    &stream.owner_key,
+                    &stream.owner,
+                    user_avatar::SMALL,
+                    cx,
+                ))
                 .child(
                     v_flex()
                         .flex_1()

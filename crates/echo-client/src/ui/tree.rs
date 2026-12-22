@@ -32,8 +32,8 @@ use super::{ClientView, channel_dialog, person_menu};
 use crate::channels::{ChannelRights, Zone, rights, zone};
 use crate::people::{PersonRights, person_rights};
 use crate::tree::{
-    Activation, Mark, Row, Selection, SpacerLook, activation, marks, occupancy, pills, rows,
-    spacer_look, streams_in,
+    Activation, Mark, Row, Selection, SpacerLook, activation, avatar_key, marks, occupancy, pills,
+    rows, spacer_look, streams_in,
 };
 
 const ROW_H: f32 = 30.0;
@@ -641,7 +641,12 @@ fn deep_avatar_stack(members: &[&ClientInfo], cx: &Context<ClientView>) -> AnyEl
                 .rounded_full()
                 .border_2()
                 .border_color(cx.theme().sidebar)
-                .child(user_avatar(&member.name, user_avatar::XSMALL, cx)),
+                .child(user_avatar(
+                    avatar_key(member),
+                    &member.name,
+                    user_avatar::XSMALL,
+                    cx,
+                )),
         );
     }
     let extra = members.len().saturating_sub(DEEP_AVATAR_MAX);
@@ -680,7 +685,12 @@ fn client_row(
                 .rounded_full()
                 .border(px(RING))
                 .border_color(ring)
-                .child(user_avatar(&client.name, user_avatar::XSMALL, cx)),
+                .child(user_avatar(
+                    avatar_key(client),
+                    &client.name,
+                    user_avatar::XSMALL,
+                    cx,
+                )),
         )
         .child(
             div()

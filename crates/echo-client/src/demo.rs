@@ -491,8 +491,11 @@ pub fn images() -> Option<ChatImageLoader> {
 fn write_portraits(cache: &ChatImageCache) -> Option<()> {
     for portrait in &PORTRAITS {
         let path = cache.path_of(portrait.image).ok()?;
-        std::fs::write(&path, portrait.jpeg).ok()?;
-        echo_core::make_thumbnail(&path).ok()?;
+        // Nur einmal: mehrere Aufnahmen zugleich teilen sich den Ordner.
+        if !path.is_file() || !echo_core::thumbnail_path(&path).is_file() {
+            std::fs::write(&path, portrait.jpeg).ok()?;
+            echo_core::make_thumbnail(&path).ok()?;
+        }
     }
     Some(())
 }

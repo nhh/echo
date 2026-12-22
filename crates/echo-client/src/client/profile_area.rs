@@ -4,7 +4,7 @@
 use std::path::PathBuf;
 use std::time::Instant;
 
-use echo_core::{AvatarChange, ChatArchive, ChatImageState, EventKind};
+use echo_core::{AvatarChange, ChatImageLoader, EventKind};
 use echo_protocol::ProfilePart;
 
 use super::Client;
@@ -20,11 +20,10 @@ impl Client {
         &self.profiles
     }
 
-    /// Das Bild zu einem Fingerabdruck; stoesst das Laden an.
+    /// Laedt auch die Profilbilder; die Oberflaeche fragt ihn beim Zeichnen.
     #[must_use]
-    pub fn avatar_state(&self, fingerprint: &str) -> Option<ChatImageState> {
-        let image = self.profiles.avatar(fingerprint)?;
-        Some(self.image_state(&ChatArchive::server(), image))
+    pub fn image_loader(&self) -> Option<ChatImageLoader> {
+        self.images.clone()
     }
 
     /// Eine Karte geht auf: holt das Profil oder frischt es auf.

@@ -1,11 +1,13 @@
-//! Nutzer als einfarbiger Kreis ohne Buchstaben (echo-328). Avatar von
-//! gpui-kit zeigt bei einem Namen immer Initialen; Server und Favoriten
-//! behalten ihn, Menschen bekommen nur ihre Farbe.
+//! Nutzer als ihr Profilbild (echo-374) oder, solange keins da ist, als
+//! einfarbiger Kreis ohne Buchstaben (echo-328). Avatar von gpui-kit zeigt
+//! bei einem Namen immer Initialen; Server und Favoriten behalten ihn.
 
 use std::hash::{DefaultHasher, Hash as _, Hasher as _};
 
 use gpui_kit::component::{ActiveTheme as _, oklch};
-use gpui_kit::{App, Div, Hsla, Pixels, Styled as _, div, px};
+use gpui_kit::{App, Div, Hsla, ParentElement as _, Pixels, Styled as _, div, px};
+
+use super::portraits;
 
 /// Wie `xsmall()` bei gpui-kit: Baum und Kopfzeile.
 pub(super) const XSMALL: Pixels = px(16.);
@@ -23,13 +25,31 @@ const HUE_STEP: f32 = 30.;
 const LIGHT: (f32, f32) = (0.68, 0.13);
 const DARK: (f32, f32) = (0.72, 0.12);
 
-/// Der Kreis fuer `name` in `size`.
-pub(super) fn user_avatar(name: &str, size: Pixels, cx: &App) -> Div {
+/// So weit steht der Farbkreis unter einem Bild zurueck, damit er an
+/// dessen weichem Rand nicht durchschimmert.
+const UNDERLAY_INSET: Pixels = px(1.);
+
+/// Das Bild zu `key` (dem Fingerabdruck) in `size`; der Kreis darunter in
+/// der Farbe von `name` steht schon da, waehrend es laedt.
+pub(super) fn user_avatar(key: &str, name: &str, size: Pixels, cx: &App) -> Div {
+    let picture = portraits::path(key, cx);
+    let inset = if picture.is_some() {
+        UNDERLAY_INSET
+    } else {
+        px(0.)
+    };
     div()
+        .relative()
         .size(size)
         .flex_shrink_0()
-        .rounded_full()
-        .bg(color(name, cx.theme().is_dark()))
+        .child(
+            div()
+                .absolute()
+                .inset(inset)
+                .rounded_full()
+                .bg(color(name, cx.theme().is_dark())),
+        )
+        .children(picture.map(|path| portraits::round(path, size).absolute().inset_0()))
 }
 
 /// Dieselbe Person hat immer dieselbe Farbe.

@@ -176,7 +176,7 @@ pub enum Presence {
 /// Wer man selbst ist, fuer die Eigenleiste und die Aktionsknoepfe.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Me {
-    /// Woran die Farbe des Kreises haengt.
+    /// Woran das Profilbild haengt: der Fingerabdruck.
     pub key: String,
     pub name: String,
     pub mic_muted: bool,

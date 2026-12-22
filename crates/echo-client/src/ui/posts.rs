@@ -127,7 +127,7 @@ fn channel_tag(name: &str, cx: &App) -> AnyElement {
 /// Kreis, Name mit Zeit, Kanal-Tag darunter und Loeschen, wenn man darf.
 fn head(
     id: ElementId,
-    author: &str,
+    (key, author): (&str, &str),
     (when, tag): (String, &str),
     deletable: bool,
     on_delete: Rc<ActFn>,
@@ -151,7 +151,7 @@ fn head(
     h_flex()
         .items_center()
         .gap(px(HEAD_GAP))
-        .child(user_avatar(author, user_avatar::SMALL, cx))
+        .child(user_avatar(key, author, user_avatar::SMALL, cx))
         .child(title)
         .when(deletable, |row| {
             row.child(
@@ -184,7 +184,7 @@ pub(super) fn post_body(
         .gap(px(POST_GAP))
         .child(head(
             ElementId::Name(SharedString::from(format!("post-delete-{id}"))),
-            &post.author,
+            (&post.author_key, &post.author),
             (look.when(post.time), &post.channel_name),
             post.own || look.may_moderate,
             Rc::new(move |window, cx| delete(id, window, cx)),
@@ -267,7 +267,12 @@ pub(super) fn comment(
     h_flex()
         .items_start()
         .gap(px(COMMENT_AVATAR_GAP))
-        .child(user_avatar(&comment.author, user_avatar::SMALL, cx))
+        .child(user_avatar(
+            &comment.author_key,
+            &comment.author,
+            user_avatar::SMALL,
+            cx,
+        ))
         .child(
             v_flex()
                 .flex_1()

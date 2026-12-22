@@ -27,6 +27,7 @@ mod layout;
 pub(crate) mod palette;
 mod people_dialog;
 mod person_menu;
+pub(crate) mod portraits;
 mod posts;
 mod radio_dialog;
 mod reactions;
@@ -289,6 +290,11 @@ impl ClientView {
             cx.quit();
             return;
         }
+        portraits::install(
+            self.client.profiles().avatars(),
+            self.client.image_loader(),
+            cx,
+        );
         self.show_notices(window, cx);
         for prompt in self.client.take_prompts() {
             dialogs::open_prompt(prompt, cx.entity(), window, cx);

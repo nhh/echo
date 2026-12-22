@@ -3,6 +3,7 @@
 //! kein Netz; sagt nur, wann der Client etwas holen soll.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use echo_core::{ChatImage, Profile};
@@ -11,7 +12,8 @@ use crate::min_delay::{MinDelay, Start};
 
 #[derive(Debug, Default)]
 pub struct ProfilesModel {
-    avatars: HashMap<String, ChatImage>,
+    /// Geteilt mit der Oberflaeche, die daraus zeichnet.
+    avatars: Arc<HashMap<String, ChatImage>>,
     cards: HashMap<String, Card>,
     /// Das Speichern des eigenen Profils.
     saving: MinDelay<Result<(), String>>,
@@ -28,6 +30,11 @@ impl ProfilesModel {
     #[must_use]
     pub fn avatar(&self, fingerprint: &str) -> Option<&ChatImage> {
         self.avatars.get(fingerprint)
+    }
+
+    #[must_use]
+    pub fn avatars(&self) -> Arc<HashMap<String, ChatImage>> {
+        Arc::clone(&self.avatars)
     }
 
     #[must_use]
@@ -108,13 +115,14 @@ impl ProfilesModel {
     }
 
     pub fn add_avatars(&mut self, avatars: Vec<(String, ChatImage)>) {
-        self.avatars.extend(avatars);
+        Arc::make_mut(&mut self.avatars).extend(avatars);
     }
 
     pub fn set_avatar(&mut self, fingerprint: String, avatar: Option<ChatImage>) {
+        let avatars = Arc::make_mut(&mut self.avatars);
         match avatar {
-            Some(image) => self.avatars.insert(fingerprint, image),
-            None => self.avatars.remove(&fingerprint),
+            Some(image) => avatars.insert(fingerprint, image),
+            None => avatars.remove(&fingerprint),
         };
     }
 

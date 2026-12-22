@@ -736,7 +736,12 @@ impl ChatPane {
             .child(
                 h_flex()
                     .gap(px(AVATAR_GAP))
-                    .child(user_avatar(&line.from, user_avatar::SMALL, cx))
+                    .child(user_avatar(
+                        &line.author,
+                        &line.from,
+                        user_avatar::SMALL,
+                        cx,
+                    ))
                     .child(
                         div()
                             .strong()

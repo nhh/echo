@@ -259,7 +259,7 @@ pub fn spacer_look(channel: &ChannelInfo) -> SpacerLook {
     }
 }
 
-/// Woran die Farbe eines Kreises haengt: der Fingerabdruck, sonst der Name.
+/// Woran das Bild einer Person haengt: der Fingerabdruck, sonst der Name.
 #[must_use]
 pub fn avatar_key(client: &ClientInfo) -> &str {
     if client.fingerprint.is_empty() {

@@ -20,6 +20,7 @@ use super::layout;
 use super::typography::Typography as _;
 use super::user_avatar::{self, user_avatar};
 use crate::app_status::VERSION;
+use crate::tree::avatar_key;
 
 const WELCOME_W: f32 = 520.0;
 const CARD_H: f32 = 64.0;
@@ -175,7 +176,12 @@ fn member_pill(members: &[&echo_core::ClientInfo], cx: &Context<ClientView>) -> 
                 .rounded_full()
                 .border_2()
                 .border_color(cx.theme().muted)
-                .child(user_avatar(&member.name, user_avatar::XSMALL, cx)),
+                .child(user_avatar(
+                    avatar_key(member),
+                    &member.name,
+                    user_avatar::XSMALL,
+                    cx,
+                )),
         );
     }
     h_flex()

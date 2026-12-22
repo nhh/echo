@@ -235,7 +235,7 @@ fn person(p: &Person, edge: Edge, cx: &mut Context<EdgeBar>) -> impl IntoElement
             .rounded_full()
             .border(px(RING))
             .border_color(ring)
-            .child(user_avatar(&p.name, px(AVATAR), cx))
+            .child(user_avatar(&p.key, &p.name, px(AVATAR), cx))
             .when(p.muted, |d| d.child(badge)),
     )
 }

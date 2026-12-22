@@ -314,7 +314,7 @@ impl MuteLevel {
 /// Eine Person in der Leiste.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Person {
-    /// Woran die Farbe des Kreises haengt.
+    /// Woran das Profilbild haengt: der Fingerabdruck.
     pub key: String,
     pub name: String,
     pub talking: bool,

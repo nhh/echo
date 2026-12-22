@@ -573,6 +573,7 @@ async fn capture_bar(shot: &Shot, client: &Client, cx: &mut AsyncApp) -> Result<
     let info = client.bar_info(&client.snapshot());
     let dark = shot.dark;
     let height = crate::dock::bar_height(info.people.len());
+    let (avatars, loader) = (client.profiles().avatars(), client.image_loader());
     let opened = cx.update(|cx| {
         let mode = if dark {
             ThemeMode::Dark
@@ -580,6 +581,7 @@ async fn capture_bar(shot: &Shot, client: &Client, cx: &mut AsyncApp) -> Result<
             ThemeMode::Light
         };
         crate::ui::palette::install(cx);
+        crate::ui::portraits::install(avatars, loader, cx);
         Theme::change(mode, None, cx);
         let bounds = Bounds::centered(None, size(px(crate::dock::BAR_W), px(height)), cx);
         let options = WindowOptions {

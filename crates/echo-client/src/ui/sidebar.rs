@@ -385,7 +385,7 @@ fn command_bar(me: &Me, cx: &mut Context<ClientView>) -> impl IntoElement {
     layout::floating_bar_slot().child(
         layout::floating_bar(cx.theme().background, cx)
             .items_center()
-            .child(user_avatar(&me.name, user_avatar::SMALL, cx))
+            .child(user_avatar(&me.key, &me.name, user_avatar::SMALL, cx))
             .child(identity(me, cx))
             .child(voice_buttons(me, cx)),
     )
