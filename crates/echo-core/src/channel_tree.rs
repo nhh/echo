@@ -220,6 +220,7 @@ mod tests {
             talk_power,
             role: Role::Member,
             is_self: false,
+            vpn: None,
         };
         let clients = [
             client(1, "bob", 0),
@@ -266,6 +267,7 @@ mod tests {
             talk_power,
             role: Role::Member,
             is_self: false,
+            vpn: None,
         };
         let snapshot = ServerSnapshot {
             channels: vec![

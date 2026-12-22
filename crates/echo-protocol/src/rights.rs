@@ -129,6 +129,13 @@ impl Rights {
         role >= Role::Member
     }
 
+    /// Das private Netz einschalten (echo-388). Eine Adresse bekommt jeder,
+    /// aber Gaeste sollen die Rechner der anderen nicht erreichen.
+    #[must_use]
+    pub fn may_use_vpn(role: Role) -> bool {
+        role >= Role::Member
+    }
+
     /// Banner fuer Server und Kanaele setzen (echo-23).
     #[must_use]
     pub fn may_set_banner(role: Role, own_channel: bool) -> bool {
@@ -194,6 +201,8 @@ mod tests {
         assert!(!Rights::may_send_images(Guest));
         assert!(!Rights::may_stream(Guest));
         assert!(Rights::may_stream(Member));
+        assert!(!Rights::may_use_vpn(Guest));
+        assert!(Rights::may_use_vpn(Member));
         assert!(Rights::may_set_banner(Guest, true));
         assert!(!Rights::may_set_banner(Member, false));
         assert!(Rights::may_set_banner(Admin, false));

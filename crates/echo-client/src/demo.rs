@@ -2,13 +2,14 @@
 //! Audio zeigen Baum, Chat und Leisten trotzdem Inhalt. [`DemoLink`] steht
 //! fuer die Session und tut bei Aktionen nichts.
 
+use std::net::Ipv4Addr;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use echo_core::{
     ChannelInfo, ChatArchive, ChatImage, ChatImageCache, ChatImageLoader, ChatLine, ClientInfo,
     ConnectionState, EventKind, FileListing, LINK_SAMPLES, LinkSample, Profile, ProfilePost,
-    Reaction, ServerSnapshot, StreamInfo, SystemKind,
+    Reaction, ServerSnapshot, StreamInfo, SystemKind, VpnMember,
 };
 use echo_protocol::{FileEntryDto, Role, StreamKind};
 use echo_storage::Favorite;
@@ -103,6 +104,10 @@ fn client(id: u16, channel: u64, name: &str) -> ClientInfo {
         talk_power: 0,
         role: Role::Member,
         is_self: id == 1,
+        vpn: Some(VpnMember {
+            address: Ipv4Addr::new(10, 77, 0, id.to_be_bytes()[1]),
+            active: false,
+        }),
     }
 }
 

@@ -15,7 +15,7 @@ impl Wire {
     /// MemoryPack nicht versionstolerant ist. Server und Client werden
     /// zusammen ausgeliefert. Der Rust-Port setzt die Zaehlung des
     /// C#-Vorgaengers (21) fort, mit dem er nicht spricht.
-    pub const VERSION: u32 = 40;
+    pub const VERSION: u32 = 41;
 
     pub const DEFAULT_PORT: u16 = 9988;
 
@@ -55,6 +55,15 @@ impl Wire {
     pub const MAX_AVATAR_SIDE: u32 = 1024;
     /// Zeichen in „Über mich“.
     pub const MAX_BIO_CHARS: usize = 190;
+
+    /// Praefixlaenge des privaten Netzes eines Servers (echo-388): Platz fuer
+    /// jeden Schluessel, der je beitritt, damit Adressen nie neu vergeben
+    /// werden muessen.
+    pub const VPN_PREFIX: u8 = 16;
+
+    /// MTU des Adapters im privaten Netz: das Mindeste, das viele Programme
+    /// erwarten, und klein genug fuer ein Datagramm auf ueblichen Leitungen.
+    pub const VPN_MTU: u16 = 1280;
 
     /// Ein Emoji-Name: 2 bis 32 Zeichen aus a-z, 0-9 und '_', wie in Slack.
     #[must_use]

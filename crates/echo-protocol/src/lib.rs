@@ -11,6 +11,7 @@ mod error;
 mod framing;
 mod identity;
 mod image_formats;
+mod ipv4_packet;
 mod messages;
 mod rights;
 mod video_frame;
@@ -21,6 +22,7 @@ pub use error::ProtocolError;
 pub use framing::{decode, encode, read_message, write_message};
 pub use identity::{Identity, PasswordProof, hello_payload, new_nonce};
 pub use image_formats::ImageFormat;
+pub use ipv4_packet::Ipv4Packet;
 pub use messages::{
     ApprovalDto, ApprovalState, ArchiveRef, AudioTrackDto, AvatarDto, BoardDto, ChannelDto,
     ChatImageDto, ChatMessageDto, ChatScope, CinemaActionDto, CinemaCommand, CinemaStateDto,

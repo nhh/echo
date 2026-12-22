@@ -13,6 +13,7 @@ mod profiles;
 mod streams;
 mod timeline;
 mod videos;
+mod vpn;
 
 pub(crate) use files::{EmojiRequest, ImageRequest, UploadRequest};
 
@@ -44,6 +45,7 @@ use crate::stores::{ApprovalEntry, BanEntry, Member, ServerDatabase, ServerSetti
 use crate::streams::StreamRegistry;
 use crate::ticks;
 use crate::transfers::TransferRegistry;
+use crate::vpn::{TunnelRegistry, VpnRoutes};
 
 const MAX_CHAT_LENGTH: usize = 4000;
 /// Laenger ist kein Emoji, auch kein zusammengesetztes oder `:name:`.
@@ -116,6 +118,7 @@ struct Inner {
     transfers: TransferRegistry,
     boards: BoardRegistry,
     streams: StreamRegistry,
+    tunnels: TunnelRegistry,
     /// Hochgeladene Chatbilder vor ihrer Nachricht (echo-345).
     held_images: HeldImages,
     /// Wer zuletzt wann sein Profilbild gewechselt hat (echo-372); unter
@@ -126,6 +129,7 @@ struct Inner {
 pub(crate) struct ServerState {
     inner: Mutex<Inner>,
     members: Arc<ArcSwap<Members>>,
+    vpn_routes: Arc<VpnRoutes>,
     log: Log,
 }
 
@@ -167,6 +171,7 @@ impl ServerState {
         let files = FileStore::load(Arc::clone(&archives), incoming)?;
 
         let members = Arc::new(ArcSwap::from_pointee(Members::new()));
+        let vpn_routes = Arc::new(VpnRoutes::new(settings.vpn_subnet));
         Ok(Self {
             inner: Mutex::new(Inner {
                 settings,
@@ -178,10 +183,12 @@ impl ServerState {
                 transfers: TransferRegistry::default(),
                 boards,
                 streams: StreamRegistry::default(),
+                tunnels: TunnelRegistry::new(Arc::clone(&vpn_routes)),
                 held_images: HeldImages::default(),
                 portrait_changes: HashMap::new(),
             }),
             members,
+            vpn_routes,
             log,
         })
     }
@@ -254,6 +261,7 @@ impl ServerState {
         let channel = choose_start_channel(&inner, admission);
         let id = inner.clients.next_id().ok_or("Der Server ist voll.")?;
         let name = inner.clients.unique_name(&admission.nickname, None);
+        let vpn_address = self.vpn_address(&mut inner, &admission.fingerprint);
         let client = Arc::new(Client::new(
             NewClient {
                 id,
@@ -263,6 +271,7 @@ impl ServerState {
                 channel,
                 input_muted: admission.input_muted,
                 output_muted: admission.output_muted,
+                vpn_address,
             },
             link,
         ));
@@ -466,6 +475,7 @@ impl ServerState {
         // Erst die Streams des Gehenden, dann er selbst.
         streams::end_streams_of(&mut inner, client.id());
         streams::stop_watching(&inner, client.id());
+        inner.tunnels.close(client.id());
         inner.held_images.forget(client.id());
         boards::leave_boards(&mut inner, client.id(), None);
         broadcast(
@@ -974,6 +984,9 @@ impl ServerState {
             .map_err(storage_refusal)?;
         for online in inner.clients.with_fingerprint(fingerprint) {
             online.set_role(role);
+            if !Rights::may_use_vpn(role) {
+                vpn::close_tunnel(&mut inner, &online);
+            }
             broadcast(
                 &inner,
                 &Message::ClientChanged {

@@ -11,7 +11,7 @@ use std::sync::Arc;
 
 use anyhow::Context;
 use clap::Parser;
-use echo_server::{EchoServer, ServerOptions, ServerPaths};
+use echo_server::{EchoServer, ServerOptions, ServerPaths, VpnSubnet};
 
 #[derive(Debug, Parser)]
 #[command(
@@ -39,13 +39,32 @@ struct Args {
     /// Freigabe fuer unbekannte Schluessel verlangen (true/false, wird gespeichert).
     #[arg(long)]
     require_approval: Option<bool>,
+
+    /// Privates Netz zwischen den Mitgliedern anbieten (true/false, wird gespeichert).
+    #[arg(long)]
+    vpn: Option<bool>,
+
+    /// Netz dafuer, etwa 10.77.0.0/16 (wird gespeichert); sonst lost der Server eines aus.
+    #[arg(long)]
+    vpn_subnet: Option<VpnSubnet>,
+}
+
+impl Args {
+    fn changes_settings(&self) -> bool {
+        self.name.is_some()
+            || self.password.is_some()
+            || self.require_approval.is_some()
+            || self.vpn.is_some()
+            || self.vpn_subnet.is_some()
+    }
 }
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     let args = Args::parse();
+    let changes_settings = args.changes_settings();
     let paths = ServerPaths::new(args.data).context("Datenordner nicht anlegbar")?;
-    if args.name.is_some() || args.password.is_some() || args.require_approval.is_some() {
+    if changes_settings {
         EchoServer::update_settings(&paths, |settings| {
             if let Some(name) = args.name {
                 settings.name = name;
@@ -55,6 +74,12 @@ async fn main() -> anyhow::Result<()> {
             }
             if let Some(require_approval) = args.require_approval {
                 settings.require_approval = require_approval;
+            }
+            if let Some(vpn) = args.vpn {
+                settings.vpn = vpn;
+            }
+            if args.vpn_subnet.is_some() {
+                settings.vpn_subnet = args.vpn_subnet;
             }
         })
         .context("Einstellungen nicht gespeichert")?;

@@ -46,5 +46,5 @@ pub use session::{
     RemoteFile, RemoteRead, Session, SessionConfig, StreamTicket, TransferError, TransferProgress,
     VideoUplink, VoiceSender,
 };
-pub use snapshot::{ChannelInfo, ClientInfo, ServerSnapshot, StreamInfo};
+pub use snapshot::{ChannelInfo, ClientInfo, ServerSnapshot, StreamInfo, VpnMember};
 pub use transfer_rate::{RATE_WINDOW, TransferRate};

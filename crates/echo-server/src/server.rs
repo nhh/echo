@@ -19,6 +19,7 @@ use crate::connection;
 use crate::paths::ServerPaths;
 use crate::state::ServerState;
 use crate::stores::{ServerDatabase, ServerSettings};
+use crate::vpn::VpnSubnet;
 
 /// Wie lange eine Verbindung ohne jedes Paket bestehen bleibt.
 pub const DEFAULT_IDLE_TIMEOUT: Duration = Duration::from_secs(45);
@@ -100,7 +101,7 @@ impl EchoServer {
         let archive = Arc::new(ChannelArchive::open(&paths.server_archive())?);
         let database = ServerDatabase::open(Arc::clone(&archive))?;
         let settings = match settings {
-            Some(settings) => settings,
+            Some(settings) => with_vpn_subnet(settings)?,
             None => saved_or_default(&database)?,
         };
 
@@ -231,12 +232,21 @@ impl EchoServer {
 
 /// Ein frischer Server speichert die Vorgaben, damit der Betreiber sie findet.
 fn saved_or_default(database: &ServerDatabase) -> Result<ServerSettings, ServerError> {
-    if let Some(saved) = database.settings()? {
-        return Ok(saved);
+    let saved = database.settings()?;
+    let complete = with_vpn_subnet(saved.clone().unwrap_or_default())?;
+    if saved.as_ref() != Some(&complete) {
+        database.save_settings(&complete)?;
     }
-    let defaults = ServerSettings::default();
-    database.save_settings(&defaults)?;
-    Ok(defaults)
+    Ok(complete)
+}
+
+/// Lost das private Netz einmal je Server aus: haetten alle dasselbe, stiesse
+/// es bei jedem, der zu Hause zufaellig dieselben Adressen nutzt, an.
+fn with_vpn_subnet(mut settings: ServerSettings) -> Result<ServerSettings, ServerError> {
+    if settings.vpn_subnet.is_none() {
+        settings.vpn_subnet = Some(VpnSubnet::random().map_err(echo_quic::ConfigError::Random)?);
+    }
+    Ok(settings)
 }
 
 fn transport(idle_timeout: Duration) -> TransportConfig {

@@ -4,6 +4,7 @@
 
 mod profiles;
 mod server_picture;
+mod vpn_hosts;
 
 pub(crate) use profiles::Profile;
 
@@ -15,6 +16,7 @@ use echo_storage::{ChannelArchive, Connection, SqlarArchive, StorageError, param
 use serde::{Deserialize, Serialize};
 
 use crate::ticks;
+use crate::vpn::VpnSubnet;
 
 /// Was der Betreiber einstellt; eine Zeile in der Tabelle `settings`, als
 /// JSON in camelCase mit Enums als Text, wie beim C#-Vorgaenger.
@@ -33,6 +35,10 @@ pub struct ServerSettings {
     pub max_clients: u32,
     /// Obergrenze fuer alle Dateien zusammen (echo-20).
     pub max_file_bytes: u64,
+    /// Bietet der Server ein privates Netz an (echo-388)?
+    pub vpn: bool,
+    /// Das Netz dafuer; `None`, bis der erste Start eines auslost.
+    pub vpn_subnet: Option<VpnSubnet>,
 }
 
 impl Default for ServerSettings {
@@ -46,6 +52,8 @@ impl Default for ServerSettings {
             default_role: Role::Member,
             max_clients: 128,
             max_file_bytes: 25 * 1024 * 1024 * 1024,
+            vpn: true,
+            vpn_subnet: None,
         }
     }
 }
@@ -110,7 +118,8 @@ impl ApprovalEntry {
     }
 }
 
-const SCHEMA: [&str; 8] = [
+const SCHEMA: [&str; 9] = [
+    vpn_hosts::SCHEMA,
     profiles::SCHEMA,
     server_picture::SCHEMA,
     "CREATE TABLE IF NOT EXISTS settings(id INTEGER PRIMARY KEY CHECK(id = 1), json TEXT NOT NULL)",
@@ -136,6 +145,8 @@ pub(crate) struct ServerDatabase {
     approvals: HashMap<String, ApprovalEntry>,
     profiles: HashMap<String, Profile>,
     server_picture: String,
+    /// Hostnummer je Schluessel im privaten Netz (echo-390).
+    vpn_hosts: HashMap<String, u16>,
 }
 
 impl ServerDatabase {
@@ -154,6 +165,7 @@ impl ServerDatabase {
             approvals: HashMap::new(),
             profiles: HashMap::new(),
             server_picture: String::new(),
+            vpn_hosts: HashMap::new(),
         };
         database.load()?;
         Ok(database)
@@ -165,6 +177,7 @@ impl ServerDatabase {
 
     fn load(&mut self) -> Result<(), StorageError> {
         self.load_server_picture()?;
+        self.load_vpn_hosts()?;
         let members = self.db().read(|c| {
             c.query(
                 "SELECT fingerprint, role, last_name, last_seen FROM members",

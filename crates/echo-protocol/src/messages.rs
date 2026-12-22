@@ -7,6 +7,8 @@
 //! neue Nachrichten gehoeren ans Ende, und jede Aenderung erhoeht
 //! [`crate::Wire::VERSION`].
 
+use std::net::Ipv4Addr;
+
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -79,6 +81,11 @@ pub struct ClientDto {
     pub output_muted: bool,
     pub away_message: Option<String>,
     pub talk_power: i32,
+    /// Die feste Adresse im privaten Netz (echo-388); `None`, wenn der
+    /// Server keins anbietet.
+    pub vpn_address: Option<Ipv4Addr>,
+    /// Steht der Tunnel gerade, ist die Adresse also zu erreichen?
+    pub vpn_active: bool,
 }
 
 /// Ein laufender Stream. Er gehoert seinem Besitzer und laeuft in dessen
@@ -926,5 +933,21 @@ pub enum Message {
     /// Nach dem `Welcome` und nach jeder Aenderung; `None` ohne Bild.
     ServerPicture {
         image: Option<ChatImageDto>,
+    },
+
+    // --- Privates Netz (echo-388) -------------------------------------------
+    /// Den eigenen Tunnel anmelden; die Antwort ist ein `VpnTicket`.
+    RequestVpn,
+    /// Die Eintrittskarte und womit der Adapter eingerichtet wird.
+    VpnTicket {
+        token: String,
+        address: Ipv4Addr,
+        prefix: u8,
+        mtu: u16,
+    },
+    /// Die erste Nachricht auf einer Tunnelverbindung, statt `Open`. Danach
+    /// geht je Datagramm (oder je unidirektionalem Stream) ein IPv4-Paket.
+    VpnHello {
+        token: String,
     },
 }

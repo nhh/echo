@@ -345,7 +345,7 @@ pub async fn media_connection(
 }
 
 /// Eine Verbindung, die statt `Open` gleich `hello` schickt.
-async fn side_connection(
+pub async fn side_connection(
     address: SocketAddr,
     hello: Message,
 ) -> (

@@ -5,11 +5,13 @@
 // Hilfsfunktionen ausserhalb von #[test] zaehlen fuer clippy nicht als Test.
 #![allow(clippy::unwrap_used)]
 
+use std::net::Ipv4Addr;
+
 use echo_protocol::{
     ApprovalDto, ApprovalState, ArchiveRef, AvatarDto, BoardDto, ChannelDto, ChatImageDto,
     ChatMessageDto, ChatScope, ClientDto, CommentDto, DmSummary, EmojiDto, Envelope, FileEntryDto,
     LeaveReason, Message, PostDto, ProfileDto, ProfilePart, ProfilePostDto, ReactionDto,
-    ReactorDto, Role, ShapeDto, StreamDto, StreamKind, VideoDto, VideoRefDto, decode, encode,
+    ReactorDto, Role, ShapeDto, StreamDto, StreamKind, VideoDto, VideoRefDto, Wire, decode, encode,
 };
 
 fn channel() -> ChannelDto {
@@ -40,6 +42,8 @@ fn client() -> ClientDto {
         output_muted: true,
         away_message: None,
         talk_power: 5,
+        vpn_address: Some(Ipv4Addr::new(10, 77, 0, 7)),
+        vpn_active: true,
     }
 }
 
@@ -558,6 +562,14 @@ fn every_message() -> Vec<Message> {
         Message::ServerPicture {
             image: chat_message().images.first().cloned(),
         },
+        Message::RequestVpn,
+        Message::VpnTicket {
+            token: "t".into(),
+            address: Ipv4Addr::new(10, 77, 0, 7),
+            prefix: Wire::VPN_PREFIX,
+            mtu: Wire::VPN_MTU,
+        },
+        Message::VpnHello { token: "t".into() },
     ]
 }
 
@@ -569,8 +581,9 @@ fn every_message_survives_the_wire() {
     // eigenen Emojis (echo-284), die elf der Timeline (echo-285), mit
     // CommentCreated (echo-293), den vier der Freigaben (echo-39), den sieben
     // der Profile (echo-372) den dreien zum Serverbild (echo-379)
-    // und RequestVideoPoster (echo-386).
-    assert_eq!(messages.len(), 101);
+    // und RequestVideoPoster (echo-386) und den dreien zum privaten Netz
+    // (echo-388).
+    assert_eq!(messages.len(), 104);
     for (index, message) in messages.into_iter().enumerate() {
         let envelope = Envelope {
             request_id: u32::try_from(index).unwrap() + 1,

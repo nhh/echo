@@ -2,6 +2,8 @@
 //! je Aenderung neu erzeugt und atomar ersetzt. Die UI liest genau einen
 //! Schnappschuss je Frame.
 
+use std::net::Ipv4Addr;
+
 use echo_protocol::{ChannelDto, ClientDto, Role, StreamDto, StreamKind};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -87,6 +89,17 @@ pub struct ClientInfo {
     /// Die Rolle am Server (echo-5).
     pub role: Role,
     pub is_self: bool,
+    /// Der Platz im privaten Netz (echo-388); `None`, wenn der Server keins
+    /// anbietet.
+    pub vpn: Option<VpnMember>,
+}
+
+/// Unter welcher festen Adresse jemand im privaten Netz zu erreichen ist.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct VpnMember {
+    pub address: Ipv4Addr,
+    /// Steht der Tunnel gerade?
+    pub active: bool,
 }
 
 impl ClientInfo {
@@ -102,6 +115,10 @@ impl ClientInfo {
             talk_power: c.talk_power,
             role: c.role,
             is_self: c.id == own,
+            vpn: c.vpn_address.map(|address| VpnMember {
+                address,
+                active: c.vpn_active,
+            }),
         }
     }
 
@@ -254,6 +271,8 @@ mod tests {
             output_muted: false,
             away_message: Some("weg".into()),
             talk_power: 0,
+            vpn_address: None,
+            vpn_active: false,
         };
         let lobby = ChannelDto {
             id: 1,

@@ -25,8 +25,10 @@ mod streams;
 mod ticks;
 mod transfer;
 mod transfers;
+mod vpn;
 
 pub use connection::SERVER_VERSION;
 pub use paths::ServerPaths;
 pub use server::{DEFAULT_IDLE_TIMEOUT, EchoServer, Log, ServerError, ServerOptions};
 pub use stores::ServerSettings;
+pub use vpn::{SubnetError, VpnSubnet};

@@ -10,6 +10,7 @@
 //! Stummschaltung liegen zusaetzlich in Atomics, weil der Sprachweg sie fuer
 //! jedes Paket ohne Sperre liest.
 
+use std::net::Ipv4Addr;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
@@ -70,6 +71,8 @@ pub(crate) struct Client {
     info: Mutex<Info>,
     /// Unix-Millisekunden.
     connected_at: i64,
+    vpn_address: Option<Ipv4Addr>,
+    vpn_active: AtomicBool,
     channel: AtomicU64,
     input_muted: AtomicBool,
     output_muted: AtomicBool,
@@ -89,6 +92,7 @@ pub(crate) struct NewClient {
     pub(crate) channel: u64,
     pub(crate) input_muted: bool,
     pub(crate) output_muted: bool,
+    pub(crate) vpn_address: Option<Ipv4Addr>,
 }
 
 impl Client {
@@ -104,6 +108,8 @@ impl Client {
                 away_message: None,
             }),
             connected_at: ticks::unix_millis_now(),
+            vpn_address: new.vpn_address,
+            vpn_active: AtomicBool::new(false),
             channel: AtomicU64::new(new.channel),
             input_muted: AtomicBool::new(new.input_muted),
             output_muted: AtomicBool::new(new.output_muted),
@@ -178,6 +184,16 @@ impl Client {
         self.output_muted.store(muted, Ordering::Relaxed);
     }
 
+    /// Die feste Adresse im privaten Netz; `None`, wenn es aus ist.
+    #[must_use]
+    pub(crate) fn vpn_address(&self) -> Option<Ipv4Addr> {
+        self.vpn_address
+    }
+
+    pub(crate) fn set_vpn_active(&self, active: bool) {
+        self.vpn_active.store(active, Ordering::Relaxed);
+    }
+
     #[must_use]
     pub(crate) fn to_dto(&self) -> ClientDto {
         let info = self.info.lock();
@@ -195,6 +211,8 @@ impl Client {
             } else {
                 0
             },
+            vpn_address: self.vpn_address,
+            vpn_active: self.vpn_active.load(Ordering::Relaxed),
         }
     }
 

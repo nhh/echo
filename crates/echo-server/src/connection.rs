@@ -4,7 +4,7 @@
 //! Stream je Frame; beides geht ohne Sperre an die Kanalmitglieder weiter.
 //! Sendungen laufen ueber eine Queue mit genau einem Schreiber, Bilder der
 //! Streams ueber eine eigene. Daten- und Medienverbindungen melden sich mit
-//! `TransferHello` oder `StreamHello` statt `Open`.
+//! `TransferHello` oder `StreamHello` statt `Open`, Tunnel mit `VpnHello`.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -23,6 +23,10 @@ use crate::state::{Admission, ChannelEdit, ChannelRequest, ServerState, StateCha
 use crate::state::{EmojiRequest, ImageRequest, UploadRequest};
 use crate::streams::SharedFrame;
 use crate::transfer;
+use crate::vpn;
+
+/// Token einer Medien- oder Tunnelverbindung unbekannt oder zu alt.
+const TICKET_EXPIRED: &str = "Die Eintrittskarte ist abgelaufen.";
 
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
 
@@ -118,6 +122,20 @@ async fn accept(
     if let Message::StreamHello { token } = &first.message {
         // Eine Medienverbindung, kein Client: Bilder und Ton eines Streams.
         serve_media(
+            connection,
+            state,
+            send,
+            recv,
+            first.request_id,
+            token,
+            closing,
+        )
+        .await?;
+        return Ok(None);
+    }
+    if let Message::VpnHello { token } = &first.message {
+        // Eine Tunnelverbindung, kein Client: Pakete des privaten Netzes.
+        serve_tunnel(
             connection,
             state,
             send,
@@ -266,13 +284,7 @@ async fn serve_media(
     closing: &CancellationToken,
 ) -> Result<(), ConnectionError> {
     let Some(stream) = state.start_stream(token) else {
-        return refuse(
-            &mut send,
-            &mut recv,
-            request_id,
-            "Die Eintrittskarte ist abgelaufen.".into(),
-        )
-        .await;
+        return refuse(&mut send, &mut recv, request_id, TICKET_EXPIRED.into()).await;
     };
     let accepted = Envelope {
         request_id,
@@ -287,6 +299,34 @@ async fn serve_media(
     }
     media::run(connection, state, &stream, closing).await;
     Ok(())
+}
+
+/// Loest das Token ein und fuehrt den Tunnel bis zu seinem Ende (echo-391).
+async fn serve_tunnel(
+    connection: &quinn::Connection,
+    state: &Arc<ServerState>,
+    mut send: quinn::SendStream,
+    mut recv: quinn::RecvStream,
+    request_id: u32,
+    token: &str,
+    closing: &CancellationToken,
+) -> Result<(), ConnectionError> {
+    let Some(tunnel) = state.start_tunnel(token, connection.clone()) else {
+        return refuse(&mut send, &mut recv, request_id, TICKET_EXPIRED.into()).await;
+    };
+    let accepted = Envelope {
+        request_id,
+        message: Message::Reply {
+            ok: true,
+            error: None,
+        },
+    };
+    let written = write_message(&mut send, &accepted).await;
+    if written.is_ok() {
+        vpn::run(state.vpn_routes(), &tunnel, closing).await;
+    }
+    state.end_tunnel(&tunnel);
+    Ok(written?)
 }
 
 /// Schreibt die Ablehnung und wartet, bis der Client auflegt, hoechstens
@@ -440,6 +480,7 @@ type Answer = Result<Option<Message>, String>;
 fn answer(state: &Arc<ServerState>, client: &Client, message: Message) -> Answer {
     match message {
         Message::Ping => Ok(Some(Message::Pong)),
+        Message::RequestVpn => state.request_vpn(client).map(Some),
         Message::SendChat {
             scope,
             target,
