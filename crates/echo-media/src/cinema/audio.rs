@@ -13,6 +13,7 @@ use std::collections::VecDeque;
 use rubato::audioadapter_buffers::direct::InterleavedSlice;
 use rubato::{Fft, FixedSync, Resampler};
 use rusty_aac::{AacDecoder, AudioSpecificConfig as AacConfig};
+use rusty_opus::OpusDecoder;
 use symphonia::core::codecs::audio::{
     AudioCodecParameters, AudioDecoder, AudioDecoderOptions, well_known as sym_codec,
 };
@@ -24,8 +25,8 @@ use crate::Speaker;
 use crate::codec::{DolbyFrames, DtsFrames, FrameDecoder as RawFrameDecoder};
 use crate::dsp::SAMPLE_RATE;
 use crate::voice::{
-    FRAME_MS, FrameDecoder as VoiceFrameDecoder, FrameEncoder, MAX_PACKET_BYTES, MUSIC_BITRATE,
-    MUSIC_CHANNELS, MUSIC_FRAME_VALUES, Opus, StreamKind, VoiceCodec,
+    FRAME_MS, FrameEncoder, MAX_PACKET_BYTES, MUSIC_BITRATE, MUSIC_CHANNELS, MUSIC_FRAME_VALUES,
+    Opus, StreamKind, VoiceCodec,
 };
 
 /// ITU-R BS.775 Gewichte: Center leicht angehoben (+1 dB gegen leise Dialoge),
@@ -36,6 +37,9 @@ const LFE_GAIN: f32 = 0.25;
 
 /// Chunk-Groesse fuer den FFT-Resampler in Eingabe-Frames.
 const RESAMPLE_CHUNK: usize = 1024;
+
+/// Das laengste Opus-Paket: 120 ms bei 48 kHz je Kanal.
+const MAX_OPUS_SAMPLES: usize = 5760;
 
 /// Ein fertiges 20-ms-Opus-Paket samt lokalem Stereo-PCM fuer die Host-Ausgabe.
 #[derive(Debug, Clone)]
@@ -78,7 +82,7 @@ enum AudioBackend {
         channels: u16,
     },
     Opus {
-        decoder: Box<dyn VoiceFrameDecoder>,
+        decoder: Box<OpusDecoder>,
         channels: usize,
         pcm: Vec<f32>,
     },
@@ -206,19 +210,11 @@ impl AudioBackend {
                 })
             }
             AudioCodec::Opus => {
-                let kind = if track.channels <= 1 {
-                    StreamKind::Voice
-                } else {
-                    StreamKind::Music
-                };
-                let channels = if kind == StreamKind::Voice { 1 } else { 2 };
-                let decoder = Opus
-                    .decoder(kind)
-                    .map_err(|e| CinemaError::Codec(format!("Opus: {e}")))?;
+                let channels = usize::from(track.channels.clamp(1, 2));
                 Ok(Self::Opus {
-                    decoder,
+                    decoder: Box::new(film_opus_decoder(channels)?),
                     channels,
-                    pcm: vec![0.0; 5760 * channels],
+                    pcm: vec![0.0; MAX_OPUS_SAMPLES * channels],
                 })
             }
             AudioCodec::Mp3
@@ -271,13 +267,8 @@ impl AudioBackend {
             Self::Opus {
                 decoder, channels, ..
             } => {
-                let kind = if *channels <= 1 {
-                    StreamKind::Voice
-                } else {
-                    StreamKind::Music
-                };
-                if let Ok(fresh) = Opus.decoder(kind) {
-                    *decoder = fresh;
+                if let Ok(fresh) = film_opus_decoder(*channels) {
+                    **decoder = fresh;
                 }
             }
             Self::Symphonia { decoder, .. } => decoder.reset(),
@@ -314,7 +305,7 @@ impl AudioBackend {
                 pcm,
             } => {
                 let samples = decoder
-                    .decode(packet, pcm)
+                    .decode(packet, MAX_OPUS_SAMPLES, pcm)
                     .map_err(|e| CinemaError::Codec(format!("Opus: {e}")))?;
                 let slice = &pcm[..samples * *channels];
                 downmix_by_count(slice, *channels, out);
@@ -335,6 +326,13 @@ impl AudioBackend {
             }
         }
     }
+}
+
+/// Eigener Decoder statt dem der Sprache: der nimmt nur Rahmen zu 20 ms,
+/// Filme haben Pakete bis 120 ms.
+fn film_opus_decoder(channels: usize) -> Result<OpusDecoder, CinemaError> {
+    OpusDecoder::new(SAMPLE_RATE.cast_signed(), channels)
+        .map_err(|e| CinemaError::Codec(format!("Opus: {e}")))
 }
 
 /// Liest AC-3/E-AC-3/DTS-Rahmen aus einem Paket (inkl. Ueberspringen von
