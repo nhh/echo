@@ -22,7 +22,7 @@ use rust_i18n::t;
 use super::profile_card::{self, CARD_PAD, CARD_W, LARGE, Picture, SMALL};
 use super::typography::Typography as _;
 use super::user_avatar::user_avatar;
-use super::{ClientView, Feature, layout, palette, people_dialog, person_menu};
+use super::{ClientView, Feature, layout, palette, people_dialog, person_menu, vpn};
 use crate::chat::ConversationKind;
 use crate::client::Presence;
 use crate::profile_card::CardInfo;
@@ -207,6 +207,7 @@ fn full_card(
                 .child(bio)
         }))
         .children(whereabouts(info, cx))
+        .children(private_network(info, cx))
         .children(membership(info, cx))
         .children(recent_posts(info, view, in_dialog, cx));
     v_flex()
@@ -261,7 +262,41 @@ fn whereabouts(info: &CardInfo, cx: &App) -> Option<Div> {
     )
 }
 
-/// Seit wann jemand dabei ist, in welcher Rolle und wo im privaten Netz.
+/// Die feste Adresse im privaten Netz zum Kopieren (echo-393).
+fn private_network(info: &CardInfo, cx: &App) -> Option<Div> {
+    let member = info.vpn?;
+    let state = if member.active {
+        t!("profile.vpn_on")
+    } else {
+        t!("profile.vpn_off")
+    };
+    let color = if member.active {
+        cx.theme().success
+    } else {
+        cx.theme().muted_foreground
+    };
+    let lines = v_flex()
+        .flex_1()
+        .min_w_0()
+        .child(div().text_sm().child(member.address.to_string()))
+        .child(div().meta(cx).truncate().text_color(color).child(state));
+    Some(
+        section().child(title(t!("ui_vpn.title"), cx)).child(
+            tile(cx).child(
+                h_flex()
+                    .gap_3()
+                    .child(muted_icon(IconName::Network, cx))
+                    .child(lines)
+                    .child(vpn::copy_button(
+                        "person-copy-address".into(),
+                        member.address,
+                    )),
+            ),
+        ),
+    )
+}
+
+/// Seit wann jemand dabei ist und in welcher Rolle.
 fn membership(info: &CardInfo, cx: &App) -> Option<Div> {
     let role = info.role.clone()?;
     let line = |icon, text: String| {
@@ -279,11 +314,7 @@ fn membership(info: &CardInfo, cx: &App) -> Option<Div> {
                     .clone()
                     .map(|joined| line(IconName::Calendar, joined)),
             )
-            .child(line(IconName::Shield, role))
-            .children(info.vpn.map(|address| {
-                let text = t!("profile.in_vpn", address = address);
-                line(IconName::Network, text.into_owned())
-            })),
+            .child(line(IconName::Shield, role)),
     )
 }
 

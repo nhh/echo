@@ -1,11 +1,10 @@
 //! Was auf der Profilkarte steht (echo-42), ohne Fenster gerechnet: aus dem
 //! Serverbaum, der sofort da ist, und dem Profil, das der Server nachliefert.
 
-use std::net::Ipv4Addr;
 use std::time::{Duration, SystemTime};
 
 use echo_core::text::DayLabel;
-use echo_core::{ClientInfo, Profile, ServerSnapshot, clients_in, path_to};
+use echo_core::{ClientInfo, Profile, ServerSnapshot, VpnMember, clients_in, path_to};
 use echo_protocol::Role;
 use rust_i18n::t;
 use time::{OffsetDateTime, UtcOffset};
@@ -38,8 +37,9 @@ pub struct CardInfo {
     /// "Dabei seit 14. Maerz 2026".
     pub joined: Option<String>,
     pub role: Option<String>,
-    /// Die Adresse im privaten Netz, solange sie zu erreichen ist (echo-393).
-    pub vpn: Option<Ipv4Addr>,
+    /// Die feste Adresse im privaten Netz (echo-393), solange die Person da
+    /// ist; auch, wenn sie es gerade nicht eingeschaltet hat.
+    pub vpn: Option<VpnMember>,
     /// Die letzten Posts, neueste zuerst.
     pub posts: Vec<PostLine>,
 }
@@ -99,10 +99,7 @@ impl CardInfo {
                 .and_then(|p| p.joined)
                 .map(|at| joined(at, clock.offset)),
             role: profile.map(|p| role(p.role)),
-            vpn: client
-                .and_then(|c| c.vpn)
-                .filter(|vpn| vpn.active)
-                .map(|vpn| vpn.address),
+            vpn: client.and_then(|c| c.vpn),
             posts: profile.map_or_else(Vec::new, |p| {
                 p.posts
                     .iter()
@@ -238,11 +235,11 @@ mod tests {
     }
 
     #[test]
-    fn the_address_shows_only_while_it_can_be_reached() {
-        let sylvanas = card("Sylvanas").vpn;
-        assert_eq!(sylvanas, Some(Ipv4Addr::new(10, 77, 0, 3)));
-        assert_eq!(card("Jaina").vpn, None);
-        assert_eq!(card("Kaelthas").vpn, None);
+    fn everyone_online_shows_their_address() {
+        let vpn = |name| card(name).vpn.map(|v| (v.address.to_string(), v.active));
+        assert_eq!(vpn("Sylvanas"), Some(("10.77.0.3".into(), true)));
+        assert_eq!(vpn("Jaina"), Some(("10.77.0.2".into(), false)));
+        assert_eq!(vpn("Kaelthas"), None);
     }
 
     #[test]

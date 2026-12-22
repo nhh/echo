@@ -691,7 +691,8 @@ update:
   error_replace: "Impossible de remplacer le fichier en cours : %{detail}"
   error_io: "Erreur de fichier : %{detail}"
 profile:
-  in_vpn: "Sur le réseau privé : %{address}"
+  vpn_on: "Joignable"
+  vpn_off: "Pas activé pour le moment"
   online: "En ligne"
   online_since: "En ligne · depuis %{span}"
   away: "Absent"

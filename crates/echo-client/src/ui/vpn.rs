@@ -144,7 +144,8 @@ fn hint(reading: &Reading) -> Option<SharedString> {
     Some(text.into())
 }
 
-fn copy_button(id: SharedString, address: Ipv4Addr) -> Button {
+/// Kopiert eine Adresse; auch auf der Profilkarte.
+pub(super) fn copy_button(id: SharedString, address: Ipv4Addr) -> Button {
     Button::new(id)
         .ghost()
         .small()

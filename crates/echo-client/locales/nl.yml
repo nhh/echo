@@ -691,7 +691,8 @@ update:
   error_replace: "Het actieve bestand kon niet worden vervangen: %{detail}"
   error_io: "Bestandsfout: %{detail}"
 profile:
-  in_vpn: "Op het privénetwerk: %{address}"
+  vpn_on: "Bereikbaar"
+  vpn_off: "Nu niet ingeschakeld"
   online: "Online"
   online_since: "Online · sinds %{span}"
   away: "Afwezig"

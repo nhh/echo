@@ -691,7 +691,8 @@ update:
   error_replace: "The running file could not be replaced: %{detail}"
   error_io: "File error: %{detail}"
 profile:
-  in_vpn: "On the private network: %{address}"
+  vpn_on: "Reachable"
+  vpn_off: "Not turned on right now"
   online: "Online"
   online_since: "Online · for %{span}"
   away: "Away"

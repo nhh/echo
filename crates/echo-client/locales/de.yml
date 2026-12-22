@@ -691,7 +691,8 @@ update:
   error_replace: "Die laufende Datei ließ sich nicht ersetzen: %{detail}"
   error_io: "Dateifehler: %{detail}"
 profile:
-  in_vpn: "Im privaten Netz: %{address}"
+  vpn_on: "Erreichbar"
+  vpn_off: "Gerade nicht eingeschaltet"
   online: "Online"
   online_since: "Online · seit %{span}"
   away: "Abwesend"
