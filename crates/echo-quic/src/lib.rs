@@ -16,6 +16,7 @@ mod certificate;
 mod config;
 mod digest;
 mod kx;
+mod packets;
 mod provider;
 mod session;
 mod sign;
@@ -24,5 +25,6 @@ mod verify;
 
 pub use certificate::{HostCertificate, fingerprint};
 pub use config::{ConfigError, client_config, endpoint_config, server_config, server_fingerprint};
+pub use packets::PacketLink;
 pub use provider::provider;
 pub use session::HandshakeData;

@@ -9,7 +9,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use echo_quic::{
-    HandshakeData, HostCertificate, client_config, endpoint_config, server_config,
+    HandshakeData, HostCertificate, PacketLink, client_config, endpoint_config, server_config,
     server_fingerprint,
 };
 use quinn::{Endpoint, TokioRuntime};
@@ -167,4 +167,47 @@ async fn serves_the_certificate_of_the_csharp_server() {
         server_fingerprint(&client).as_deref(),
         Some(expected.trim())
     );
+}
+
+/// Eine Leitung, auf der nur die kleinsten QUIC-Pakete durchgehen.
+fn narrow_transport() -> Arc<quinn::TransportConfig> {
+    let mut transport = quinn::TransportConfig::default();
+    transport.mtu_discovery_config(None);
+    Arc::new(transport)
+}
+
+#[tokio::test]
+async fn packets_too_large_for_a_datagram_still_arrive() {
+    const TUNNEL_MTU: usize = 1280;
+    let mut config =
+        server_config(&HostCertificate::generate("Testserver").unwrap(), ALPN).unwrap();
+    config.transport_config(narrow_transport());
+    let server = endpoint(Some(config));
+    let mut client = endpoint(None);
+    let mut config = client_config(ALPN).unwrap();
+    config.transport_config(narrow_transport());
+    client.set_default_client_config(config);
+    let address = server.local_addr().unwrap();
+    let (server, client) = connect(&Pair {
+        server,
+        client,
+        address,
+    })
+    .await;
+    assert!(client.max_datagram_size().unwrap() < TUNNEL_MTU);
+
+    let (sender, mut arrived) = tokio::sync::mpsc::unbounded_channel();
+    let receiver = PacketLink::new(server);
+    tokio::spawn(async move { receiver.receive(|p| drop(sender.send(p))).await });
+    let link = PacketLink::new(client);
+    link.send(vec![1; 100].into());
+    link.send(vec![2; TUNNEL_MTU].into());
+    let mut packets = Vec::new();
+    for _ in 0..2 {
+        let packet = tokio::time::timeout(TIMEOUT, arrived.recv()).await;
+        packets.push(packet.unwrap().unwrap());
+    }
+    packets.sort_by_key(|p| p[0]);
+    assert_eq!(packets[0].len(), 100);
+    assert_eq!(packets[1], vec![2; TUNNEL_MTU]);
 }
