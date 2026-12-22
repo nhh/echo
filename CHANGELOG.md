@@ -2,6 +2,34 @@
 
 All notable changes to **echo** are documented in this file.
 
+## v0.11.0 — 2026-12-22
+
+Gives the server a picture of its own. **Wire version is now `37`.** Server and clients have to be updated together; clients from v0.10.x cannot connect to a v0.11.0 server and the other way round.
+
+### TL;DR
+
+- **Server picture:** it replaces the initials at the top left and on the start page. Without a picture the initials stay.
+- **Admins change it** by clicking the picture or with "Server picture …" in the server menu. Everyone sees the change at once.
+
+### Summary of Changes
+
+- **Server (`server`, `protocol`)**
+  - The picture is stored on the server and survives a restart. Only admins and owners can set or remove it, once every 30 seconds (echo-379).
+- **Server Picture (`client`, `ui`)**
+  - It is prepared like a profile picture: cropped to a centered circle and scaled down on your machine, without metadata and as a still.
+  - The dialog only saves with "Apply". If the server refuses, the dialog stays open and says why.
+  - The start page shows the picture each saved server had last, even without a connection (echo-379).
+
+### Screenshots
+
+| Main window | Server picture |
+| :---: | :---: |
+| ![Main window with the server picture at the top left](docs/changelog/v0.11.0/header-desktop.png) | ![Dialog to change the server picture](docs/changelog/v0.11.0/dialog-desktop.png) |
+
+| Start page, narrow | Dialog, narrow |
+| :---: | :---: |
+| ![Start page with server pictures in the narrow window](docs/changelog/v0.11.0/start-mobile.png) | ![Dialog in the narrow window](docs/changelog/v0.11.0/dialog-mobile.png) |
+
 ## v0.10.1 — 2026-12-22
 
 Stops animated pictures from filling the memory. **Wire version stays `36`.** Only the client changes; the server can stay on v0.10.0. Install it by hand: the update dialog only appears when the wire version differs.
