@@ -17,7 +17,7 @@ use crate::database::{Database, Row, param};
 const APPLICATION_ID: i64 = 0x6563_6C69;
 const SCHEMA_VERSION: i64 = 1;
 
-const SCHEMA: [&str; 3] = [
+const SCHEMA: [&str; 4] = [
     "CREATE TABLE IF NOT EXISTS settings(id INTEGER PRIMARY KEY CHECK(id = 1), json TEXT NOT NULL)",
     "CREATE TABLE IF NOT EXISTS favorites(
         address TEXT PRIMARY KEY,
@@ -31,6 +31,9 @@ const SCHEMA: [&str; 3] = [
         host TEXT PRIMARY KEY,
         fingerprint TEXT NOT NULL,
         first_seen INTEGER NOT NULL)",
+    "CREATE TABLE IF NOT EXISTS server_pictures(
+        address TEXT PRIMARY KEY,
+        image TEXT NOT NULL)",
 ];
 
 /// Ein gespeicherter Server. Das Passwort steht im Klartext in der Datei des
@@ -157,6 +160,37 @@ impl ClientDatabase {
         )
     }
 
+    // --- Serverbilder -----------------------------------------------------------
+
+    /// Welches Bild (Kennung im Bildcache) jeder Server zuletzt hatte
+    /// (echo-379), nach [`address_key`].
+    pub fn server_pictures(&self) -> Result<Vec<(String, String)>, StorageError> {
+        let rows = self
+            .database
+            .query("SELECT address, image FROM server_pictures", &[])?;
+        rows.iter()
+            .map(|row| Ok((row.text(0)?.to_owned(), row.text(1)?.to_owned())))
+            .collect()
+    }
+
+    /// `None` vergisst das Bild.
+    pub fn save_server_picture(
+        &self,
+        address: &str,
+        image: Option<&str>,
+    ) -> Result<(), StorageError> {
+        let key = param::text(&address_key(address));
+        match image {
+            Some(image) => self.database.execute(
+                "INSERT OR REPLACE INTO server_pictures(address, image) VALUES(?1, ?2)",
+                &[key, param::text(image)],
+            ),
+            None => self
+                .database
+                .execute("DELETE FROM server_pictures WHERE address = ?1", &[key]),
+        }
+    }
+
     // --- Bekannte Server --------------------------------------------------------
 
     pub fn check_host(&self, host: &str, fingerprint: &str) -> Result<HostVerdict, StorageError> {
@@ -202,7 +236,8 @@ impl ClientDatabase {
 
 /// Adressen und Hosts gelten ohne Gross- und Kleinschreibung als gleich, wie
 /// DNS-Namen; gespeichert wird darum die kleine Form.
-fn address_key(address: &str) -> String {
+#[must_use]
+pub fn address_key(address: &str) -> String {
     address.trim().to_lowercase()
 }
 

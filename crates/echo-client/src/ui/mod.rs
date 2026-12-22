@@ -36,6 +36,7 @@ mod profile_card;
 mod profile_dialog;
 mod radio_dialog;
 mod reactions;
+mod server_picture;
 mod timeline;
 mod viewer;
 
@@ -112,6 +113,8 @@ pub enum Scene {
     Person,
     /// Der Dialog "Dein Profil" ist offen.
     OwnProfile,
+    /// Der Dialog "Serverbild" ist offen.
+    ServerPicture,
     /// Der Dialog zum Andocken ist offen.
     Dock,
     /// "Kanal bearbeiten" fuer den eigenen Kanal ist offen.
@@ -385,6 +388,12 @@ impl ClientView {
                 let owner = cx.entity();
                 window.defer(cx, move |window, cx| {
                     profile_dialog::open(&owner, window, cx);
+                });
+            }
+            Scene::ServerPicture => {
+                let owner = cx.entity();
+                window.defer(cx, move |window, cx| {
+                    server_picture::open(&owner, window, cx);
                 });
             }
             Scene::Ban => {
@@ -911,7 +920,7 @@ impl ClientView {
         } else {
             (
                 None,
-                welcome::render(self.client.favorites(), status, cx).into_any_element(),
+                welcome::render(&self.client, status, cx).into_any_element(),
             )
         };
         let width = window.viewport_size().width;

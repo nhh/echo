@@ -36,7 +36,7 @@ pub struct ProfilePost {
     pub text: String,
 }
 
-/// Was beim Speichern des eigenen Profils mit dem Bild geschieht.
+/// Was beim Speichern mit dem Profil- oder Serverbild geschieht.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub enum AvatarChange {
     #[default]

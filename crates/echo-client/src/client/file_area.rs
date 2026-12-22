@@ -37,6 +37,7 @@ impl Client {
             || !self.image_sends.is_empty()
             || self.files.is_holding()
             || self.profiles.is_holding()
+            || self.server_picture.is_holding()
     }
 
     /// Der Bereich ist offen: er folgt dem eigenen Kanal.

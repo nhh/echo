@@ -205,10 +205,35 @@ impl Session {
                     })
                     .await
                 }
-                AvatarChange::Set { path, side } => self.upload_avatar(&path, side).await,
+                AvatarChange::Set { path, side } => {
+                    self.upload_portrait(&path, |size| Message::RequestAvatarUpload {
+                        size,
+                        width: side,
+                        height: side,
+                    })
+                    .await
+                }
             };
         }
         self.publish(EventKind::ProfileSaved(saved));
+    }
+
+    /// Setzt oder entfernt das Bild des Servers (echo-379). Das Ergebnis
+    /// kommt als `ServerPictureSaved`.
+    pub async fn save_server_picture(&self, change: AvatarChange) {
+        let saved = match change {
+            AvatarChange::Keep => Ok(()),
+            AvatarChange::Remove => self.confirm(Message::RemoveServerPicture).await,
+            AvatarChange::Set { path, side } => {
+                self.upload_portrait(&path, |size| Message::RequestServerPictureUpload {
+                    size,
+                    width: side,
+                    height: side,
+                })
+                .await
+            }
+        };
+        self.publish(EventKind::ServerPictureSaved(saved));
     }
 
     async fn confirm(&self, request: Message) -> Result<(), TransferError> {
@@ -219,15 +244,14 @@ impl Session {
         }
     }
 
-    async fn upload_avatar(&self, path: &Path, side: u32) -> Result<(), TransferError> {
+    /// `request` macht aus der Groesse der Datei die Anfrage.
+    async fn upload_portrait(
+        &self,
+        path: &Path,
+        request: impl FnOnce(u64) -> Message,
+    ) -> Result<(), TransferError> {
         let bytes = file_size(path).await.ok_or(TransferError::MissingImage)?;
-        let ticket = self
-            .ticket(Message::RequestAvatarUpload {
-                size: bytes,
-                width: side,
-                height: side,
-            })
-            .await?;
+        let ticket = self.ticket(request(bytes)).await?;
         if let Some(cache) = &self.shared.config.image_cache {
             // Ohne Kopie holt der Lader es spaeter vom Server.
             let _ = cache.adopt(&ticket.name, path);

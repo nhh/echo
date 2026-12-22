@@ -110,3 +110,14 @@ fn reopening_keeps_everything_and_newer_files_are_refused() {
         Err(StorageError::NewerSchema { version: 9, .. })
     ));
 }
+
+#[test]
+fn each_server_keeps_its_last_picture() {
+    let (_dir, db) = client();
+    db.save_server_picture("Eins.example", Some("aa")).unwrap();
+    db.save_server_picture("eins.example", Some("bb")).unwrap();
+    let known = db.server_pictures().unwrap();
+    assert_eq!(known, [("eins.example".to_owned(), "bb".to_owned())]);
+    db.save_server_picture("EINS.example", None).unwrap();
+    assert!(db.server_pictures().unwrap().is_empty());
+}

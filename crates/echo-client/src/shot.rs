@@ -106,6 +106,8 @@ pub enum View {
     PersonCard,
     /// Der Dialog "Dein Profil".
     OwnProfile,
+    /// Der Dialog "Serverbild".
+    ServerPicture,
     /// "Kanal bearbeiten" fuer den Raid-Kanal.
     Channel,
     /// "Bannen" fuer Arthas.
@@ -162,7 +164,7 @@ pub enum View {
 const SHOT_LOADING_MS: u64 = 60_000;
 
 impl View {
-    pub const ALL: [View; 42] = [
+    pub const ALL: [View; 43] = [
         View::Chat,
         View::Disconnected,
         View::Connect,
@@ -180,6 +182,7 @@ impl View {
         View::Person,
         View::PersonCard,
         View::OwnProfile,
+        View::ServerPicture,
         View::Channel,
         View::Ban,
         View::Files,
@@ -227,6 +230,7 @@ impl View {
             View::Person => "person",
             View::PersonCard => "karte",
             View::OwnProfile => "profil",
+            View::ServerPicture => "serverbild",
             View::Channel => "kanal",
             View::Ban => "bannen",
             View::Files => "dateien",
@@ -290,6 +294,7 @@ impl View {
                 | View::Person
                 | View::PersonCard
                 | View::OwnProfile
+                | View::ServerPicture
                 | View::Channel
                 | View::Ban
                 | View::Files
@@ -336,6 +341,7 @@ impl View {
             View::Connection => Scene::Connection,
             View::Dock => Scene::Dock,
             View::OwnProfile => Scene::OwnProfile,
+            View::ServerPicture => Scene::ServerPicture,
             View::Channel => Scene::Channel,
             View::Ban => Scene::Ban,
             View::Files | View::FilesLoading | View::FilesEmpty | View::DragFiles => Scene::Files,

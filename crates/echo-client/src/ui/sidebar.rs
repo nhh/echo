@@ -4,9 +4,10 @@
 //! bildet er mit dem Kanalkopf rechts daneben die Top-Navigation und teilt
 //! sich die Kante des Splitters mit dem Baum.
 
+use std::path::PathBuf;
+
 use echo_core::{ConnectionState, ServerSnapshot};
 use gpui_kit::assets::IconName;
-use gpui_kit::component::avatar::Avatar;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::spinner::Spinner;
@@ -25,11 +26,14 @@ use super::ClientView;
 use super::layout;
 use super::person_card::{self, person_picture};
 use super::profile_dialog;
+use super::server_picture::{self, server_picture};
 use super::user_avatar;
 use crate::channels::{ChannelRights, top_level_rights};
 use crate::client::{Me, Presence, ServerInfo};
 use crate::dock::Edge;
-use crate::people::{may_edit_profile, may_manage_approvals, may_manage_emojis};
+use crate::people::{
+    may_change_server_picture, may_edit_profile, may_manage_approvals, may_manage_emojis,
+};
 
 /// Was im schmalen Fenster unter den Aktionsknoepfen steckt: die gemeinsame
 /// Icon-Tableiste (Kanaele + Apps) und der Inhalt der gewaehlten App.
@@ -93,9 +97,8 @@ fn server_block(
         &view.client.server_info(snapshot),
         panel_state(view),
         top_level_rights(snapshot),
-        manages_emojis(view, snapshot),
-        manages_approvals(view, snapshot),
-        view.client.pending_approvals(),
+        admin_items(view, snapshot),
+        view.client.server_picture(),
         narrow,
         cx,
     )
@@ -174,35 +177,54 @@ fn panel_buttons(panel: PanelState, cx: &mut Context<ClientView>) -> impl IntoEl
         )
 }
 
-/// Ob das Menue "Eigene Emojis …" zeigt: nur verbunden und mit dem Recht dazu.
-fn manages_emojis(view: &ClientView, snapshot: &ServerSnapshot) -> bool {
-    view.client.connected() && may_manage_emojis(snapshot)
+/// Was das Servermenue nur verbunden und mit dem Recht dazu zeigt.
+#[derive(Debug, Clone, Copy)]
+struct AdminItems {
+    picture: bool,
+    emojis: bool,
+    /// Wie viele auf eine Freigabe warten.
+    approvals: Option<u32>,
 }
 
-/// Ob das Menue "Freigaben …" zeigt: nur verbunden und mit Moderationsrecht.
-fn manages_approvals(view: &ClientView, snapshot: &ServerSnapshot) -> bool {
-    view.client.connected() && may_manage_approvals(snapshot)
+fn admin_items(view: &ClientView, snapshot: &ServerSnapshot) -> AdminItems {
+    let connected = view.client.connected();
+    AdminItems {
+        picture: connected && may_change_server_picture(snapshot),
+        emojis: connected && may_manage_emojis(snapshot),
+        approvals: (connected && may_manage_approvals(snapshot))
+            .then(|| view.client.pending_approvals()),
+    }
 }
 
-#[allow(clippy::too_many_arguments)]
-fn header(
-    info: &ServerInfo,
-    panel: PanelState,
-    rights: ChannelRights,
-    emoji_admin: bool,
-    approval_admin: bool,
-    pending_approvals: u32,
-    narrow: bool,
+/// Das Bild des Servers; Admins aendern es mit einem Klick (echo-379).
+fn picture_button(
+    name: &str,
+    path: Option<PathBuf>,
+    may_change: bool,
     cx: &mut Context<ClientView>,
 ) -> impl IntoElement {
-    let connected = info.state != ConnectionState::Disconnected;
-    let name = if info.name.is_empty() {
-        "echo".to_owned()
-    } else {
-        info.name.clone()
-    };
+    let owner = cx.entity();
+    div()
+        .id("server-picture")
+        .flex_none()
+        .child(server_picture(name, path, server_picture::SIZE))
+        .when(may_change, |d| {
+            d.cursor_pointer().on_click(move |_, window, cx| {
+                server_picture::open(&owner, window, cx);
+            })
+        })
+}
+
+/// Das Menue des Servers; was nur Admins duerfen, steht in `admin`.
+fn server_menu(
+    connected: bool,
+    panel: PanelState,
+    rights: ChannelRights,
+    admin: AdminItems,
+    cx: &mut Context<ClientView>,
+) -> impl IntoElement + use<> {
     let view = cx.entity();
-    let menu = Button::new("server-menu")
+    Button::new("server-menu")
         .ghost()
         .icon(IconName::Ellipsis)
         .tooltip(t!("ui_sidebar.menu"))
@@ -210,11 +232,7 @@ fn header(
             let (connect, settings, disconnect) = (view.clone(), view.clone(), view.clone());
             let (dock, channel) = (view.clone(), view.clone());
             let (emojis, approvals) = (view.clone(), view.clone());
-            let approvals_label = if pending_approvals > 0 {
-                t!("ui_sidebar.approvals_pending", count = pending_approvals)
-            } else {
-                t!("ui_sidebar.approvals")
-            };
+            let picture = view.clone();
             menu.item(PopupMenuItem::new(t!("ui_sidebar.connect")).on_click(
                 move |_, window, cx| {
                     connect.update(cx, |v, cx| v.open_connect(window, cx));
@@ -239,19 +257,31 @@ fn header(
                         super::channel_dialog::open_create(channel.clone(), 0, rights, window, cx);
                     }),
             )
-            .when(emoji_admin, |menu| {
+            .when(admin.picture, |menu| {
+                menu.item(
+                    PopupMenuItem::new(t!("ui_sidebar.server_picture")).on_click(
+                        move |_, window, cx| {
+                            server_picture::open(&picture, window, cx);
+                        },
+                    ),
+                )
+            })
+            .when(admin.emojis, |menu| {
                 menu.item(PopupMenuItem::new(t!("ui_sidebar.emojis")).on_click(
                     move |_, window, cx| {
                         super::emoji_dialog::open(&emojis, window, cx);
                     },
                 ))
             })
-            .when(approval_admin, |menu| {
-                menu.item(
-                    PopupMenuItem::new(approvals_label).on_click(move |_, window, cx| {
-                        super::approvals_dialog::open(&approvals, window, cx);
-                    }),
-                )
+            .when_some(admin.approvals, |menu, pending| {
+                let label = if pending > 0 {
+                    t!("ui_sidebar.approvals_pending", count = pending)
+                } else {
+                    t!("ui_sidebar.approvals")
+                };
+                menu.item(PopupMenuItem::new(label).on_click(move |_, window, cx| {
+                    super::approvals_dialog::open(&approvals, window, cx);
+                }))
             })
             .separator()
             .item(
@@ -264,7 +294,25 @@ fn header(
                         });
                     }),
             )
-        });
+        })
+}
+
+fn header(
+    info: &ServerInfo,
+    panel: PanelState,
+    rights: ChannelRights,
+    admin: AdminItems,
+    picture: Option<PathBuf>,
+    narrow: bool,
+    cx: &mut Context<ClientView>,
+) -> impl IntoElement {
+    let connected = info.state != ConnectionState::Disconnected;
+    let name = if info.name.is_empty() {
+        "echo".to_owned()
+    } else {
+        info.name.clone()
+    };
+    let menu = server_menu(connected, panel, rights, admin, cx);
     h_flex()
         .h(layout::bar_header_h(narrow))
         .flex_none()
@@ -272,7 +320,7 @@ fn header(
         .gap_3()
         .items_center()
         .px_3()
-        .child(Avatar::new().name(name.clone()))
+        .child(picture_button(&name, picture, admin.picture, cx))
         .child(
             v_flex()
                 .flex_1()

@@ -288,6 +288,7 @@ ui_sidebar:
   sound_on: Sonido activado
   sound_off: Sonido desactivado
   settings: Ajustes
+  server_picture: "Imagen del servidor…"
 ui_tree:
   no_server: Elige un servidor a la derecha para ver sus canales.
   join: Unirse al canal
@@ -721,3 +722,6 @@ ui_profile:
   cancel: "Cancelar"
   apply: "Aplicar"
   load_failed: "No se pudo cargar el perfil."
+ui_server_picture:
+  title: "Imagen del servidor"
+  seen_by: "Todos en %{server} ven esta imagen."

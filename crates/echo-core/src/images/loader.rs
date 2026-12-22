@@ -185,6 +185,17 @@ impl ChatImageLoader {
         ChatImageState::Loading
     }
 
+    /// Das Bild, wenn es schon auf der Platte liegt; laedt nie. Fuer Bilder
+    /// eines Servers, mit dem man gerade nicht verbunden ist (echo-379).
+    #[must_use]
+    pub fn cached(&self, id: &str) -> Option<PathBuf> {
+        if let Some(shown) = self.inner.ready.lock().get(id) {
+            return Some(shown.clone());
+        }
+        let path = self.inner.cache.path_of(id).ok()?;
+        self.already_shown(id, &path)
+    }
+
     /// Liegen Original und Kopie (oder ein GIF) schon auf der Platte, ist das
     /// Bild ohne Task fertig. Liest hoechstens die Signatur, einmal je Bild.
     fn already_shown(&self, id: &str, full: &Path) -> Option<PathBuf> {

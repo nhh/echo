@@ -91,9 +91,9 @@ impl Session {
                 reactions,
             } => self.reacted(&archive, seq, &reactions),
             Message::Emojis { emojis } => self.emojis(emojis),
-            profile @ (Message::Avatars { .. } | Message::ProfileChanged { .. }) => {
-                self.profile_event(profile);
-            }
+            profile @ (Message::Avatars { .. }
+            | Message::ProfileChanged { .. }
+            | Message::ServerPicture { .. }) => self.profile_event(profile),
             Message::PostChanged { post } => {
                 let post = Post::from_wire(&post, self.own_fingerprint());
                 self.publish(EventKind::PostChanged(post));
@@ -505,7 +505,7 @@ impl Session {
         }
     }
 
-    /// Wer welches Profilbild hat (echo-372).
+    /// Wer welches Profilbild hat (echo-372), und das des Servers (echo-379).
     fn profile_event(&self, message: Message) {
         match message {
             Message::Avatars { avatars } => {
@@ -522,6 +522,9 @@ impl Session {
                 fingerprint,
                 avatar: avatar.map(ChatImage::from),
             }),
+            Message::ServerPicture { image } => {
+                self.publish(EventKind::ServerPicture(image.map(ChatImage::from)));
+            }
             _ => {}
         }
     }

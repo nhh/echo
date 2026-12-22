@@ -133,6 +133,8 @@ pub enum Action {
         bio: String,
         avatar: AvatarChange,
     },
+    /// Das Bild des Servers setzen oder entfernen (echo-379).
+    SaveServerPicture(AvatarChange),
     /// Bild oder Text eines anderen entfernen.
     ClearProfile {
         fingerprint: String,
@@ -230,6 +232,7 @@ impl Action {
                 | Action::DeleteEmoji(_)
                 | Action::LoadProfile(_)
                 | Action::SaveProfile { .. }
+                | Action::SaveServerPicture(_)
                 | Action::ClearProfile { .. }
                 | Action::LoadOlder { .. }
                 | Action::LoadFiles { .. }
@@ -457,6 +460,32 @@ impl LiveLink {
         });
     }
 
+    /// Profile und das Bild des Servers.
+    fn perform_profile(&self, action: Action) {
+        match action {
+            Action::LoadProfile(fingerprint) => {
+                let session = self.session.clone();
+                self.runtime
+                    .spawn(async move { session.load_profile(fingerprint).await });
+            }
+            Action::SaveProfile { color, bio, avatar } => {
+                let session = self.session.clone();
+                self.runtime
+                    .spawn(async move { session.save_profile(color, bio, avatar).await });
+            }
+            Action::SaveServerPicture(change) => {
+                let session = self.session.clone();
+                self.runtime
+                    .spawn(async move { session.save_server_picture(change).await });
+            }
+            Action::ClearProfile { fingerprint, part } => {
+                self.spawn(move |s| async move { s.clear_profile(&fingerprint, part).await });
+            }
+            // Kommt nur mit den Aktionen oben herein.
+            _ => {}
+        }
+    }
+
     /// Chatbilder, aelterer Verlauf und der Dateibereich.
     fn perform_content(&self, action: Action) {
         match action {
@@ -496,19 +525,10 @@ impl LiveLink {
             Action::DeleteEmoji(name) => {
                 self.spawn(move |s| async move { s.delete_emoji(&name).await });
             }
-            Action::LoadProfile(fingerprint) => {
-                let session = self.session.clone();
-                self.runtime
-                    .spawn(async move { session.load_profile(fingerprint).await });
-            }
-            Action::SaveProfile { color, bio, avatar } => {
-                let session = self.session.clone();
-                self.runtime
-                    .spawn(async move { session.save_profile(color, bio, avatar).await });
-            }
-            Action::ClearProfile { fingerprint, part } => {
-                self.spawn(move |s| async move { s.clear_profile(&fingerprint, part).await });
-            }
+            profile @ (Action::LoadProfile(_)
+            | Action::SaveProfile { .. }
+            | Action::SaveServerPicture(_)
+            | Action::ClearProfile { .. }) => self.perform_profile(profile),
             Action::LoadOlder { archive, before } => {
                 let session = self.session.clone();
                 self.runtime

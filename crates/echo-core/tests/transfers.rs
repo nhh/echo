@@ -411,6 +411,51 @@ async fn profiles_are_saved_seen_and_cleared() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn the_server_picture_is_set_and_removed_by_an_admin() {
+    let server = TestServer::start(settings());
+    let alice = TestClient::connect(&server, "Alice").await;
+    let bob = TestClient::connect(&server, "Bob").await;
+    let saved = |session| async move {
+        event(session, |k| match k {
+            EventKind::ServerPictureSaved(result) => Some(result.clone()),
+            _ => None,
+        })
+        .await
+    };
+    let shown = |session| async move {
+        event(session, |k| match k {
+            EventKind::ServerPicture(image) => Some(image.clone()),
+            _ => None,
+        })
+        .await
+    };
+    assert_eq!(shown(&bob.session).await, None);
+
+    let gif = alice.dir.path().join("wappen.gif");
+    std::fs::write(&gif, fake_gif(2000)).unwrap();
+    let picture = AvatarChange::Set {
+        path: gif,
+        side: 256,
+    };
+    alice.session.save_server_picture(picture.clone()).await;
+    assert_eq!(saved(&alice.session).await, Ok(()));
+    let image = shown(&bob.session).await.unwrap();
+    assert_eq!((image.width, image.size), (256, 2000));
+
+    bob.session.save_server_picture(picture).await;
+    assert!(matches!(
+        saved(&bob.session).await,
+        Err(TransferError::Request(_))
+    ));
+    alice
+        .session
+        .save_server_picture(AvatarChange::Remove)
+        .await;
+    assert_eq!(saved(&alice.session).await, Ok(()));
+    assert_eq!(shown(&bob.session).await, None);
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn posts_carry_images_comments_and_reactions_to_everyone() {
     let server = TestServer::start(settings());
     let alice = TestClient::connect(&server, "Alice").await;

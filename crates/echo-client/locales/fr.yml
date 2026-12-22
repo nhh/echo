@@ -288,6 +288,7 @@ ui_sidebar:
   sound_on: Son activé
   sound_off: Son coupé
   settings: Paramètres
+  server_picture: "Image du serveur…"
 ui_tree:
   no_server: Choisis un serveur à droite pour voir ses salons.
   join: Rejoindre le salon
@@ -721,3 +722,6 @@ ui_profile:
   cancel: "Annuler"
   apply: "Appliquer"
   load_failed: "Impossible de charger le profil."
+ui_server_picture:
+  title: "Image du serveur"
+  seen_by: "Tout le monde sur %{server} voit cette image."

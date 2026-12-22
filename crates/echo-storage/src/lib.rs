@@ -17,7 +17,7 @@ pub use channel::{
     ArchivedBoard, ArchivedComment, ArchivedEmoji, ArchivedFile, ArchivedImage, ArchivedMessage,
     ArchivedPost, ArchivedReaction, ArchivedShape, Byline, ChannelArchive, ChannelTag, is_valid_id,
 };
-pub use client::{ClientDatabase, Favorite, HostVerdict};
+pub use client::{ClientDatabase, Favorite, HostVerdict, address_key};
 pub use content::ContentReader;
 pub use database::{Connection, Database, Row, Value, param};
 pub use error::StorageError;

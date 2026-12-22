@@ -80,6 +80,11 @@ pub enum EventKind {
     },
     /// Das eigene Profil ist gespeichert oder nicht.
     ProfileSaved(Result<(), crate::TransferError>),
+    /// Das Bild des Servers (echo-379), nach dem Verbinden und nach jeder
+    /// Aenderung; `None` ohne Bild.
+    ServerPicture(Option<crate::ChatImage>),
+    /// Das Serverbild ist gespeichert oder nicht.
+    ServerPictureSaved(Result<(), crate::TransferError>),
     /// Neue Reaktionen auf eine Nachricht (echo-283).
     Reactions {
         archive: ChatArchive,

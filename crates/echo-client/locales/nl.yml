@@ -288,6 +288,7 @@ ui_sidebar:
   sound_on: Geluid aan
   sound_off: Geluid uit
   settings: Instellingen
+  server_picture: "Serverafbeelding…"
 ui_tree:
   no_server: Kies rechts een server om de kanalen te zien.
   join: Kanaal betreden
@@ -721,3 +722,6 @@ ui_profile:
   cancel: "Annuleren"
   apply: "Toepassen"
   load_failed: "Het profiel kon niet worden geladen."
+ui_server_picture:
+  title: "Serverafbeelding"
+  seen_by: "Iedereen op %{server} ziet deze afbeelding."

@@ -2,9 +2,7 @@
 //! und mit Verbindung der Kopf des Kanals mit den Leuten darin.
 
 use echo_core::{ServerSnapshot, clients_in, path_to};
-use echo_storage::Favorite;
 use gpui_kit::assets::IconName;
-use gpui_kit::component::avatar::Avatar;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _};
 use gpui_kit::component::{h_flex, v_flex};
@@ -18,9 +16,11 @@ use rust_i18n::t;
 use super::ClientView;
 use super::layout;
 use super::person_card::person_picture;
+use super::server_picture::{self, server_picture};
 use super::typography::Typography as _;
 use super::user_avatar;
 use crate::app_status::VERSION;
+use crate::client::Client;
 use crate::tree::avatar_key;
 
 const WELCOME_W: f32 = 520.0;
@@ -32,10 +32,11 @@ const STACK_MAX: usize = 4;
 
 /// `status` sagt, dass gerade verbunden wird, und ist sonst leer.
 pub(super) fn render(
-    favorites: &[Favorite],
+    client: &Client,
     status: String,
     cx: &mut Context<ClientView>,
 ) -> impl IntoElement {
+    let favorites = client.favorites();
     let mut cards = v_flex().gap_2p5().w_full();
     for f in favorites.iter().take(MAX_CARDS) {
         let target = f.clone();
@@ -58,7 +59,11 @@ pub(super) fn render(
                     v.client.connect(&target);
                     v.after_change(window, cx);
                 }))
-                .child(Avatar::new().name(f.name.clone()))
+                .child(server_picture(
+                    &f.name,
+                    client.last_server_picture(&f.address),
+                    server_picture::SIZE,
+                ))
                 .child(
                     v_flex()
                         .flex_1()

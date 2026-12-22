@@ -30,6 +30,7 @@ use crate::link_quality::{Level, Report};
 use crate::profiles::ProfilesModel;
 use crate::radio::{NoRadio, Radio, RadioChoice};
 use crate::screen::{NoScreen, RenderImage, Screen, ScreenChoice};
+use crate::server_picture::ServerPictureModel;
 use crate::settings::Settings;
 use crate::timeline::TimelineModel;
 use crate::tree::{avatar_key, occupancy};
@@ -277,6 +278,7 @@ pub struct Client {
     emojis: Vec<CustomEmoji>,
     timeline: TimelineModel,
     profiles: ProfilesModel,
+    server_picture: ServerPictureModel,
     emoji_revision: u64,
     files_shown: bool,
     transfers: Transfers,
@@ -331,6 +333,7 @@ impl Client {
             emojis: Vec::new(),
             timeline: TimelineModel::default(),
             profiles: ProfilesModel::default(),
+            server_picture: ServerPictureModel::default(),
             emoji_revision: 0,
             files_shown: false,
             transfers: Transfers::default(),
@@ -416,6 +419,10 @@ impl Client {
         client.emojis = crate::demo::emojis();
         client.timeline.received(0, crate::demo::posts(), false);
         client.profiles.add_avatars(crate::demo::avatars());
+        let server = client.favorites.first().map(|f| f.address.clone());
+        client
+            .server_picture
+            .received(&server.unwrap_or_default(), Some(crate::demo::crest()));
         client.settings.nickname = "Thrall".into();
         // Eine Aufnahme ist ein einzelnes Bild: sie zeigt den fertigen
         // Zustand, nicht den Spinner der Mindestladezeit.
@@ -1076,6 +1083,7 @@ impl Client {
         self.forget_vanished_radios(&snapshot);
         self.tick_files();
         self.profiles.release(Instant::now());
+        self.server_picture.release(Instant::now());
         let _ = self.image_sends.sweep();
         self.upload_batches.retain(|b| !b.is_finished());
         if let Some(cue) = self.channel_cues.update(&snapshot)
@@ -1175,6 +1183,7 @@ impl Client {
         self.files.clear();
         self.timeline.clear();
         self.profiles.clear();
+        self.server_picture.reset();
         self.chat.load(self.link.history());
         self.chat.system(
             SystemKind::Info,
@@ -1250,6 +1259,9 @@ impl Client {
             | EventKind::ProfileChanged { .. }
             | EventKind::Profile { .. }
             | EventKind::ProfileSaved(_)) => self.profile_changed(profile),
+            picture @ (EventKind::ServerPicture(_) | EventKind::ServerPictureSaved(_)) => {
+                self.server_picture_changed(picture);
+            }
             EventKind::ClientJoined { .. } => {
                 self.sync_voice_volumes();
                 self.refresh_presence();
@@ -1387,6 +1399,10 @@ impl Client {
         }
         match db.favorites() {
             Ok(f) => self.favorites = f,
+            Err(e) => self.error(&t!("client.title_favorites"), &e.to_string()),
+        }
+        match db.server_pictures() {
+            Ok(pictures) => self.server_picture.restore(pictures),
             Err(e) => self.error(&t!("client.title_favorites"), &e.to_string()),
         }
     }
@@ -2144,6 +2160,7 @@ fn poke_text(text: &str) -> String {
 
 mod file_area;
 mod profile_area;
+mod server_picture_area;
 
 #[cfg(test)]
 #[path = "client_tests.rs"]

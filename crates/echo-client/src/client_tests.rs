@@ -1573,6 +1573,32 @@ fn profiles_load_refresh_and_save() {
     ));
 }
 
+#[test]
+fn the_server_picture_is_remembered_for_the_start_page() {
+    let (_dir, db) = database();
+    let mut h = Harness::new(true, Store::new(Arc::clone(&db)));
+    h.client.connect(&demo::favorites()[0]);
+    h.event(EventKind::ServerPicture(Some(demo::crest())));
+    assert!(h.client.has_server_picture());
+    let address = echo_storage::address_key(&demo::favorites()[0].address);
+    let known = db.server_pictures().unwrap();
+    assert_eq!(known, [(address, demo::crest().id)]);
+
+    let change = echo_core::AvatarChange::Remove;
+    h.client.save_server_picture(change.clone());
+    assert!(matches!(
+        h.actions().last(),
+        Some(Action::SaveServerPicture(c)) if *c == change
+    ));
+    h.event(EventKind::ServerPictureSaved(Err(
+        echo_core::TransferError::NotConnected,
+    )));
+    assert!(matches!(h.client.take_server_picture_saved(), Some(Err(_))));
+    h.event(EventKind::ServerPicture(None));
+    assert!(!h.client.has_server_picture());
+    assert!(db.server_pictures().unwrap().is_empty());
+}
+
 /// "Nachricht" auf der Profilkarte geht auch bei jemandem, der weg ist.
 #[test]
 fn a_person_who_left_can_be_opened_and_has_a_card() {

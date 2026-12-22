@@ -32,6 +32,7 @@ pub mod profiles;
 pub mod radio;
 pub mod screen;
 pub mod selftest;
+pub mod server_picture;
 pub mod settings;
 pub mod shot;
 pub mod start;

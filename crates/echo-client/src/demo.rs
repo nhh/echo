@@ -512,6 +512,7 @@ pub fn images() -> Option<ChatImageLoader> {
     echo_core::make_thumbnail(&path).ok()?;
     write_pulse(&cache.path_of(DEMO_GIF).ok()?).ok()?;
     write_portraits(&cache)?;
+    write_crest(&cache)?;
     Some(ChatImageLoader::new(
         cache,
         runtime.handle().clone(),
@@ -577,6 +578,47 @@ fn write_sunset(path: &std::path::Path) -> Result<(), png::EncodingError> {
         }
     }
     writer.write_image_data(&pixels)
+}
+
+/// Kennung und Kantenlaenge des Serverbilds.
+const CREST: &str = "a0ff";
+const CREST_SIDE: u32 = crate::avatar_picture::AVATAR_SIDE;
+
+/// Das Bild des Demo-Servers.
+#[must_use]
+pub fn crest() -> ChatImage {
+    ChatImage {
+        id: CREST.into(),
+        width: CREST_SIDE,
+        height: CREST_SIDE,
+        size: 1,
+    }
+}
+
+/// Ein goldener Stern vor Nachtblau; gezeichnet, damit kein weiteres Bild
+/// ins Programm muss.
+fn write_crest(cache: &ChatImageCache) -> Option<()> {
+    let path = cache.path_of(CREST).ok()?;
+    if !path.is_file() || !echo_core::thumbnail_path(&path).is_file() {
+        image::RgbImage::from_fn(CREST_SIDE, CREST_SIDE, crest_pixel)
+            .save_with_format(&path, image::ImageFormat::Png)
+            .ok()?;
+        echo_core::make_thumbnail(&path).ok()?;
+    }
+    Some(())
+}
+
+fn crest_pixel(x: u32, y: u32) -> image::Rgb<u8> {
+    // Astroide: die geschwungene Raute eines vierzackigen Sterns.
+    const RADIUS: f64 = 0.72;
+    const GOLD: image::Rgb<u8> = image::Rgb([236, 190, 92]);
+    let half = f64::from(CREST_SIDE) / 2.0;
+    let from_center = |v: u32| ((f64::from(v) + 0.5) / half - 1.0).abs() / RADIUS;
+    if from_center(x).powf(2.0 / 3.0) + from_center(y).powf(2.0 / 3.0) < 1.0 {
+        return GOLD;
+    }
+    let shade = u8::try_from(y * 60 / CREST_SIDE).unwrap_or(0);
+    image::Rgb([22, 34 + shade / 2, 74 + shade])
 }
 
 /// Ein gemaltes Profilbild; die anderen Leute haben keins, damit auch der

@@ -96,6 +96,14 @@ pub fn may_manage_emojis(snapshot: &ServerSnapshot) -> bool {
     snapshot.own_role.is_some_and(Rights::may_manage_emojis)
 }
 
+/// Ob der eigene Nutzer das Bild des Servers aendern darf (echo-379).
+#[must_use]
+pub fn may_change_server_picture(snapshot: &ServerSnapshot) -> bool {
+    snapshot
+        .own_role
+        .is_some_and(Rights::may_change_server_picture)
+}
+
 /// Ob der eigene Nutzer anklopfende Schluessel freigeben darf (echo-39).
 #[must_use]
 pub fn may_manage_approvals(snapshot: &ServerSnapshot) -> bool {
@@ -131,7 +139,7 @@ mod tests {
         assert!(rights.contact && rights.fetch && rights.move_to && rights.moderate);
         assert!(rights.roles.contains(&Role::Admin));
         assert!(!rights.roles.contains(&other.role));
-        assert!(may_manage_emojis(&s));
+        assert!(may_manage_emojis(&s) && may_change_server_picture(&s));
     }
 
     #[test]
@@ -147,7 +155,7 @@ mod tests {
         let member = person_rights(&s, &other);
         assert!(member.contact && !member.fetch && !member.move_to && !member.moderate);
         assert!(member.roles.is_empty());
-        assert!(!may_manage_emojis(&s));
+        assert!(!may_manage_emojis(&s) && !may_change_server_picture(&s));
 
         s.own_role = Some(Role::Admin);
         let mut peer = other.clone();
