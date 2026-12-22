@@ -2,6 +2,20 @@
 
 All notable changes to **echo** are documented in this file.
 
+## v0.10.1 — 2026-12-22
+
+Stops animated pictures from filling the memory. **Wire version stays `36`.** Only the client changes; the server can stay on v0.10.0. Install it by hand: the update dialog only appears when the wire version differs.
+
+### TL;DR
+
+- **Far less memory with GIFs:** a single long GIF could take 1.3 GB, or twice that. In a test with that GIF the client now stays at about 130 MB.
+
+### Summary of Changes
+
+- **Animated Pictures (`ui`)**
+  - GIFs and animated WebP pictures are decoded one frame ahead while they are visible, instead of all frames at once (echo-380).
+  - Pictures in the thread drawer and in the image viewer are freed after use; before, they stayed in memory until echo was closed (echo-380).
+
 ## v0.10.0 — 2026-12-22
 
 Gives everyone a face: profile pictures, a profile card on hover and next to private chats, and a dialog to edit your own profile. **Wire version is now `36`.** Server and clients have to be updated together; clients from v0.9.0 cannot connect to a v0.10.0 server and the other way round.
