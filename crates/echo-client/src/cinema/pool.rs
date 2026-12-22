@@ -23,9 +23,8 @@ use echo_media::cinema::{
 };
 use echo_media::video::{VideoEncoder, VideoQuality, VideoSize};
 
-use super::sender::{
-    DecodedMsg, EncodedVideoMsg, PipelineControl, RawVideoMsg, ReadyVideo, send_guarded,
-};
+use super::demux::{PipelineControl, RawVideoMsg, send_guarded};
+use super::sender::{DecodedMsg, EncodedVideoMsg, ReadyVideo};
 
 /// Mindestzahl Pakete im laufenden Decoder-GOP, bevor bei einem IDR auf den
 /// naechsten Worker gewechselt wird (verhindert Mikro-GOPs bei Szenenschnitten).

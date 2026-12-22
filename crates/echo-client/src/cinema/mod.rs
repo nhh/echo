@@ -6,6 +6,7 @@
 //! Die App kennt nur den Trait [`Cinema`]; im echten Fenster steht dahinter
 //! [`LiveCinema`], in `--shot` [`DemoCinema`], in Tests [`NoCinema`].
 
+pub(crate) mod demux;
 mod live;
 mod pool;
 mod sender;
@@ -337,7 +338,7 @@ impl DemoCinema {
                 }),
                 shared_control: false,
             }),
-            picture: into_render_image(demo_cinema_frame()),
+            picture: demo_picture(),
             quality: VideoQuality::P1080,
             volume: 0.80,
             muted: false,
@@ -465,6 +466,11 @@ impl Cinema for DemoCinema {
     fn poll(&mut self) -> Option<String> {
         None
     }
+}
+
+/// Das Bild des Demofilms, auch fuer Videos im Chat.
+pub(crate) fn demo_picture() -> Option<Arc<RenderImage>> {
+    into_render_image(demo_cinema_frame())
 }
 
 /// Synthetisches 16:9-Weltraum-Kinobild (Gargantua-Horizont + Sternenfeld)
