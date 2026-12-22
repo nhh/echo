@@ -140,8 +140,8 @@ pub struct ServerInfo {
 }
 
 impl ServerInfo {
-    /// Die Zeile unter dem Namen des Servers; den Ping zeigt der Footer
-    /// (echo-348). Getrennt ist sie leer, weil dann gar kein Server-Block
+    /// Die Zeile unter dem Namen des Servers; den Ping zeigt der
+    /// Punkt in der App-Leiste (echo-368). Getrennt ist sie leer, weil dann gar kein Server-Block
     /// zu sehen ist.
     #[must_use]
     pub fn status(&self) -> String {
@@ -1813,12 +1813,16 @@ impl Client {
         self
     }
 
-    /// Was der Footer an laufenden Uebertragungen nennt (echo-348).
+    /// Was gerade hochgeht oder herunterkommt, fuer das Datei-Symbol.
     #[must_use]
     pub fn activity(&self) -> crate::app_status::Activity {
         crate::app_status::Activity {
             images: crate::upload_batch::combined_all(&self.upload_batches),
             files: self.transfers().len(),
+            file_percent: self
+                .transfers()
+                .shown()
+                .map_or(0, crate::files::Transfer::percent),
         }
     }
 

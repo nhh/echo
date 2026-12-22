@@ -104,7 +104,7 @@ pub fn combined(batches: &[UploadBatch], target: UploadTarget) -> Option<BatchPr
     sum(batches.iter().filter(|b| b.target == target))
 }
 
-/// Alle offenen Sendungen zusammen, fuer den Footer (echo-348).
+/// Alle offenen Sendungen zusammen, fuer das Datei-Symbol (echo-348).
 #[must_use]
 pub fn combined_all(batches: &[UploadBatch]) -> Option<BatchProgress> {
     sum(batches.iter())

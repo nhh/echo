@@ -156,12 +156,15 @@ fn empty(cx: &mut Context<ClientView>) -> AnyElement {
 fn breadcrumb(view: &ClientView, narrow: bool, cx: &mut Context<ClientView>) -> Option<AnyElement> {
     let files = view.client.files();
     let crumbs = files.breadcrumb();
-    if crumbs.len() < 2 {
+    // Breit steht der belegte Platz im Kanalkopf.
+    let quota = narrow.then(|| quota_text(view)).flatten();
+    let shown = if crumbs.len() < 2 { Vec::new() } else { crumbs };
+    if shown.is_empty() && quota.is_none() {
         return None;
     }
-    let last = crumbs.len() - 1;
+    let last = shown.len().saturating_sub(1);
     let mut path = h_flex().flex_1().min_w_0().gap_1().overflow_hidden();
-    for (i, crumb) in crumbs.into_iter().enumerate() {
+    for (i, crumb) in shown.into_iter().enumerate() {
         if i > 0 {
             path = path.child(
                 Icon::new(IconName::ChevronRight)
@@ -203,8 +206,10 @@ fn breadcrumb(view: &ClientView, narrow: bool, cx: &mut Context<ClientView>) -> 
         .py_2()
         .border_b_1()
         .border_color(cx.theme().sidebar_border)
+        .gap_3()
         .text_sm()
         .child(path)
+        .children(quota.map(|text| div().flex_none().meta(cx).child(text)))
         .into_any_element()
         .into()
 }
@@ -228,8 +233,10 @@ pub(super) fn header_actions(
     } else {
         upload.label(t!("ui_files.upload"))
     };
+    let quota = (!narrow).then(|| quota_text(view)).flatten();
     h_flex()
         .gap_2()
+        .children(quota.map(|text| div().meta(cx).child(text)))
         .child(
             Button::new("files-folder")
                 .ghost()
@@ -684,9 +691,8 @@ fn ask_name(view: Entity<ClientView>, ask: NameAsk, window: &mut Window, cx: &mu
     });
 }
 
-/// Was der App-Footer fuer den Dateibereich nennt: der belegte Platz
-/// (echo-348).
-pub(super) fn footer_text(view: &ClientView) -> Option<String> {
+/// Der belegte Platz des Servers.
+fn quota_text(view: &ClientView) -> Option<String> {
     let (used, limit) = view.client.files().quota()?;
     Some(
         t!(
@@ -699,7 +705,7 @@ pub(super) fn footer_text(view: &ClientView) -> Option<String> {
 }
 
 /// Unten, solange etwas laeuft: die erste Uebertragung mit Abbrechen und
-/// wie viele warten. Der belegte Platz steht im App-Footer.
+/// wie viele warten.
 fn transfer_bar(
     view: &ClientView,
     narrow: bool,

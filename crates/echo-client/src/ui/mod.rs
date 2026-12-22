@@ -4,13 +4,14 @@
 //! [`Client`]; was der Client meldet, zeigt sie, was der Nutzer tut, ruft
 //! sie dort auf. Gezeichnet wird nur, wenn die Session oder der Ton weckt.
 
-mod app_footer;
 mod approvals_dialog;
 mod backdrop;
 mod channel_dialog;
+mod chart;
 mod chat;
 mod cinema;
 mod cinema_window;
+mod connection;
 mod dialogs;
 mod dock_dialog;
 mod docking;
@@ -53,6 +54,7 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::Icon;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::notification::{Notification, NotificationType};
+use gpui_kit::component::progress::ProgressCircle;
 use gpui_kit::component::{
     ActiveTheme as _, Sizable as _, Theme, ThemeMode, TitleBar, WindowExt as _, h_flex,
     h_resizable, resizable_panel, v_flex, window_border,
@@ -94,6 +96,8 @@ pub enum Scene {
     Connect,
     /// Die Einstellungen sind offen.
     Settings,
+    /// Der Dialog mit den Zahlen der Verbindung.
+    Connection,
     /// Im schmalen Fenster ist der Chat-Reiter gewaehlt.
     NarrowChat,
     /// Der Dialog zum Andocken ist offen.
@@ -252,6 +256,10 @@ impl ClientView {
                 cx.background_executor().timer(METER_REFRESH).await;
                 let running = this.update_in(cx, |this, window, cx| {
                     this.dock_tick(cx);
+                    // Der Punkt in der App-Leiste wechselt die Farbe.
+                    if this.client.refresh_link_level() {
+                        cx.notify();
+                    }
                     // Fortschritt und fertige Uebertragungen kommen nicht als
                     // Ereignis der Session.
                     if this.client.transferring() {
@@ -308,6 +316,7 @@ impl ClientView {
             Scene::Live => {}
             Scene::Connect => self.open_connect(window, cx),
             Scene::Settings => self.open_settings(window, cx),
+            Scene::Connection => connection::open(cx.entity().downgrade(), window, cx),
             Scene::Timeline | Scene::NarrowChat => self.narrow_tab = sidebar::NarrowTab::App,
             Scene::Viewer => {
                 self.narrow_tab = sidebar::NarrowTab::App;
@@ -523,6 +532,17 @@ impl ClientView {
                         }),
                 )
             })
+            .when_some(item.progress, |slot, percent| {
+                slot.child(
+                    ProgressCircle::new("nav-progress")
+                        .value(percent)
+                        .color(cx.theme().success)
+                        .absolute()
+                        .bottom_0()
+                        .right_0()
+                        .size(px(layout::NAV_RING)),
+                )
+            })
             .into_any_element()
     }
 
@@ -532,7 +552,7 @@ impl ClientView {
             .h_full()
             .w(px(layout::APP_BAR_W))
             .pt(px(layout::APP_BAR_TOP_PAD))
-            .pb_2()
+            .pb(px(layout::APP_BAR_BOTTOM_PAD))
             .border_r_1()
             .flex_none()
             .items_center()
@@ -544,16 +564,38 @@ impl ClientView {
                 NavItem {
                     id,
                     icon,
-                    tooltip: feature_label(feature),
+                    tooltip: self.nav_tooltip(feature),
                     selected: self.feature == feature,
                     live: feature == Feature::Cinema && has_live_stream,
+                    progress: self.nav_progress(feature),
                 },
                 false,
                 move |this, _, _, cx| this.show_feature(feature, cx),
                 cx,
             ));
         }
-        bar.into_any_element()
+        bar.child(div().flex_1())
+            .child(connection::dot_button(self, layout::APP_BUTTON, cx))
+            .into_any_element()
+    }
+
+    /// Ring am Datei-Symbol, solange etwas hoch- oder heruntergeht.
+    fn nav_progress(&self, feature: Feature) -> Option<f32> {
+        (feature == Feature::Files)
+            .then(|| self.client.activity().percent())
+            .flatten()
+    }
+
+    /// Der Name einer App, bei den Dateien samt laufenden Uebertragungen.
+    fn nav_tooltip(&self, feature: Feature) -> Cow<'static, str> {
+        let name = feature_label(feature);
+        let activity = (feature == Feature::Files)
+            .then(|| self.client.activity().label())
+            .flatten();
+        match activity {
+            Some(activity) => format!("{name} · {activity}").into(),
+            None => name,
+        }
     }
 
     /// Eine einzige waagerechte Icon-Leiste im schmalen Fenster: Kanaele
@@ -580,6 +622,7 @@ impl ClientView {
                     tooltip: t!("ui_sidebar.channels"),
                     selected: self.narrow_tab == sidebar::NarrowTab::Channels,
                     live: false,
+                    progress: None,
                 },
                 true,
                 |this, _, _, cx| {
@@ -593,16 +636,19 @@ impl ClientView {
                 NavItem {
                     id,
                     icon,
-                    tooltip: feature_label(feature),
+                    tooltip: self.nav_tooltip(feature),
                     selected: self.narrow_tab == sidebar::NarrowTab::App && self.feature == feature,
                     live: feature == Feature::Cinema && has_live_stream,
+                    progress: self.nav_progress(feature),
                 },
                 true,
                 move |this, _, _, cx| this.show_feature(feature, cx),
                 cx,
             ));
         }
-        bar.into_any_element()
+        bar.child(div().flex_1())
+            .child(connection::dot_button(self, layout::APP_BUTTON_NARROW, cx))
+            .into_any_element()
     }
 
     /// Nach einer Aenderung, die Meldungen oder das Aussehen betrifft.
@@ -618,6 +664,8 @@ struct NavItem {
     tooltip: Cow<'static, str>,
     selected: bool,
     live: bool,
+    /// Fortschritt laufender Uebertragungen, 0 bis 100.
+    progress: Option<f32>,
 }
 
 fn pump(this: &WeakEntity<ClientView>, cx: &mut AsyncWindowContext) -> anyhow::Result<()> {
@@ -775,40 +823,15 @@ impl ClientView {
             .into_any_element()
     }
 
-    /// Eine Seite ueber die ganze Breite mit dem Footer darunter.
-    fn page_with_footer(
-        page: gpui_kit::AnyElement,
-        footer: gpui_kit::AnyElement,
-        cx: &Context<Self>,
-    ) -> gpui_kit::AnyElement {
-        v_flex()
+    /// Eine Seite ueber die ganze Breite.
+    fn page(page: gpui_kit::AnyElement, cx: &Context<Self>) -> gpui_kit::AnyElement {
+        div()
             .id("client")
             .size_full()
             .bg(cx.theme().background)
             .text_color(cx.theme().foreground)
-            .child(div().flex_1().min_h_0().child(page))
-            .child(footer)
+            .child(page)
             .into_any_element()
-    }
-
-    /// Der App-Footer mit dem Text der aktiven App rechts (echo-348).
-    fn app_footer(
-        &self,
-        snapshot: &echo_core::ServerSnapshot,
-        connected: bool,
-        narrow: bool,
-        cx: &Context<Self>,
-    ) -> gpui_kit::AnyElement {
-        let app_text = (connected && self.feature == Feature::Files)
-            .then(|| files::footer_text(self))
-            .flatten();
-        app_footer::render(
-            &self.client.server_info(snapshot),
-            self.client.activity(),
-            app_text,
-            narrow,
-            cx,
-        )
     }
 
     /// Die gemerkte Breite des Baums fuer dieses Fenster.
@@ -826,22 +849,23 @@ impl ClientView {
             || self.client.hosting_cinema()
             || self.client.sharing()
             || self.client.sharing_radio();
+        // Leer ausser beim Verbinden; den Server-Block gibt es dann noch nicht.
+        let status = self.client.server_info(&snapshot).status();
         let (channel_header, main) = if connected {
             let (header, body) = self.connected_main(&snapshot, window, cx);
             (Some(header), body)
         } else {
             (
                 None,
-                welcome::render(self.client.favorites(), cx).into_any_element(),
+                welcome::render(self.client.favorites(), status, cx).into_any_element(),
             )
         };
         let width = window.viewport_size().width;
         let narrow = crate::dock::is_narrow(f32::from(width));
-        let footer = self.app_footer(&snapshot, connected, narrow, cx);
         // Ohne Verbindung gibt es keinen Baum und keinen Server: nur die
         // Startseite mit den Favoriten (echo-348).
         if !connected {
-            return Self::page_with_footer(main, footer, cx);
+            return Self::page(main, cx);
         }
         if narrow {
             let tabs = self.narrow_nav_bar(has_live_stream, cx);
@@ -856,20 +880,9 @@ impl ClientView {
                 }))
                 .child(div().flex_1().min_h_0().child(main))
                 .into_any_element();
-            return v_flex()
-                .id("client")
-                .size_full()
-                .bg(cx.theme().background)
-                .text_color(cx.theme().foreground)
-                .child(div().flex_1().min_h_0().child(sidebar::render(
-                    self,
-                    &snapshot,
-                    Some(sidebar::NarrowMain { tabs, content }),
-                    window,
-                    cx,
-                )))
-                .child(footer)
-                .into_any_element();
+            let narrow = Some(sidebar::NarrowMain { tabs, content });
+            let page = sidebar::render(self, &snapshot, narrow, window, cx);
+            return Self::page(page, cx);
         }
         let side = self.saved_tree_width(width);
         // Die Top-Navigation sind die Koepfe beider Spalten des Splitters
@@ -886,38 +899,32 @@ impl ClientView {
             .text_color(cx.theme().foreground)
             .children(apps)
             .child(
-                v_flex()
-                    .flex_1()
-                    .min_w_0()
-                    .h_full()
-                    .child(
-                        div().flex_1().min_h_0().w_full().child(
-                            h_resizable("split")
-                                .with_handle_appearance(layout::split_handle())
-                                .on_resize(move |state, window, cx| {
-                                    let total = f32::from(window.viewport_size().width);
-                                    let Some(first) = state.read(cx).sizes().first().copied()
-                                    else {
-                                        return;
-                                    };
-                                    if total > 0.0 {
-                                        let share = f64::from(f32::from(first) / total);
-                                        // Das Fenster kann schon zu sein; dann gibt es nichts zu merken.
-                                        let _ = view.update(cx, |this, _| {
-                                            this.client.set_tree_share(share);
-                                        });
-                                    }
-                                })
-                                .child(
-                                    resizable_panel()
-                                        .size(side)
-                                        .size_range(px(MIN_SIDEBAR)..px(MAX_SIDEBAR))
-                                        .child(sidebar),
-                                )
-                                .child(resizable_panel().child(div().size_full().child(main))),
-                        ),
-                    )
-                    .child(footer),
+                v_flex().flex_1().min_w_0().h_full().child(
+                    div().flex_1().min_h_0().w_full().child(
+                        h_resizable("split")
+                            .with_handle_appearance(layout::split_handle())
+                            .on_resize(move |state, window, cx| {
+                                let total = f32::from(window.viewport_size().width);
+                                let Some(first) = state.read(cx).sizes().first().copied() else {
+                                    return;
+                                };
+                                if total > 0.0 {
+                                    let share = f64::from(f32::from(first) / total);
+                                    // Das Fenster kann schon zu sein; dann gibt es nichts zu merken.
+                                    let _ = view.update(cx, |this, _| {
+                                        this.client.set_tree_share(share);
+                                    });
+                                }
+                            })
+                            .child(
+                                resizable_panel()
+                                    .size(side)
+                                    .size_range(px(MIN_SIDEBAR)..px(MAX_SIDEBAR))
+                                    .child(sidebar),
+                            )
+                            .child(resizable_panel().child(div().size_full().child(main))),
+                    ),
+                ),
             )
             .into_any_element()
     }

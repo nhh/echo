@@ -33,10 +33,6 @@ pub(super) const BAR_FOOTER_H: f32 = 64.0;
 pub(super) const COMMAND_BAR_H: f32 = 52.0;
 /// Abstand der Command-Bar zum Rand der Seitenleiste.
 pub(super) const COMMAND_BAR_INSET: f32 = 8.0;
-/// Hoehe des App-Footers: eine Zeile kleiner Schrift (echo-348).
-pub(super) const APP_FOOTER_H: f32 = 26.0;
-/// Groesse des Verbindungspunkts im Footer.
-pub(super) const STATUS_DOT: f32 = 7.0;
 
 /// Breite der senkrechten App-Leiste.
 pub(super) const APP_BAR_W: f32 = 52.0;
@@ -47,9 +43,14 @@ pub(super) const APP_BUTTON: f32 = 36.0;
 pub(super) const APP_BUTTON_NARROW: f32 = 32.0;
 pub(super) const APP_ICON: f32 = 20.0;
 pub(super) const APP_ICON_NARROW: f32 = 18.0;
+/// Fortschrittsring in der Ecke eines App-Knopfs.
+pub(super) const NAV_RING: f32 = 14.0;
 /// Oberer Einzug der senkrechten App-Leiste: setzt den ersten Knopf mittig
 /// auf die Hoehe von Server- und Kanalkopf.
 pub(super) const APP_BAR_TOP_PAD: f32 = (BAR_HEADER_H - APP_BUTTON) / 2.0;
+
+/// Unterer Einzug: setzt den Ping-Punkt auf die Hoehe der Command-Bar.
+pub(super) const APP_BAR_BOTTOM_PAD: f32 = COMMAND_BAR_INSET + (COMMAND_BAR_H - APP_BUTTON) / 2.0;
 
 /// Seitlicher Rand des Inhalts aller Apps (Timeline, Chat, Dateien), damit
 /// nichts am Fensterrand klebt (echo-300).

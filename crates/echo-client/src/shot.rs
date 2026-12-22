@@ -56,9 +56,13 @@ const FILE_DRAG_WIDE: DragPath = DragPath {
     to: (600.0, 560.0),
 };
 const FILE_DRAG_NARROW: DragPath = DragPath {
-    from: (140.0, 342.0),
+    from: (140.0, 382.0),
     to: (200.0, 600.0),
 };
+
+/// Auf der Spitze des Ping-Verlaufs, damit das Bild auch den Hinweis zeigt.
+const PING_SPIKE_WIDE: (f32, f32) = (746.0, 330.0);
+const PING_SPIKE_NARROW: (f32, f32) = (259.0, 390.0);
 
 /// Welcher Zustand aufgenommen wird; die Namen wie `--tab` im C#-Client.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -73,6 +77,8 @@ pub enum View {
     HostKey,
     /// Die Einstellungen ueber dem Chat.
     Settings,
+    /// Der Dialog mit den Zahlen und Verlaeufen der Verbindung.
+    Connection,
     /// Man schaut dem Bildschirm von Sylvanas zu.
     Screen,
     /// Gemeinsames Kino mit laufendem Film und WatchTogether-Leiste.
@@ -143,12 +149,13 @@ pub enum View {
 const SHOT_LOADING_MS: u64 = 60_000;
 
 impl View {
-    pub const ALL: [View; 37] = [
+    pub const ALL: [View; 38] = [
         View::Chat,
         View::Disconnected,
         View::Connect,
         View::HostKey,
         View::Settings,
+        View::Connection,
         View::Screen,
         View::Cinema,
         View::CinemaGallery,
@@ -191,6 +198,7 @@ impl View {
             View::Connect => "verbinden",
             View::HostKey => "hostschluessel",
             View::Settings => "einstellungen",
+            View::Connection => "verbindung",
             View::Screen => "bildschirm",
             View::Cinema => "kino",
             View::CinemaGallery => "kino-auswahl",
@@ -250,6 +258,7 @@ impl View {
             self,
             View::Chat
                 | View::Settings
+                | View::Connection
                 | View::Screen
                 | View::Cinema
                 | View::CinemaGallery
@@ -299,6 +308,7 @@ impl View {
             View::CinemaEmpty => Scene::CinemaEmpty,
             View::Connect => Scene::Connect,
             View::Settings => Scene::Settings,
+            View::Connection => Scene::Connection,
             View::Dock => Scene::Dock,
             View::Channel => Scene::Channel,
             View::Ban => Scene::Ban,
@@ -387,6 +397,15 @@ impl View {
             (View::DragFiles, true) => Some(FILE_DRAG_NARROW),
             _ => None,
         }
+    }
+
+    /// Wo der Zeiger bei der Aufnahme steht.
+    fn pointer(self, narrow: bool) -> Option<(f32, f32)> {
+        (self == View::Connection).then_some(if narrow {
+            PING_SPIKE_NARROW
+        } else {
+            PING_SPIKE_WIDE
+        })
     }
 
     fn prompt(self) -> Option<Prompt> {
@@ -491,6 +510,10 @@ async fn capture(shot: &Shot, cx: &mut AsyncApp) -> Result<(), ShotError> {
         cx.update_window(handle, |_, window, cx| drag(window, path, cx))
             .map_err(window_error)?;
     }
+    if let Some(at) = view.pointer(crate::dock::is_narrow(width)) {
+        cx.update_window(handle, |_, window, cx| hover(window, at, cx))
+            .map_err(window_error)?;
+    }
     let image = cx
         .update_window(handle, |_, window, cx| {
             window.refresh();
@@ -500,6 +523,20 @@ async fn capture(shot: &Shot, cx: &mut AsyncApp) -> Result<(), ShotError> {
         .map_err(window_error)?
         .map_err(window_error)?;
     write_png(&shot.path, image.width(), image.height(), image.as_raw())
+}
+
+/// Bewegt den Zeiger im unsichtbaren Fenster nach `to`.
+fn hover(window: &mut Window, to: (f32, f32), cx: &mut App) {
+    window.refresh();
+    window.draw(cx).clear(cx);
+    window.dispatch_event(
+        PlatformInput::MouseMove(MouseMoveEvent {
+            position: point(px(to.0), px(to.1)),
+            pressed_button: None,
+            modifiers: Modifiers::default(),
+        }),
+        cx,
+    );
 }
 
 /// Zeichnet einmal, damit die Zeilen ihre Trefferflaechen haben, und zieht
@@ -636,6 +673,9 @@ mod tests {
         assert_eq!(View::DragChannel.drag(true), Some(CHANNEL_DRAG_NARROW));
         assert_eq!(View::DragFiles.drag(false), Some(FILE_DRAG_WIDE));
         assert!(View::Chat.drag(false).is_none());
+        assert_eq!(View::Connection.scene(), Scene::Connection);
+        assert_eq!(View::Connection.pointer(true), Some(PING_SPIKE_NARROW));
+        assert!(View::Chat.pointer(false).is_none());
     }
 
     #[test]

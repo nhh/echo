@@ -19,6 +19,7 @@ use super::ClientView;
 use super::layout;
 use super::typography::Typography as _;
 use super::user_avatar::{self, user_avatar};
+use crate::app_status::VERSION;
 
 const WELCOME_W: f32 = 520.0;
 const CARD_H: f32 = 64.0;
@@ -27,7 +28,12 @@ const MAX_CARDS: usize = 5;
 /// So viele Leute stehen als Kreise im Kopf, der Rest als Zahl.
 const STACK_MAX: usize = 4;
 
-pub(super) fn render(favorites: &[Favorite], cx: &mut Context<ClientView>) -> impl IntoElement {
+/// `status` sagt, dass gerade verbunden wird, und ist sonst leer.
+pub(super) fn render(
+    favorites: &[Favorite],
+    status: String,
+    cx: &mut Context<ClientView>,
+) -> impl IntoElement {
     let mut cards = v_flex().gap_2p5().w_full();
     for f in favorites.iter().take(MAX_CARDS) {
         let target = f.clone();
@@ -109,6 +115,13 @@ pub(super) fn render(favorites: &[Favorite], cx: &mut Context<ClientView>) -> im
                         .icon(IconName::Settings)
                         .label(t!("ui_sidebar.settings"))
                         .on_click(cx.listener(|v, _, window, cx| v.open_settings(window, cx))),
+                )
+                .child(
+                    h_flex()
+                        .justify_between()
+                        .meta(cx)
+                        .child(status)
+                        .child(format!("echo {VERSION}")),
                 ),
         )
 }

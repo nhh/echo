@@ -1,14 +1,14 @@
-//! Was der App-Footer zeigt (echo-348): Verbindung, Ping, laufende
-//! Uebertragungen und die Version, als fertige Texte. Kein Zeichnen; die
-//! Ansicht setzt nur noch Punkt und Abstaende.
+//! Kurze Texte zum Zustand der App: Version, Ping, laufende Uebertragungen
+//! und die Zahlen des Verbindungsdialogs (echo-368). Kein Zeichnen.
 
-use echo_core::ConnectionState;
+use std::time::Duration;
+
 use rust_i18n::t;
 
 use crate::client::ServerInfo;
 use crate::upload_batch::BatchProgress;
 
-/// Die Version dieses Clients, wie sie im Footer steht.
+/// Die Version dieses Clients.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// Was gerade hochgeht oder herunterkommt.
@@ -18,109 +18,128 @@ pub struct Activity {
     pub images: Option<BatchProgress>,
     /// Dateien des Dateibereichs.
     pub files: usize,
+    /// Wie weit die erste davon ist, 0 bis 100.
+    pub file_percent: u32,
 }
 
-/// Die Teile des Footers von links nach rechts, ohne die Version. Schmal
-/// bleibt nur das Wichtigste: der Ping, beim Verbinden der Zustand. Ohne
-/// Verbindung steht dort nichts; das sagt schon die Startseite.
-#[must_use]
-pub fn footer_parts(info: &ServerInfo, activity: Activity, narrow: bool) -> Vec<String> {
-    let state = match info.state {
-        ConnectionState::Connected => t!("ui_footer.connected"),
-        ConnectionState::Connecting => t!("client.connecting"),
-        ConnectionState::Disconnected => return Vec::new(),
+impl Activity {
+    /// Fortschritt fuer den Ring am Datei-Symbol, 0 bis 100; `None`, wenn
+    /// nichts laeuft.
+    #[must_use]
+    pub fn percent(&self) -> Option<f32> {
+        #[allow(clippy::cast_precision_loss)] // 0 bis 100.
+        let file = self.file_percent as f32;
+        if self.files > 0 {
+            Some(file)
+        } else {
+            self.images.map(|images| images.fraction * 100.0)
+        }
     }
-    .into_owned();
-    let ping = info
-        .ping_ms()
-        .map(|ms| t!("ui_footer.ping", ms = ms).into_owned());
-    if narrow {
-        return vec![ping.unwrap_or(state)];
-    }
-    let mut parts = vec![state];
-    parts.extend(ping);
-    if let Some(images) = activity.images {
-        parts.push(
+
+    /// "Bilder 12/40 · 2 Übertragungen"; `None`, wenn nichts laeuft.
+    #[must_use]
+    pub fn label(&self) -> Option<String> {
+        let images = self.images.map(|images| {
             t!(
-                "ui_footer.images",
+                "ui_transfers.images",
                 done = images.sent + images.failed,
                 total = images.total
             )
-            .into_owned(),
-        );
+            .into_owned()
+        });
+        let files = match self.files {
+            0 => None,
+            1 => Some(t!("ui_transfers.files_one").into_owned()),
+            n => Some(t!("ui_transfers.files_many", n = n).into_owned()),
+        };
+        let parts: Vec<String> = images.into_iter().chain(files).collect();
+        (!parts.is_empty()).then(|| parts.join(" · "))
     }
-    match activity.files {
-        0 => {}
-        1 => parts.push(t!("ui_footer.files_one").into_owned()),
-        n => parts.push(t!("ui_footer.files_many", n = n).into_owned()),
+}
+
+/// "Ping 24 ms", vor der ersten Messung ein Hinweis darauf.
+#[must_use]
+pub fn ping_label(info: &ServerInfo) -> String {
+    match info.ping_ms() {
+        Some(ms) => t!("ui_connection.ping_ms", ms = ms).into_owned(),
+        None => t!("ui_connection.measuring").into_owned(),
     }
-    parts
+}
+
+/// "45 s", "12 min", "1 h 12 min".
+#[must_use]
+pub fn duration_label(duration: Duration) -> String {
+    let minutes = duration.as_secs() / 60;
+    match (minutes / 60, minutes % 60) {
+        (0, 0) => format!("{} s", duration.as_secs()),
+        (0, minutes) => format!("{minutes} min"),
+        (hours, minutes) => format!("{hours} h {minutes} min"),
+    }
+}
+
+/// Eine Zahl mit Komma und hoechstens einer Stelle: "0,2", "50".
+#[must_use]
+pub fn number_label(value: f64) -> String {
+    let text = format!("{value:.1}");
+    text.strip_suffix(".0")
+        .map_or_else(|| text.replace('.', ","), str::to_owned)
 }
 
 #[cfg(test)]
 mod tests {
-    use std::time::Duration;
+    use echo_core::ConnectionState;
 
     use super::*;
 
-    fn info(state: ConnectionState) -> ServerInfo {
-        ServerInfo {
-            state,
+    #[test]
+    fn activity_names_what_is_moving_and_how_far() {
+        crate::locale::german_for_tests();
+        let images = BatchProgress {
+            sent: 11,
+            failed: 1,
+            total: 40,
+            fraction: 0.5,
+        };
+        let mut activity = Activity {
+            images: Some(images),
+            files: 2,
+            file_percent: 70,
+        };
+        assert_eq!(
+            activity.label().as_deref(),
+            Some("Bilder 12/40 · 2 Übertragungen")
+        );
+        assert_eq!(activity.percent(), Some(70.0));
+        activity.files = 0;
+        assert_eq!(activity.percent(), Some(50.0));
+        activity.images = None;
+        activity.files = 1;
+        assert_eq!(activity.label().as_deref(), Some("1 Übertragung"));
+        assert_eq!(Activity::default().label(), None);
+        assert_eq!(Activity::default().percent(), None);
+    }
+
+    #[test]
+    fn the_ping_is_named_once_it_is_known() {
+        crate::locale::german_for_tests();
+        let mut info = ServerInfo {
+            state: ConnectionState::Connected,
             name: "Azeroth".into(),
             online: 3,
             round_trip: Some(Duration::from_millis(33)),
-        }
+        };
+        assert_eq!(ping_label(&info), "Ping 33 ms");
+        info.round_trip = None;
+        assert_eq!(ping_label(&info), "Ping wird gemessen");
     }
 
     #[test]
-    fn footer_names_connection_ping_and_what_is_moving() {
-        crate::locale::german_for_tests();
-        let busy = Activity {
-            images: Some(BatchProgress {
-                sent: 11,
-                failed: 1,
-                total: 40,
-                fraction: 0.3,
-            }),
-            files: 2,
-        };
-        assert_eq!(
-            footer_parts(&info(ConnectionState::Connected), busy, false),
-            ["Verbunden", "Ping 33 ms", "Bilder 12/40", "2 Übertragungen"]
-        );
-        let one_file = Activity {
-            images: None,
-            files: 1,
-        };
-        assert_eq!(
-            footer_parts(&info(ConnectionState::Connected), one_file, false)[2],
-            "1 Übertragung"
-        );
-        assert_eq!(
-            footer_parts(
-                &info(ConnectionState::Disconnected),
-                Activity::default(),
-                false
-            ),
-            Vec::<String>::new()
-        );
-    }
-
-    #[test]
-    fn narrow_footer_keeps_only_the_ping_or_the_state() {
-        crate::locale::german_for_tests();
-        assert_eq!(
-            footer_parts(&info(ConnectionState::Connected), Activity::default(), true),
-            ["Ping 33 ms"]
-        );
-        assert_eq!(
-            footer_parts(
-                &info(ConnectionState::Connecting),
-                Activity::default(),
-                true
-            ),
-            ["Verbinde …"]
-        );
+    fn numbers_are_short() {
+        assert_eq!(duration_label(Duration::from_secs(45)), "45 s");
+        assert_eq!(duration_label(Duration::from_mins(12)), "12 min");
+        assert_eq!(duration_label(Duration::from_secs(4_350)), "1 h 12 min");
+        assert_eq!(number_label(0.24), "0,2");
+        assert_eq!(number_label(50.0), "50");
         assert!(!VERSION.is_empty());
     }
 }

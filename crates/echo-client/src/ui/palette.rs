@@ -172,6 +172,16 @@ pub(super) fn reaction_hover(cx: &App) -> Hsla {
     }
 }
 
+/// Erste und zweite Linie eines Diagramms. Beide heben sich hell wie dunkel
+/// voneinander und vom Grund ab, auch bei Farbfehlsichtigkeit.
+pub(super) fn chart_first() -> Hsla {
+    rgb(0x0039_87e5).into()
+}
+
+pub(super) fn chart_second() -> Hsla {
+    rgb(0x00d9_5926).into()
+}
+
 /// Ersetzt das dunkle Theme durch das dunkelgraue. Danach laedt
 /// `Theme::change(ThemeMode::Dark, …)` es; das helle bleibt, wie es ist.
 pub(crate) fn install(cx: &mut App) {
