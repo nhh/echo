@@ -134,7 +134,6 @@ ui_dialogs:
   join_title: "Entra in «%{name}»"
   join: Entra
 ui_files:
-  no_channel: Nessun canale.
   empty: Questa cartella è vuota.
   empty_drop: Trascina qui i file o
   empty_upload: caricali

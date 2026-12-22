@@ -114,7 +114,7 @@ pub enum View {
     Channel,
     /// "Bannen" fuer Arthas.
     Ban,
-    /// Der Dateibereich des Raid-Kanals.
+    /// Der Dateibereich des Servers.
     Files,
     /// Der Dateibereich, solange die Liste noch aussteht (Spinner).
     FilesLoading,

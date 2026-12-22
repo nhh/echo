@@ -134,7 +134,6 @@ ui_dialogs:
   join_title: "Join “%{name}”"
   join: Join
 ui_files:
-  no_channel: No channel.
   empty: This folder is empty.
   empty_drop: Drag files here or
   empty_upload: upload

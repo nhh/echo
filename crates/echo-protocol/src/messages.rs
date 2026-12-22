@@ -130,7 +130,7 @@ pub struct CinemaStateDto {
     pub shared_control: bool,
 }
 
-/// Ein Eintrag im Dateibereich eines Kanals (echo-20). Ordner tragen keine Groesse.
+/// Ein Eintrag im Dateibereich des Servers (echo-20, echo-384). Ordner tragen keine Groesse.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FileEntryDto {
     pub id: String,
@@ -466,21 +466,19 @@ pub enum Message {
     },
 
     // --- Dateien (echo-20) --------------------------------------------------
+    // Ein Bereich fuer den ganzen Server (echo-384).
     /// `folder` ist "" fuer die Wurzel, sonst ein Pfad mit `/`.
     ListFiles {
-        channel: u64,
         folder: String,
     },
     /// `used` und `limit` sind die serverweiten Zahlen.
     FileList {
-        channel: u64,
         folder: String,
         entries: Vec<FileEntryDto>,
         used: u64,
         limit: u64,
     },
     CreateFolder {
-        channel: u64,
         folder: String,
         name: String,
     },
@@ -491,20 +489,16 @@ pub enum Message {
     DeleteFile {
         file_id: String,
     },
-    /// Einen Eintrag in einen Ordner legen, auch eines anderen Kanals
-    /// (echo-173); ein Ordner nimmt seinen Inhalt mit.
+    /// Einen Eintrag in einen Ordner legen; ein Ordner nimmt seinen Inhalt
+    /// mit.
     MoveFile {
         file_id: String,
-        channel: u64,
         folder: String,
     },
-    /// Im Dateibereich dieses Kanals hat sich etwas geaendert.
-    FilesChanged {
-        channel: u64,
-    },
+    /// Im Dateibereich hat sich etwas geaendert.
+    FilesChanged,
     /// Platz fuer eine Datei anfragen; die Antwort ist ein `TransferTicket`.
     RequestUpload {
-        channel: u64,
         folder: String,
         name: String,
         size: u64,

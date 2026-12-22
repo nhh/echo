@@ -364,14 +364,12 @@ fn files_go_up_list_and_come_back_down() {
     let (started, dir) = setup.client();
     let mut link = setup.link(&started);
     connect(&mut link, &setup.address(), "Alice");
-    let channel = link.snapshot().own_channel().unwrap().id;
 
     let source = dir.path().join("notiz.txt");
     std::fs::write(&source, "Raid um acht").unwrap();
     let mut transfers = Transfers::default();
     let up = transfers.add(Direction::Up, "notiz.txt");
     link.perform(Action::Upload {
-        channel,
         folder: String::new(),
         path: source,
         transfer: up.clone(),
@@ -379,7 +377,6 @@ fn files_go_up_list_and_come_back_down() {
     assert_eq!(settled(&up), TransferState::Done);
 
     link.perform(Action::LoadFiles {
-        channel,
         folder: String::new(),
     });
     let listing = event(&mut link, |k| match k {
@@ -400,7 +397,6 @@ fn files_go_up_list_and_come_back_down() {
 
     let missing = transfers.add(Direction::Up, "weg.txt");
     link.perform(Action::Upload {
-        channel,
         folder: String::new(),
         path: dir.path().join("weg.txt"),
         transfer: missing.clone(),
@@ -477,7 +473,6 @@ fn a_folder_goes_up_with_its_subfolders() {
     let (started, dir) = setup.client();
     let mut link = setup.link(&started);
     connect(&mut link, &setup.address(), "Alice");
-    let channel = link.snapshot().own_channel().unwrap().id;
     let root = dir.path().join("Raid");
     std::fs::create_dir_all(root.join("Logs")).unwrap();
     std::fs::write(root.join("Logs/a.txt"), "a").unwrap();
@@ -493,7 +488,6 @@ fn a_folder_goes_up_with_its_subfolders() {
             .collect();
         let handles: Vec<_> = files.iter().map(|(_, _, t)| t.clone()).collect();
         link.perform(Action::UploadTree {
-            channel,
             folders: plan.folders,
             files,
         });
@@ -504,7 +498,7 @@ fn a_folder_goes_up_with_its_subfolders() {
     }
     let logs = setup
         .runtime
-        .block_on(started.session.list_files(channel, "Raid/Logs"))
+        .block_on(started.session.list_files("Raid/Logs"))
         .unwrap();
     assert_eq!(logs.entries[0].name, "a.txt");
     // Ein zweites Mal: die Ordner gibt es schon; die Dateien scheitern am

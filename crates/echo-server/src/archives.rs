@@ -1,7 +1,8 @@
 //! Die Archive des Servers (echo-182): das Server-Archiv (eigene Emojis,
 //! Bilder der Timeline, alte Serverchat-Nachrichten, nur lesbar, echo-287;
-//! es haelt auch die Konfiguration, siehe [`crate::stores::ServerDatabase`]), eines je
-//! Kanal und eines je privatem Gespraech. Geoeffnet wird bei Bedarf, dann
+//! es haelt auch die Konfiguration, siehe [`crate::stores::ServerDatabase`]), eines
+//! fuer den Dateibereich (echo-384), eines je Kanal und eines je privatem
+//! Gespraech. Geoeffnet wird bei Bedarf, dann
 //! bleiben sie offen. Namen und Ordner wie beim C#-Vorgaenger.
 
 use std::collections::{HashMap, HashSet};
@@ -19,17 +20,23 @@ const DM_SEPARATOR: char = '.';
 pub(crate) struct ArchiveSet {
     paths: ServerPaths,
     server: Arc<ChannelArchive>,
+    files: Arc<ChannelArchive>,
     channels: Mutex<HashMap<u64, Arc<ChannelArchive>>>,
     dms: Mutex<HashMap<String, Arc<ChannelArchive>>>,
 }
 
 impl ArchiveSet {
-    pub(crate) fn new(paths: ServerPaths, server: Arc<ChannelArchive>) -> std::io::Result<Self> {
+    pub(crate) fn new(
+        paths: ServerPaths,
+        server: Arc<ChannelArchive>,
+    ) -> Result<Self, StorageError> {
         std::fs::create_dir_all(paths.channel_archives())?;
         std::fs::create_dir_all(paths.dm_archives())?;
+        let files = Arc::new(ChannelArchive::open(&paths.files_archive())?);
         Ok(Self {
             paths,
             server,
+            files,
             channels: Mutex::new(HashMap::new()),
             dms: Mutex::new(HashMap::new()),
         })
@@ -40,6 +47,12 @@ impl ArchiveSet {
     #[must_use]
     pub(crate) fn server(&self) -> &Arc<ChannelArchive> {
         &self.server
+    }
+
+    /// Das Archiv des Dateibereichs (echo-384).
+    #[must_use]
+    pub(crate) fn files(&self) -> &Arc<ChannelArchive> {
+        &self.files
     }
 
     /// Das Archiv eines Kanals; legt es an, wenn es noch keines gibt.

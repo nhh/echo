@@ -111,7 +111,7 @@ impl Session {
                     text,
                 });
             }
-            Message::FilesChanged { channel } => self.publish(EventKind::FilesChanged { channel }),
+            Message::FilesChanged => self.publish(EventKind::FilesChanged),
             Message::ApprovalsChanged { pending } => {
                 self.publish(EventKind::ApprovalsChanged { pending });
             }

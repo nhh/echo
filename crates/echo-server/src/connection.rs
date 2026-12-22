@@ -678,34 +678,13 @@ fn board_request(state: &ServerState, client: &Client, message: Message) -> Answ
 /// Dateibereich, Uebertragungen und Chatbilder.
 fn file_request(state: &Arc<ServerState>, client: &Client, message: Message) -> Answer {
     match message {
-        Message::ListFiles { channel, folder } => state.list_files(channel, &folder).map(Some),
-        Message::CreateFolder {
-            channel,
-            folder,
-            name,
-        } => done(state.create_folder(client, channel, &folder, &name)),
+        Message::ListFiles { folder } => state.list_files(&folder).map(Some),
+        Message::CreateFolder { folder, name } => done(state.create_folder(client, &folder, &name)),
         Message::RenameFile { file_id, name } => done(state.rename_file(client, &file_id, &name)),
-        Message::MoveFile {
-            file_id,
-            channel,
-            folder,
-        } => done(state.move_file(client, &file_id, channel, &folder)),
+        Message::MoveFile { file_id, folder } => done(state.move_file(client, &file_id, &folder)),
         Message::DeleteFile { file_id } => done(state.delete_file(client, &file_id)),
-        Message::RequestUpload {
-            channel,
-            folder,
-            name,
-            size,
-        } => state
-            .begin_upload(
-                client,
-                UploadRequest {
-                    channel,
-                    folder,
-                    name,
-                    size,
-                },
-            )
+        Message::RequestUpload { folder, name, size } => state
+            .begin_upload(client, UploadRequest { folder, name, size })
             .map(Some),
         Message::RequestDownload {
             file_id,

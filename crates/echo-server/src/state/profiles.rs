@@ -89,7 +89,6 @@ impl ServerState {
             &mut inner,
             TransferRequest {
                 direction: Direction::Upload,
-                channel: 0,
                 folder: String::new(),
                 name: image.id.clone(),
                 size,

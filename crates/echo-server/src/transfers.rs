@@ -56,7 +56,6 @@ pub(crate) enum Direction {
 pub(crate) struct PendingTransfer {
     pub(crate) token: String,
     pub(crate) direction: Direction,
-    pub(crate) channel: u64,
     pub(crate) folder: String,
     pub(crate) name: String,
     pub(crate) size: u64,
@@ -71,7 +70,6 @@ pub(crate) struct PendingTransfer {
 #[derive(Debug, Clone)]
 pub(crate) struct TransferRequest {
     pub(crate) direction: Direction,
-    pub(crate) channel: u64,
     pub(crate) folder: String,
     pub(crate) name: String,
     pub(crate) size: u64,
@@ -94,7 +92,6 @@ impl TransferRegistry {
         let transfer = PendingTransfer {
             token: token.clone(),
             direction: request.direction,
-            channel: request.channel,
             folder: request.folder,
             name: request.name,
             size: request.size,
@@ -127,7 +124,6 @@ mod tests {
     fn request() -> TransferRequest {
         TransferRequest {
             direction: Direction::Upload,
-            channel: 1,
             folder: String::new(),
             name: "x".into(),
             size: 3,

@@ -43,7 +43,6 @@ pub struct ChannelUpdate {
 /// gelten fuer den ganzen Server.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FileListing {
-    pub channel: u64,
     pub folder: String,
     pub entries: Vec<FileEntryDto>,
     pub used: u64,
@@ -316,35 +315,28 @@ impl Session {
 
     /// Wie [`Self::list_files`], die Antwort kommt als `EventKind::Files`,
     /// ein Fehler als `EventKind::Error`.
-    pub async fn load_files(&self, channel: u64, folder: &str) -> Result<(), RequestError> {
+    pub async fn load_files(&self, folder: &str) -> Result<(), RequestError> {
         let listing = self
-            .list_files(channel, folder)
+            .list_files(folder)
             .await
             .inspect_err(|error| self.report(Command::Files, error))?;
         self.publish(EventKind::Files(listing));
         Ok(())
     }
 
-    pub async fn list_files(
-        &self,
-        channel: u64,
-        folder: &str,
-    ) -> Result<FileListing, RequestError> {
+    pub async fn list_files(&self, folder: &str) -> Result<FileListing, RequestError> {
         match self
             .ask(Message::ListFiles {
-                channel,
                 folder: folder.to_owned(),
             })
             .await?
         {
             Message::FileList {
-                channel,
                 folder,
                 entries,
                 used,
                 limit,
             } => Ok(FileListing {
-                channel,
                 folder,
                 entries,
                 used,
@@ -529,14 +521,8 @@ impl Session {
         self.run(request, Command::React).await
     }
 
-    pub async fn create_folder(
-        &self,
-        channel: u64,
-        folder: &str,
-        name: &str,
-    ) -> Result<(), RequestError> {
+    pub async fn create_folder(&self, folder: &str, name: &str) -> Result<(), RequestError> {
         let request = Message::CreateFolder {
-            channel,
             folder: folder.to_owned(),
             name: name.to_owned(),
         };
@@ -561,15 +547,9 @@ impl Session {
         .await
     }
 
-    pub async fn move_file(
-        &self,
-        file_id: &str,
-        channel: u64,
-        folder: &str,
-    ) -> Result<(), RequestError> {
+    pub async fn move_file(&self, file_id: &str, folder: &str) -> Result<(), RequestError> {
         let request = Message::MoveFile {
             file_id: file_id.to_owned(),
-            channel,
             folder: folder.to_owned(),
         };
         self.run(request, Command::Move).await

@@ -989,8 +989,8 @@ impl Link for DemoLink {
     /// Nur Dateien und Profile antworten, damit `--shot` sie zeigt.
     fn perform(&mut self, action: Action) {
         match action {
-            Action::LoadFiles { channel, folder } => {
-                let mut listing = files(channel, &folder);
+            Action::LoadFiles { folder } => {
+                let mut listing = files(&folder);
                 if self.empty_folders {
                     listing.entries.clear();
                 }
@@ -1010,7 +1010,7 @@ impl Link for DemoLink {
 
 /// Ein Ordner voller Raid-Kram.
 #[must_use]
-pub fn files(channel: u64, folder: &str) -> FileListing {
+pub fn files(folder: &str) -> FileListing {
     let at = |days: u64, minutes: u64| {
         let t = evening(days, minutes);
         t.duration_since(SystemTime::UNIX_EPOCH)
@@ -1025,7 +1025,6 @@ pub fn files(channel: u64, folder: &str) -> FileListing {
         uploaded_at: when,
     };
     FileListing {
-        channel,
         folder: folder.to_owned(),
         entries: vec![
             entry("f1", "Logs", true, 0, "Jaina", at(3, 0)),

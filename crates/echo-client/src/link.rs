@@ -52,11 +52,9 @@ pub enum Action {
     },
     /// Ein Ordner des Dateibereichs; kommt als `EventKind::Files`.
     LoadFiles {
-        channel: u64,
         folder: String,
     },
     CreateFolder {
-        channel: u64,
         folder: String,
         name: String,
     },
@@ -67,12 +65,10 @@ pub enum Action {
     DeleteFile(String),
     MoveFile {
         file_id: String,
-        channel: u64,
         folder: String,
     },
     /// Laedt `path` hoch; `transfer` zeigt den Fortschritt.
     Upload {
-        channel: u64,
         folder: String,
         path: PathBuf,
         transfer: Transfer,
@@ -80,7 +76,6 @@ pub enum Action {
     /// Ein Ordner aus dem System: fehlende Ordner anlegen (Eltern zuerst),
     /// dann die Dateien in ihren Zielordner.
     UploadTree {
-        channel: u64,
         folders: Vec<(String, String)>,
         files: Vec<(String, PathBuf, Transfer)>,
     },
@@ -309,27 +304,22 @@ impl LiveLink {
 
     /// Legt fehlende Ordner nacheinander an (Eltern zuerst) und reiht dann
     /// die Dateien ein.
-    fn upload_tree(
-        &self,
-        channel: u64,
-        folders: Vec<(String, String)>,
-        files: Vec<(String, PathBuf, Transfer)>,
-    ) {
+    fn upload_tree(&self, folders: Vec<(String, String)>, files: Vec<(String, PathBuf, Transfer)>) {
         let (session, slots) = (self.session.clone(), Arc::clone(&self.transfer_slots));
         self.runtime.spawn(async move {
             for (parent, name) in folders {
                 // Einen vorhandenen Ordner lehnt der Server ab; erst nachsehen.
                 let exists = session
-                    .list_files(channel, &parent)
+                    .list_files(&parent)
                     .await
                     .is_ok_and(|l| l.entries.iter().any(|e| e.is_folder && e.name == name));
                 if !exists {
-                    let _ = session.create_folder(channel, &parent, &name).await;
+                    let _ = session.create_folder(&parent, &name).await;
                 }
             }
             for (folder, path, transfer) in files {
                 let upload = move |s: Session, t: Transfer| async move {
-                    s.upload(channel, &folder, &path, &t.progress).await
+                    s.upload(&folder, &path, &t.progress).await
                 };
                 tokio::spawn(queued(
                     session.clone(),
@@ -534,38 +524,29 @@ impl LiveLink {
                 self.runtime
                     .spawn(async move { session.load_older(archive, before).await });
             }
-            Action::LoadFiles { channel, folder } => {
-                self.spawn(|s| async move { s.load_files(channel, &folder).await });
+            Action::LoadFiles { folder } => {
+                self.spawn(|s| async move { s.load_files(&folder).await });
             }
-            Action::CreateFolder {
-                channel,
-                folder,
-                name,
-            } => self.spawn(|s| async move { s.create_folder(channel, &folder, &name).await }),
+            Action::CreateFolder { folder, name } => {
+                self.spawn(|s| async move { s.create_folder(&folder, &name).await });
+            }
             Action::RenameFile { file_id, name } => {
                 self.spawn(|s| async move { s.rename_file(&file_id, &name).await });
             }
             Action::DeleteFile(file_id) => {
                 self.spawn(|s| async move { s.delete_file(&file_id).await });
             }
-            Action::MoveFile {
-                file_id,
-                channel,
-                folder,
-            } => self.spawn(|s| async move { s.move_file(&file_id, channel, &folder).await }),
+            Action::MoveFile { file_id, folder } => {
+                self.spawn(|s| async move { s.move_file(&file_id, &folder).await });
+            }
             Action::Upload {
-                channel,
                 folder,
                 path,
                 transfer,
             } => self.transfer(transfer, move |s, t| async move {
-                s.upload(channel, &folder, &path, &t.progress).await
+                s.upload(&folder, &path, &t.progress).await
             }),
-            Action::UploadTree {
-                channel,
-                folders,
-                files,
-            } => self.upload_tree(channel, folders, files),
+            Action::UploadTree { folders, files } => self.upload_tree(folders, files),
             Action::Download {
                 file_id,
                 target,

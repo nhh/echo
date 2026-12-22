@@ -134,7 +134,6 @@ ui_dialogs:
   join_title: "“%{name}” betreden"
   join: Betreden
 ui_files:
-  no_channel: Geen kanaal.
   empty: Deze map is leeg.
   empty_drop: Sleep bestanden hierheen of
   empty_upload: upload

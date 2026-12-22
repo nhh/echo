@@ -47,9 +47,8 @@ fn entries(message: &Message) -> Vec<(String, bool, u64)> {
     }
 }
 
-fn list(channel: u64, folder: &str) -> Message {
+fn list(folder: &str) -> Message {
     Message::ListFiles {
-        channel,
         folder: folder.into(),
     }
 }
@@ -62,7 +61,6 @@ async fn files_go_up_and_come_down_from_any_offset() {
 
     alice
         .ask(Message::CreateFolder {
-            channel: 1,
             folder: String::new(),
             name: "Docs".into(),
         })
@@ -71,7 +69,6 @@ async fn files_go_up_and_come_down_from_any_offset() {
     let content: Vec<u8> = (0..300_000u32).map(|i| (i % 251) as u8).collect();
     let ticket = alice
         .request(Message::RequestUpload {
-            channel: 1,
             folder: "Docs".into(),
             name: "daten.bin".into(),
             size: content.len() as u64,
@@ -81,12 +78,11 @@ async fn files_go_up_and_come_down_from_any_offset() {
         .await
         .unwrap();
     assert!(matches!(
-        bob.event(|m| matches!(m, Message::FilesChanged { .. }))
-            .await,
-        Message::FilesChanged { channel: 1 }
+        bob.event(|m| matches!(m, Message::FilesChanged)).await,
+        Message::FilesChanged
     ));
 
-    let listed = bob.request(list(1, "Docs")).await;
+    let listed = bob.request(list("Docs")).await;
     assert_eq!(entries(&listed), [("daten.bin".to_owned(), false, 300_000)]);
     let Message::FileList {
         entries: files,
@@ -155,7 +151,6 @@ async fn large_files_are_stored_in_chunks() {
         .collect();
     let ticket = alice
         .request(Message::RequestUpload {
-            channel: 1,
             folder: String::new(),
             name: "gross.bin".into(),
             size: content.len() as u64,
@@ -165,7 +160,7 @@ async fn large_files_are_stored_in_chunks() {
         .await
         .unwrap();
 
-    let Message::FileList { entries, .. } = alice.request(list(1, "")).await else {
+    let Message::FileList { entries, .. } = alice.request(list("")).await else {
         panic!()
     };
     let back = alice
@@ -189,7 +184,6 @@ async fn folders_rename_move_and_delete_with_their_content() {
 
     alice
         .ask(Message::CreateFolder {
-            channel: 1,
             folder: String::new(),
             name: "A".into(),
         })
@@ -197,7 +191,6 @@ async fn folders_rename_move_and_delete_with_their_content() {
         .unwrap();
     alice
         .ask(Message::CreateFolder {
-            channel: 1,
             folder: "A".into(),
             name: "B".into(),
         })
@@ -206,7 +199,6 @@ async fn folders_rename_move_and_delete_with_their_content() {
     assert_eq!(
         alice
             .ask(Message::CreateFolder {
-                channel: 1,
                 folder: String::new(),
                 name: "a".into()
             })
@@ -216,7 +208,6 @@ async fn folders_rename_move_and_delete_with_their_content() {
     assert_eq!(
         alice
             .ask(Message::CreateFolder {
-                channel: 1,
                 folder: "Fehlt".into(),
                 name: "x".into()
             })
@@ -226,7 +217,6 @@ async fn folders_rename_move_and_delete_with_their_content() {
     assert_eq!(
         alice
             .ask(Message::CreateFolder {
-                channel: 1,
                 folder: String::new(),
                 name: "../x".into()
             })
@@ -236,7 +226,6 @@ async fn folders_rename_move_and_delete_with_their_content() {
 
     let ticket = bob
         .request(Message::RequestUpload {
-            channel: 1,
             folder: "A/B".into(),
             name: "x.txt".into(),
             size: 3,
@@ -250,7 +239,7 @@ async fn folders_rename_move_and_delete_with_their_content() {
         Message::FileList { entries, .. } => entries[0].id.clone(),
         _ => unreachable!(),
     };
-    let a = folder_a(&alice.request(list(1, "")).await);
+    let a = folder_a(&alice.request(list("")).await);
     assert_eq!(
         alice
             .ask(Message::RenameFile {
@@ -268,14 +257,14 @@ async fn folders_rename_move_and_delete_with_their_content() {
         .await
         .unwrap();
     assert_eq!(
-        entries(&alice.request(list(1, "Neu/B")).await),
+        entries(&alice.request(list("Neu/B")).await),
         [("x.txt".to_owned(), false, 3)]
     );
 
     // Die eigene Datei darf Bob aendern, Alices Ordner nicht.
     let Message::FileList {
         entries: inside, ..
-    } = bob.request(list(1, "Neu/B")).await
+    } = bob.request(list("Neu/B")).await
     else {
         panic!()
     };
@@ -285,7 +274,7 @@ async fn folders_rename_move_and_delete_with_their_content() {
     })
     .await
     .unwrap();
-    assert_eq!(entries(&bob.request(list(1, "")).await).len(), 2);
+    assert_eq!(entries(&bob.request(list("")).await).len(), 2);
     assert_eq!(
         bob.ask(Message::DeleteFile { file_id: a.clone() }).await,
         Err("Keine Berechtigung.".into())
@@ -293,7 +282,7 @@ async fn folders_rename_move_and_delete_with_their_content() {
 
     alice.ask(Message::DeleteFile { file_id: a }).await.unwrap();
     assert_eq!(
-        entries(&alice.request(list(1, "")).await),
+        entries(&alice.request(list("")).await),
         [("oben.txt".to_owned(), false, 3)]
     );
     assert_eq!(
@@ -307,9 +296,10 @@ async fn folders_rename_move_and_delete_with_their_content() {
 }
 
 #[tokio::test]
-async fn files_moved_to_another_channel_follow_with_their_content() {
+async fn files_outlive_the_channel_they_came_from() {
     let server = TestServer::start(settings());
     let mut alice = connect(&server, Login::named("Alice")).await.unwrap();
+    let mut bob = connect(&server, Login::named("Bob")).await.unwrap();
     alice
         .ask(Message::CreateChannel {
             name: "Ablage".into(),
@@ -322,9 +312,15 @@ async fn files_moved_to_another_channel_follow_with_their_content() {
         })
         .await
         .unwrap();
+    alice
+        .ask(Message::JoinChannel {
+            channel_id: 2,
+            password: None,
+        })
+        .await
+        .unwrap();
     let ticket = alice
         .request(Message::RequestUpload {
-            channel: 1,
             folder: String::new(),
             name: "film.mkv".into(),
             size: 6,
@@ -333,53 +329,53 @@ async fn files_moved_to_another_channel_follow_with_their_content() {
     upload(server.address(), &token(ticket), b"bilder")
         .await
         .unwrap();
-    let Message::FileList { entries, .. } = alice.request(list(1, "")).await else {
+    alice
+        .ask(Message::CreateFolder {
+            folder: String::new(),
+            name: "Filme".into(),
+        })
+        .await
+        .unwrap();
+    // Bob sitzt in einem anderen Kanal und sieht dasselbe.
+    let Message::FileList { entries: seen, .. } = bob.request(list("")).await else {
         panic!()
     };
-    let id = entries[0].id.clone();
-
+    let id = seen[1].id.clone();
     assert_eq!(
         alice
             .ask(Message::MoveFile {
                 file_id: id.clone(),
-                channel: 9,
-                folder: String::new()
+                folder: "Fehlt".into()
             })
             .await,
-        Err("Kanal existiert nicht.".into())
+        Err("Ordner existiert nicht.".into())
     );
     alice
         .ask(Message::MoveFile {
             file_id: id.clone(),
-            channel: 2,
-            folder: String::new(),
+            folder: "Filme".into(),
         })
         .await
         .unwrap();
+    alice
+        .ask(Message::DeleteChannel { channel_id: 2 })
+        .await
+        .unwrap();
     assert_eq!(
-        entries_of(&alice.request(list(1, "")).await),
-        [] as [(std::string::String, bool, u64); 0]
+        entries(&bob.request(list("Filme")).await),
+        [("film.mkv".to_owned(), false, 6)]
     );
-
-    // Gleich danach oder nach dem Umzug: der Inhalt kommt immer.
-    for _ in 0..20 {
-        let ticket = alice
-            .request(Message::RequestDownload {
-                file_id: id.clone(),
-                offset: 0,
-                stream: false,
-            })
-            .await;
-        assert_eq!(
-            download(server.address(), &token(ticket)).await.unwrap(),
-            b"bilder"
-        );
-        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
-    }
-}
-
-fn entries_of(message: &Message) -> Vec<(String, bool, u64)> {
-    entries(message)
+    let ticket = bob
+        .request(Message::RequestDownload {
+            file_id: id,
+            offset: 0,
+            stream: false,
+        })
+        .await;
+    assert_eq!(
+        download(server.address(), &token(ticket)).await.unwrap(),
+        b"bilder"
+    );
 }
 
 #[tokio::test]
@@ -395,7 +391,6 @@ async fn the_server_wide_limit_and_roles_decide_who_may_upload() {
     assert_eq!(
         guest
             .ask(Message::RequestUpload {
-                channel: 1,
                 folder: String::new(),
                 name: "x".into(),
                 size: 1
@@ -406,7 +401,6 @@ async fn the_server_wide_limit_and_roles_decide_who_may_upload() {
     assert_eq!(
         owner
             .ask(Message::RequestUpload {
-                channel: 1,
                 folder: String::new(),
                 name: "x".into(),
                 size: 11
@@ -418,7 +412,6 @@ async fn the_server_wide_limit_and_roles_decide_who_may_upload() {
     // Der Name wird zwischen Anfrage und Ende vergeben: der Upload weicht.
     let first = owner
         .request(Message::RequestUpload {
-            channel: 1,
             folder: String::new(),
             name: "doppelt".into(),
             size: 2,
@@ -426,7 +419,6 @@ async fn the_server_wide_limit_and_roles_decide_who_may_upload() {
         .await;
     let second = owner
         .request(Message::RequestUpload {
-            channel: 1,
             folder: String::new(),
             name: "doppelt".into(),
             size: 2,

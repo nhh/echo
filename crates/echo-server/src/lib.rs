@@ -8,6 +8,7 @@
 
 mod archives;
 mod boards;
+mod channel_files;
 mod channels;
 mod client;
 mod clients;

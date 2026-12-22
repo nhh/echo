@@ -61,8 +61,8 @@ Portuguese (Brazil)** and follows the language of your system.
 | **Cinema.** Watch local MKV and MP4 movies together in sync, with H.264/H.265 video, selectable audio tracks (AC-3, E-AC-3, DTS, AAC), volume control and a pop-out window. | **Share your screen or game.** Stream windows or monitors up to 60 fps with live quality and frame-rate switching (480p to Source), companion game/desktop audio, per-viewer volume and pop-out playback. |
 | ![Deep channel in the server tree with stacked member avatars](docs/screenshots/deep-dark.png) | ![Timeline with posts, images and comments](docs/screenshots/timeline.png) |
 | **Deep Channels.** Group sub-communities into their own channel spaces: the main tree shows stacked member avatars at a glance, and entering switches the tree to that space's own root perspective. | **Timeline.** Announcements, screenshots from raid night and threaded comments on them, filtered by channel. |
-| ![Unified emoji picker with the server's own emojis](docs/screenshots/reagieren.png) | ![File storage of a channel](docs/screenshots/dateien.png) |
-| **React.** The same searchable emoji picker works in chat and timeline; next to standard emojis there are your server's own. | **Files.** Every channel has its own storage with folders and quota display, handy for tactics, logs and videos. |
+| ![Unified emoji picker with the server's own emojis](docs/screenshots/reagieren.png) | ![File storage of the server](docs/screenshots/dateien.png) |
+| **React.** The same searchable emoji picker works in chat and timeline; next to standard emojis there are your server's own. | **Files.** One shared storage for the whole server with folders and quota display, handy for tactics, logs and videos. |
 | ![Settings for sound, voice activation meter, appearance and tray behavior](docs/screenshots/einstellungen-dark.png) | ![Setting up the bar at the screen edge](docs/screenshots/andocken-dark.png) |
 | **Good sound.** Voice activation with a live level meter and threshold marker, push-to-talk, noise suppression, light or dark theme, and optional close-to-tray. | **Dock to the edge.** A slim bar stays visible above the game, and clicks simply pass through it. |
 
@@ -87,8 +87,8 @@ stay right below the server header.
   (ECDSA), and its fingerprint is the user ID. echo remembers the server on
   the first connection and checks it every time after that.
 - **Your data in open formats:** every channel is an SQLite file in the
-  standard [sqlar](https://sqlite.org/sqlar.html) format with chat, images
-  and files. A backup means copying a file, and `sqlite3 -A` reads it.
+  standard [sqlar](https://sqlite.org/sqlar.html) format with chat and
+  images, and so is the shared file storage. A backup means copying a file, and `sqlite3 -A` reads it.
 - **All in Rust:** echo encodes and decodes H.264 (`rusty_h264`, up to 60 fps
   real-time encoding), decodes H.265 (`rusty_h265`), Opus, AAC, AC-3, E-AC-3,
   DTS, FLAC, Vorbis and MP3, suppresses noise with RNNoise and demuxes MKV/MP4

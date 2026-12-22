@@ -1289,23 +1289,33 @@ fn file_actions(h: &Harness) -> Vec<Action> {
 }
 
 #[test]
-fn the_file_area_follows_the_own_channel_and_reloads_on_change() {
+fn the_file_area_stays_the_same_in_every_channel_and_reloads_on_change() {
     let mut h = Harness::new(true, Store::memory());
-    let channel = demo::snapshot().own_channel().unwrap().id;
     assert!(file_actions(&h).is_empty(), "zu ist nichts zu laden");
     h.client.show_files();
     assert_eq!(
         file_actions(&h),
         [Action::LoadFiles {
-            channel,
             folder: String::new()
         }]
     );
-    h.event(EventKind::Files(demo::files(channel, "")));
+    h.event(EventKind::Files(demo::files("")));
     assert_eq!(h.client.files().entries().len(), 7);
-    h.event(EventKind::FilesChanged { channel: 999 });
-    assert_eq!(file_actions(&h).len(), 1, "fremder Kanal");
-    h.event(EventKind::FilesChanged { channel });
+    let mut elsewhere = demo::snapshot();
+    let me = elsewhere.own_client_id;
+    let other = elsewhere
+        .channels
+        .iter()
+        .map(|c| c.id)
+        .find(|id| Some(*id) != elsewhere.own_channel().map(|c| c.id));
+    for client in elsewhere.clients.iter_mut().filter(|c| c.id == me) {
+        client.channel = other.unwrap();
+    }
+    *h.link.snapshot.borrow_mut() = Some(elsewhere);
+    h.client.pump();
+    assert_eq!(h.client.files().entries().len(), 7);
+    assert_eq!(file_actions(&h).len(), 1, "der Kanalwechsel laedt nichts");
+    h.event(EventKind::FilesChanged);
     assert_eq!(file_actions(&h).len(), 2);
     h.event(EventKind::Error(echo_core::Failure::Command {
         command: echo_core::Command::Files,
@@ -1313,16 +1323,15 @@ fn the_file_area_follows_the_own_channel_and_reloads_on_change() {
     }));
     assert_eq!(h.client.files().error(), Some("Kein Zugriff."));
     h.client.hide_files();
-    h.event(EventKind::FilesChanged { channel });
+    h.event(EventKind::FilesChanged);
     assert_eq!(file_actions(&h).len(), 2, "zu laedt nicht neu");
 }
 
 #[test]
 fn folders_open_and_entries_move_rename_and_go() {
     let mut h = Harness::new(true, Store::memory());
-    let channel = demo::snapshot().own_channel().unwrap().id;
     h.client.show_files();
-    h.event(EventKind::Files(demo::files(channel, "")));
+    h.event(EventKind::Files(demo::files("")));
     let logs = h.client.files().entries()[0].clone();
     h.client.click_file(2, false, false);
     h.client.click_file(3, true, false);
@@ -1348,16 +1357,13 @@ fn folders_open_and_entries_move_rename_and_go() {
         [
             Action::MoveFile {
                 file_id: "f3".into(),
-                channel,
                 folder: "Logs".into()
             },
             Action::MoveFile {
                 file_id: "f4".into(),
-                channel,
                 folder: "Logs".into()
             },
             Action::CreateFolder {
-                channel,
                 folder: String::new(),
                 name: "Neu".into()
             },
@@ -1367,7 +1373,6 @@ fn folders_open_and_entries_move_rename_and_go() {
             },
             Action::DeleteFile("f7".into()),
             Action::LoadFiles {
-                channel,
                 folder: "Logs".into()
             },
         ],
@@ -1379,9 +1384,8 @@ fn folders_open_and_entries_move_rename_and_go() {
 fn transfers_queue_and_failures_become_notices() {
     crate::locale::german_for_tests();
     let mut h = Harness::new(true, Store::memory());
-    let channel = demo::snapshot().own_channel().unwrap().id;
     h.client.show_files();
-    h.event(EventKind::Files(demo::files(channel, "")));
+    h.event(EventKind::Files(demo::files("")));
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("a.txt");
     std::fs::write(&file, "x").unwrap();
@@ -1427,9 +1431,8 @@ fn transfers_queue_and_failures_become_notices() {
 #[test]
 fn images_from_the_file_area_open_when_loaded() {
     let mut h = Harness::new(true, Store::memory());
-    let channel = demo::snapshot().own_channel().unwrap().id;
     h.client.show_files();
-    h.event(EventKind::Files(demo::files(channel, "")));
+    h.event(EventKind::Files(demo::files("")));
     let picture = h.client.files().entries()[3].clone();
     h.client.open_file(&picture);
     let Some(Action::Download {

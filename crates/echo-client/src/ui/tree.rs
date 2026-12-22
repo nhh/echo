@@ -24,7 +24,6 @@ use gpui_kit::{
 
 use rust_i18n::t;
 
-use super::files::DraggedFiles;
 use super::layout;
 use super::person_card::person_picture;
 use super::typography::Typography as _;
@@ -365,14 +364,6 @@ fn draggable(
         })
         .on_drop(cx.listener(move |v, dragged: &DraggedPerson, window, cx| {
             v.client.move_to(dragged.id, id);
-            v.after_change(window, cx);
-        }))
-        // Eintraege des Dateibereichs ziehen in die Wurzel dieses Kanals.
-        .drag_over::<DraggedFiles>(|s, _, _, cx| {
-            s.bg(cx.theme().primary.opacity(layout::DROP_TARGET_TINT))
-        })
-        .on_drop(cx.listener(move |v, dragged: &DraggedFiles, window, cx| {
-            v.client.move_files_to_channel(&dragged.ids, id);
             v.after_change(window, cx);
         }));
     if !rights.edit {

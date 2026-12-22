@@ -122,9 +122,7 @@ pub enum EventKind {
     },
     /// Ein Ordner des Dateibereichs, nach `Session::load_files`.
     Files(crate::session::FileListing),
-    FilesChanged {
-        channel: u64,
-    },
+    FilesChanged,
     BoardsChanged {
         channel: u64,
     },

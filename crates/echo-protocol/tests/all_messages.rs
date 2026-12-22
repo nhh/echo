@@ -221,11 +221,9 @@ fn every_message() -> Vec<Message> {
             role: Role::Member,
         },
         Message::ListFiles {
-            channel: 2,
             folder: String::new(),
         },
         Message::FileList {
-            channel: 2,
             folder: "a/b".into(),
             entries: vec![FileEntryDto {
                 id: "f".into(),
@@ -239,7 +237,6 @@ fn every_message() -> Vec<Message> {
             limit: 100,
         },
         Message::CreateFolder {
-            channel: 2,
             folder: String::new(),
             name: "a".into(),
         },
@@ -252,12 +249,10 @@ fn every_message() -> Vec<Message> {
         },
         Message::MoveFile {
             file_id: "f".into(),
-            channel: 3,
             folder: "a".into(),
         },
-        Message::FilesChanged { channel: 2 },
+        Message::FilesChanged,
         Message::RequestUpload {
-            channel: 2,
             folder: String::new(),
             name: "x".into(),
             size: 5,

@@ -1,6 +1,5 @@
-//! Der Dateibereich des eigenen Kanals (wie `FilesPane.cs`): oben der Pfad,
-//! darunter die Liste, unten die
-//! laufende Uebertragung und der belegte Platz. Dateien aus dem System
+//! Der Dateibereich des Servers (echo-384): oben der Pfad, darunter die
+//! Liste, unten die laufende Uebertragung und der belegte Platz. Dateien aus dem System
 //! werden durch Ablegen hochgeladen, Eintraege durch Ziehen auf einen
 //! Ordner oder eine Stufe des Pfads verschoben.
 
@@ -62,9 +61,7 @@ impl Render for DraggedFiles {
 /// Der ganze Bereich.
 pub(super) fn render(view: &ClientView, narrow: bool, cx: &mut Context<ClientView>) -> AnyElement {
     let files = view.client.files();
-    let body = if files.channel() == 0 {
-        note(&t!("ui_files.no_channel"), cx)
-    } else if let Some(error) = files.error() {
+    let body = if let Some(error) = files.error() {
         div()
             .p_6()
             .text_color(cx.theme().danger)
@@ -93,17 +90,6 @@ pub(super) fn render(view: &ClientView, narrow: bool, cx: &mut Context<ClientVie
         .children(breadcrumb(view, narrow, cx))
         .child(div().flex_1().min_h_0().child(body))
         .children(transfer_bar(view, narrow, cx))
-        .into_any_element()
-}
-
-fn note(text: &str, cx: &Context<ClientView>) -> AnyElement {
-    v_flex()
-        .size_full()
-        .p_6()
-        .items_center()
-        .justify_center()
-        .text_color(cx.theme().muted_foreground)
-        .child(text.to_owned())
         .into_any_element()
 }
 
@@ -151,8 +137,7 @@ fn empty(cx: &mut Context<ClientView>) -> AnyElement {
     .into_any_element()
 }
 
-/// Der Pfad erst im Unterordner: in der Wurzel stuende nur der Kanalname,
-/// den der Kanalkopf schon zeigt (echo-298).
+/// Der Pfad erst im Unterordner: in der Wurzel stuende nur "Dateien".
 fn breadcrumb(view: &ClientView, narrow: bool, cx: &mut Context<ClientView>) -> Option<AnyElement> {
     let files = view.client.files();
     let crumbs = files.breadcrumb();

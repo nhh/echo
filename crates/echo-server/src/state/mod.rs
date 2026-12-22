@@ -31,6 +31,7 @@ use parking_lot::Mutex;
 
 use crate::archives::ArchiveSet;
 use crate::boards::BoardRegistry;
+use crate::channel_files;
 use crate::channels::{Channel, ChannelRegistry, NewChannel, UNLIMITED};
 use crate::client::{Client, ClientLink, Frame, NewClient};
 use crate::clients::{ClientRegistry, Members};
@@ -110,8 +111,6 @@ struct Inner {
     clients: ClientRegistry,
     files: FileStore,
     transfers: TransferRegistry,
-    /// Dateien, deren Inhalt gerade in ein anderes Archiv kopiert wird.
-    relocating: HashSet<String>,
     boards: BoardRegistry,
     streams: StreamRegistry,
     /// Hochgeladene Chatbilder vor ihrer Nachricht (echo-345).
@@ -161,11 +160,8 @@ impl ServerState {
             let first_seen = first_seen(&archives, channels.all().map(|c| c.id))?;
             db.fill_profiles(&first_seen)?;
         }
-        let files = FileStore::load(
-            Arc::clone(&archives),
-            incoming,
-            channels.all().map(|c| c.id),
-        )?;
+        channel_files::adopt(&archives, channels.all().map(|c| c.id))?;
+        let files = FileStore::load(Arc::clone(&archives), incoming)?;
 
         let members = Arc::new(ArcSwap::from_pointee(Members::new()));
         Ok(Self {
@@ -177,7 +173,6 @@ impl ServerState {
                 clients: ClientRegistry::new(Arc::clone(&members)),
                 files,
                 transfers: TransferRegistry::default(),
-                relocating: HashSet::new(),
                 boards,
                 streams: StreamRegistry::default(),
                 held_images: HeldImages::default(),
@@ -1140,7 +1135,6 @@ fn delete_recursive(inner: &mut Inner, channel_id: u64) {
         }
     }
     inner.channels.remove(channel_id);
-    inner.files.delete_channel(channel_id);
     inner.boards.remove_channel(channel_id);
     inner.archives.retire_channel(channel_id, removed.permanent);
     broadcast(inner, &Message::ChannelRemoved { channel_id }, None);

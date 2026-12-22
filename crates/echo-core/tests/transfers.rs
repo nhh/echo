@@ -27,25 +27,20 @@ async fn files_go_up_and_come_back_whole_or_from_any_offset() {
     let server = TestServer::start(settings());
     let alice = TestClient::connect(&server, "Alice").await;
     let bob = TestClient::connect(&server, "Bob").await;
-    let channel = alice.session.snapshot().own_channel().unwrap().id;
 
     let content: Vec<u8> = (0..300_000u32).map(|i| (i % 253) as u8).collect();
     let source = alice.dir.path().join("daten.bin");
     std::fs::write(&source, &content).unwrap();
     let progress = TransferProgress::new();
-    alice
-        .session
-        .upload(channel, "", &source, &progress)
-        .await
-        .unwrap();
+    alice.session.upload("", &source, &progress).await.unwrap();
     assert_eq!((progress.done(), progress.total()), (300_000, 300_000));
     event(&bob.session, |k| match k {
-        EventKind::FilesChanged { channel: c } if *c == channel => Some(()),
+        EventKind::FilesChanged => Some(()),
         _ => None,
     })
     .await;
 
-    let listing = bob.session.list_files(channel, "").await.unwrap();
+    let listing = bob.session.list_files("").await.unwrap();
     let entry = listing
         .entries
         .iter()
@@ -125,12 +120,11 @@ async fn files_go_up_and_come_back_whole_or_from_any_offset() {
 async fn transfers_fail_with_reasons() {
     let server = TestServer::start(settings());
     let alice = TestClient::connect(&server, "Alice").await;
-    let channel = alice.session.snapshot().own_channel().unwrap().id;
     let progress = TransferProgress::new();
 
     let missing = alice.dir.path().join("fehlt.bin");
     assert!(matches!(
-        alice.session.upload(channel, "", &missing, &progress).await,
+        alice.session.upload("", &missing, &progress).await,
         Err(TransferError::MissingFile)
     ));
     let error = alice
@@ -151,14 +145,11 @@ async fn transfers_fail_with_reasons() {
     alice.session.set_upload_limit(256 * 1024);
     assert_eq!(alice.session.upload_limit(), 256 * 1024);
     let cancelled = TransferProgress::new();
-    let (result, ()) = tokio::join!(
-        alice.session.upload(channel, "", &source, &cancelled),
-        async {
-            tokio::time::sleep(Duration::from_millis(300)).await;
-            assert!(cancelled.done() < cancelled.total());
-            cancelled.cancel();
-        }
-    );
+    let (result, ()) = tokio::join!(alice.session.upload("", &source, &cancelled), async {
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        assert!(cancelled.done() < cancelled.total());
+        cancelled.cancel();
+    });
     assert!(
         matches!(result, Err(TransferError::Cancelled)),
         "{result:?}"
@@ -167,7 +158,7 @@ async fn transfers_fail_with_reasons() {
 
     alice.session.disconnect().await;
     assert!(matches!(
-        alice.session.upload(channel, "", &source, &progress).await,
+        alice.session.upload("", &source, &progress).await,
         Err(TransferError::Request(
             echo_core::RequestError::NotConnected
         ))
@@ -640,13 +631,12 @@ async fn transfers_count_towards_the_traffic_of_the_link() {
     const SIZE: usize = 300_000;
     let server = TestServer::start(settings());
     let alice = TestClient::connect(&server, "Alice").await;
-    let channel = alice.session.snapshot().own_channel().unwrap().id;
     let before = link_samples(&alice.session, 1).await[0];
     let source = alice.dir.path().join("daten.bin");
     std::fs::write(&source, vec![7u8; SIZE]).unwrap();
     alice
         .session
-        .upload(channel, "", &source, &TransferProgress::new())
+        .upload("", &source, &TransferProgress::new())
         .await
         .unwrap();
     let samples = link_samples(&alice.session, 3).await;

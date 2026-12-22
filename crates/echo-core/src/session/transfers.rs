@@ -44,7 +44,6 @@ impl Session {
     /// der Datei. Fertig ist sie, wenn der Server sie uebernommen hat.
     pub async fn upload(
         &self,
-        channel: u64,
         folder: &str,
         path: &Path,
         progress: &TransferProgress,
@@ -56,7 +55,6 @@ impl Session {
             .ok_or(TransferError::MissingFile)?;
         let ticket = self
             .ticket(Message::RequestUpload {
-                channel,
                 folder: folder.to_owned(),
                 name,
                 size,

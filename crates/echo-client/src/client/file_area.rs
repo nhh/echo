@@ -40,20 +40,20 @@ impl Client {
             || self.server_picture.is_holding()
     }
 
-    /// Der Bereich ist offen: er folgt dem eigenen Kanal.
+    /// Der Bereich ist offen und haelt sich aktuell.
     pub fn show_files(&mut self) {
         self.files_shown = true;
-        self.follow_files_channel();
+        self.open_files();
     }
 
     pub fn hide_files(&mut self) {
         self.files_shown = false;
     }
 
-    /// Je Frame: Kanalwechsel und fertige Uebertragungen.
+    /// Je Frame: die erste Liste nach dem Verbinden und fertige Uebertragungen.
     pub(super) fn tick_files(&mut self) {
         if self.files_shown {
-            self.follow_files_channel();
+            self.open_files();
         }
         let finished = self.transfers.sweep();
         for failure in finished.failures {
@@ -72,10 +72,11 @@ impl Client {
         }
     }
 
-    fn follow_files_channel(&mut self) {
-        let channel = self.link.snapshot().own_channel().map_or(0, |c| c.id);
-        if let Some(request) = self.files.open(channel, self.load_start()) {
-            self.load_files(request);
+    fn open_files(&mut self) {
+        if self.connected()
+            && let Some(folder) = self.files.open(self.load_start())
+        {
+            self.load_files(folder);
         }
     }
 
@@ -87,23 +88,20 @@ impl Client {
         }
     }
 
-    fn load_files(&mut self, (channel, folder): (u64, String)) {
-        self.link.perform(Action::LoadFiles { channel, folder });
+    fn load_files(&mut self, folder: String) {
+        self.link.perform(Action::LoadFiles { folder });
     }
 
-    pub(super) fn files_changed(&mut self, channel: u64) {
-        if self.files_shown
-            && channel == self.files.channel()
-            && let Some(request) = self.files.reload(self.load_start())
-        {
-            self.load_files(request);
+    pub(super) fn files_changed(&mut self) {
+        if self.files_shown {
+            let folder = self.files.reload(self.load_start());
+            self.load_files(folder);
         }
     }
 
     pub fn enter_folder(&mut self, folder: &str) {
-        if let Some(request) = self.files.enter(folder, self.load_start()) {
-            self.load_files(request);
-        }
+        let folder = self.files.enter(folder, self.load_start());
+        self.load_files(folder);
     }
 
     pub fn click_file(&mut self, index: usize, ctrl: bool, shift: bool) {
@@ -174,13 +172,12 @@ impl Client {
 
     /// Laedt Dateien und Ordner in den offenen Ordner hoch.
     pub fn upload(&mut self, paths: Vec<PathBuf>) {
-        let channel = self.files.channel();
-        if channel == 0 {
+        if !self.connected() {
             return;
         }
         for path in paths {
             if path.is_dir() {
-                self.upload_folder(channel, &path);
+                self.upload_folder(&path);
                 continue;
             }
             let name = path
@@ -188,7 +185,6 @@ impl Client {
                 .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
             let transfer = self.transfers.add(Direction::Up, &name);
             self.link.perform(Action::Upload {
-                channel,
                 folder: self.files.folder().to_owned(),
                 path,
                 transfer,
@@ -198,7 +194,7 @@ impl Client {
 
     /// Ein Ordner mit allem darin in den offenen Ordner. Das Lesen der
     /// Platte geschieht hier; lokale Ordner sind schnell genug.
-    fn upload_folder(&mut self, channel: u64, root: &std::path::Path) {
+    fn upload_folder(&mut self, root: &std::path::Path) {
         let plan = match plan_upload(self.files.folder(), root) {
             Ok(plan) => plan,
             Err(e) => {
@@ -220,7 +216,6 @@ impl Client {
             })
             .collect();
         self.link.perform(Action::UploadTree {
-            channel,
             folders: plan.folders,
             files,
         });
@@ -232,11 +227,10 @@ impl Client {
 
     pub fn create_folder(&mut self, name: &str) {
         let name = name.trim();
-        if name.is_empty() || self.files.channel() == 0 {
+        if name.is_empty() || !self.connected() {
             return;
         }
         self.link.perform(Action::CreateFolder {
-            channel: self.files.channel(),
             folder: self.files.folder().to_owned(),
             name: name.to_owned(),
         });
@@ -264,26 +258,8 @@ impl Client {
         }
     }
 
-    /// Verschiebt in die Wurzel eines anderen Kanals.
-    pub fn move_files_to_channel(&mut self, ids: &[String], channel: u64) {
-        if channel == self.files.channel() && self.files.folder().is_empty() {
-            return;
-        }
-        for id in ids {
-            self.link.perform(Action::MoveFile {
-                file_id: id.clone(),
-                channel,
-                folder: String::new(),
-            });
-        }
-        if !ids.is_empty() {
-            self.files.begin_action(self.load_start());
-        }
-    }
-
-    /// Verschiebt in einen Ordner desselben Kanals; nie in sich selbst.
+    /// Verschiebt in einen Ordner; nie in sich selbst.
     pub fn move_files(&mut self, ids: &[String], folder: &str) {
-        let channel = self.files.channel();
         let mut moved = false;
         for id in ids {
             let target_is_self = self
@@ -296,7 +272,6 @@ impl Client {
             }
             self.link.perform(Action::MoveFile {
                 file_id: id.clone(),
-                channel,
                 folder: folder.to_owned(),
             });
             moved = true;

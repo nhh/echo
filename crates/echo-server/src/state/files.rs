@@ -1,6 +1,6 @@
 //! Dateibereich, Uebertragungen und Chatbilder (echo-20, echo-166, echo-182):
-//! der Teil von `ServerState`, der grosse Inhalte bewegt. Was dauert
-//! (Import, Umzug zwischen Archiven), laeuft ausserhalb der Sperre.
+//! der Teil von `ServerState`, der grosse Inhalte bewegt. Der Import dauert
+//! und laeuft ausserhalb der Sperre.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -22,7 +22,6 @@ pub(super) const MEGABYTE: u64 = 1024 * 1024;
 /// Ein neuer Upload aus `RequestUpload`.
 #[derive(Debug, Clone)]
 pub(crate) struct UploadRequest {
-    pub(crate) channel: u64,
     pub(crate) folder: String,
     pub(crate) name: String,
     pub(crate) size: u64,
@@ -45,17 +44,14 @@ impl ServerState {
     // --- Dateibereich ---------------------------------------------------------
 
     /// Den Inhalt eines Ordners; die Zahlen sind die serverweiten.
-    pub(crate) fn list_files(&self, channel: u64, folder: &str) -> Result<Message, Refusal> {
+    pub(crate) fn list_files(&self, folder: &str) -> Result<Message, Refusal> {
         let inner = self.inner.lock();
-        if !inner.channels.exists(channel) {
-            return Err("Kanal existiert nicht.".into());
-        }
-        if !is_valid_folder(folder) || !inner.files.folder_exists(channel, folder) {
+        if !is_valid_folder(folder) || !inner.files.folder_exists(folder) {
             return Err("Ordner existiert nicht.".into());
         }
         let entries = inner
             .files
-            .list(channel, folder)
+            .list(folder)
             .into_iter()
             .map(|r| FileEntryDto {
                 id: r.id.clone(),
@@ -67,7 +63,6 @@ impl ServerState {
             })
             .collect();
         Ok(Message::FileList {
-            channel,
             folder: folder.to_owned(),
             entries,
             used: inner.files.used_bytes(),
@@ -78,7 +73,6 @@ impl ServerState {
     pub(crate) fn create_folder(
         &self,
         by: &crate::client::Client,
-        channel: u64,
         folder: &str,
         name: &str,
     ) -> Result<(), Refusal> {
@@ -86,14 +80,11 @@ impl ServerState {
         if !Rights::may_upload(by.role()) {
             return Err("Keine Berechtigung.".into());
         }
-        if !inner.channels.exists(channel) {
-            return Err("Kanal existiert nicht.".into());
-        }
         let clean = name.trim();
         if !is_valid_name(clean) || !is_valid_folder(folder) {
             return Err("Ungültiger Name.".into());
         }
-        if !inner.files.folder_exists(channel, folder) {
+        if !inner.files.folder_exists(folder) {
             return Err("Ordner existiert nicht.".into());
         }
         let path = if folder.is_empty() {
@@ -104,19 +95,19 @@ impl ServerState {
         if !is_valid_folder(&path) {
             return Err("Zu tief verschachtelt.".into());
         }
-        if inner.files.exists(channel, folder, clean) {
+        if inner.files.exists(folder, clean) {
             return Err("Name ist schon vergeben.".into());
         }
         inner
             .files
-            .create_folder(channel, folder, clean, by.fingerprint(), &by.name())
+            .create_folder(folder, clean, by.fingerprint(), &by.name())
             .map_err(storage_refusal)?;
-        notify_files_changed(&inner, channel);
+        notify_files_changed(&inner);
         Ok(())
     }
 
-    /// Benennt um. Steht in `name` ein `/`, ist es der neue Pfad im Kanal, und
-    /// der Eintrag wandert dorthin (echo-130), wie `rename` im Dateisystem;
+    /// Benennt um. Steht in `name` ein `/`, ist es der neue Pfad, und der
+    /// Eintrag wandert dorthin (echo-130), wie `rename` im Dateisystem;
     /// "/Datei.pdf" ist die Wurzel.
     pub(crate) fn rename_file(
         &self,
@@ -130,7 +121,7 @@ impl ServerState {
         if !is_valid_name(&leaf) || !is_valid_folder(&folder) {
             return Err("Ungültiger Name.".into());
         }
-        if !inner.files.folder_exists(record.channel, &folder) {
+        if !inner.files.folder_exists(&folder) {
             return Err("Ordner existiert nicht.".into());
         }
         if record.is_folder && inside(&folder, &record) {
@@ -140,66 +131,46 @@ impl ServerState {
             return Err("Zu tief verschachtelt.".into());
         }
         let same = folder == record.folder && leaf.to_lowercase() == record.name.to_lowercase();
-        if !same && inner.files.exists(record.channel, &folder, &leaf) {
+        if !same && inner.files.exists(&folder, &leaf) {
             return Err("Name ist schon vergeben.".into());
         }
         inner
             .files
-            .move_to(&record, record.channel, &folder, &leaf)
+            .move_to(&record, &folder, &leaf)
             .map_err(storage_refusal)?;
-        notify_files_changed(&inner, record.channel);
+        notify_files_changed(&inner);
         Ok(())
     }
 
-    /// Legt einen Eintrag in einen Ordner eines Kanals, auch eines anderen
-    /// (echo-173); der Inhalt zieht im Hintergrund hinterher.
+    /// Legt einen Eintrag in einen anderen Ordner.
     pub(crate) fn move_file(
-        self: &Arc<Self>,
+        &self,
         by: &crate::client::Client,
         file_id: &str,
-        channel: u64,
         folder: &str,
     ) -> Result<(), Refusal> {
         let mut inner = self.inner.lock();
         let record = locate(&inner, by, file_id)?;
-        if !inner.channels.exists(channel) {
-            return Err("Kanal existiert nicht.".into());
-        }
-        if !is_valid_folder(folder) || !inner.files.folder_exists(channel, folder) {
+        if !is_valid_folder(folder) || !inner.files.folder_exists(folder) {
             return Err("Ordner existiert nicht.".into());
         }
-        let same_channel = channel == record.channel;
-        if same_channel && folder == record.folder {
+        if folder == record.folder {
             return Ok(());
         }
-        if same_channel && record.is_folder && inside(folder, &record) {
+        if record.is_folder && inside(folder, &record) {
             return Err("Ein Ordner kann nicht in sich selbst liegen.".into());
         }
         if inner.files.depth_after_move(&record, folder) > MAX_DEPTH {
             return Err("Zu tief verschachtelt.".into());
         }
-        if inner.files.exists(channel, folder, &record.name) {
+        if inner.files.exists(folder, &record.name) {
             return Err("Name ist schon vergeben.".into());
         }
-
         inner
             .files
-            .move_to(&record, channel, folder, &record.name)
+            .move_to(&record, folder, &record.name)
             .map_err(storage_refusal)?;
-        if !same_channel {
-            self.relocate_later(&mut inner);
-            inner.db.log_event(
-                "file",
-                &format!(
-                    "{} verschiebt '{}' von Kanal {} nach Kanal {channel}",
-                    by.name(),
-                    record.full_path(),
-                    record.channel
-                ),
-            );
-            notify_files_changed(&inner, record.channel);
-        }
-        notify_files_changed(&inner, channel);
+        notify_files_changed(&inner);
         Ok(())
     }
 
@@ -213,14 +184,9 @@ impl ServerState {
         inner.files.delete(&record).map_err(storage_refusal)?;
         inner.db.log_event(
             "file",
-            &format!(
-                "{} löscht '{}' in Kanal {}",
-                by.name(),
-                record.full_path(),
-                record.channel
-            ),
+            &format!("{} löscht '{}'", by.name(), record.full_path()),
         );
-        notify_files_changed(&inner, record.channel);
+        notify_files_changed(&inner);
         Ok(())
     }
 
@@ -238,17 +204,14 @@ impl ServerState {
         if !Rights::may_upload(by.role()) {
             return Err("Keine Berechtigung.".into());
         }
-        if !inner.channels.exists(request.channel) {
-            return Err("Kanal existiert nicht.".into());
-        }
         let name = request.name.trim().to_owned();
         if !is_valid_name(&name) || !is_valid_folder(&request.folder) {
             return Err("Ungültiger Name.".into());
         }
-        if !inner.files.folder_exists(request.channel, &request.folder) {
+        if !inner.files.folder_exists(&request.folder) {
             return Err("Ordner existiert nicht.".into());
         }
-        if inner.files.exists(request.channel, &request.folder, &name) {
+        if inner.files.exists(&request.folder, &name) {
             return Err("Name ist schon vergeben.".into());
         }
         if !inner
@@ -261,7 +224,6 @@ impl ServerState {
             &mut inner,
             TransferRequest {
                 direction: Direction::Upload,
-                channel: request.channel,
                 folder: request.folder,
                 name,
                 size: request.size,
@@ -300,7 +262,6 @@ impl ServerState {
             &mut inner,
             TransferRequest {
                 direction: Direction::Download { offset, streaming },
-                channel: record.channel,
                 folder: record.folder,
                 name: record.name,
                 size: record.size,
@@ -323,7 +284,7 @@ impl ServerState {
         self.inner.lock().files.new_temp_path()
     }
 
-    /// Der fertige Upload wird Teil des Kanals. Passt er nicht mehr (der Ort
+    /// Der fertige Upload wird Teil des Dateibereichs. Passt er nicht mehr (der Ort
     /// ist weg, der Name inzwischen vergeben), wird er verworfen. Blockiert:
     /// bei einem Film dauert das Uebernehmen ins Archiv.
     pub(crate) fn complete_upload(
@@ -351,19 +312,18 @@ impl ServerState {
             }
             Arc::clone(&inner.archives)
         };
-        // Ins Archiv des Kanals, ausserhalb der Sperre.
-        let imported = files::import(&archives, &id, transfer.channel, temp);
+        // Ins Archiv, ausserhalb der Sperre.
+        let imported = files::import(&archives, &id, temp);
         let _ = std::fs::remove_file(temp);
         let size = imported.map_err(|_| GONE.to_owned())?;
 
         let mut inner = self.inner.lock();
         if !fits(&inner, transfer) {
-            inner.files.drop_content(transfer.channel, &id);
+            inner.files.drop_content(&id);
             return Err(GONE.into());
         }
         let record = FileRecord {
             id,
-            channel: transfer.channel,
             folder: transfer.folder.clone(),
             name: transfer.name.clone(),
             is_folder: false,
@@ -371,18 +331,13 @@ impl ServerState {
             uploaded_by: transfer.by.clone(),
             uploaded_by_name: transfer.by_name.clone(),
             uploaded_at: ticks::unix_millis_now(),
-            content_channel: transfer.channel,
         };
         let path = record.full_path();
         inner.files.add(record).map_err(storage_refusal)?;
-        inner.db.log_event(
-            "file",
-            &format!(
-                "{} legt '{path}' in Kanal {} ab",
-                transfer.by_name, transfer.channel
-            ),
-        );
-        notify_files_changed(&inner, transfer.channel);
+        inner
+            .db
+            .log_event("file", &format!("{} legt '{path}' ab", transfer.by_name));
+        notify_files_changed(&inner);
         Ok(())
     }
 
@@ -435,68 +390,6 @@ impl ServerState {
         );
         self.inner.lock().db.log_event("file", &line);
         self.log(&line);
-    }
-
-    /// Nach dem Verschieben in einen anderen Kanal ziehen die Inhalte
-    /// hinterher (echo-182): kopieren im Hintergrund, dann umhaengen. Bis dahin
-    /// liest ein Download aus dem alten Archiv.
-    fn relocate_later(self: &Arc<Self>, inner: &mut Inner) {
-        let fresh: Vec<_> = inner
-            .files
-            .relocating()
-            .into_iter()
-            .filter(|r| inner.relocating.insert(r.id.clone()))
-            .collect();
-        if fresh.is_empty() {
-            return;
-        }
-        let state = Arc::clone(self);
-        let archives = Arc::clone(&inner.archives);
-        tokio::task::spawn_blocking(move || state.relocate(&archives, fresh));
-    }
-
-    fn relocate(
-        self: &Arc<Self>,
-        archives: &crate::archives::ArchiveSet,
-        records: Vec<FileRecord>,
-    ) {
-        let mut failed = Vec::new();
-        for record in records {
-            match files::copy_content(archives, &record) {
-                Ok(true) => {
-                    if let Err(error) = self.inner.lock().files.finish_relocation(&record) {
-                        self.log(&format!(
-                            "Inhalt von '{}' zieht nicht um: {error}",
-                            record.name
-                        ));
-                    }
-                }
-                Ok(false) => failed.push(record.id.clone()),
-                Err(error) => {
-                    self.log(&format!(
-                        "Inhalt von '{}' zieht nicht um: {error}",
-                        record.name
-                    ));
-                    failed.push(record.id.clone());
-                }
-            }
-            self.inner.lock().relocating.remove(&record.id);
-        }
-
-        // Wurde waehrenddessen weiter verschoben, zieht es jetzt hinterher; was
-        // nicht zu kopieren war, bleibt, sonst liefe das endlos.
-        let mut inner = self.inner.lock();
-        let again: Vec<_> = inner
-            .files
-            .relocating()
-            .into_iter()
-            .filter(|r| !failed.contains(&r.id) && inner.relocating.insert(r.id.clone()))
-            .collect();
-        if !again.is_empty() {
-            let state = Arc::clone(self);
-            let archives = Arc::clone(&inner.archives);
-            tokio::task::spawn_blocking(move || state.relocate(&archives, again));
-        }
     }
 
     // --- Chatbilder (echo-166) ------------------------------------------------
@@ -552,7 +445,6 @@ impl ServerState {
             &mut inner,
             TransferRequest {
                 direction: Direction::Upload,
-                channel: by.channel(),
                 folder: String::new(),
                 name: image.id.clone(),
                 size: request.size,
@@ -608,7 +500,6 @@ impl ServerState {
             &mut inner,
             TransferRequest {
                 direction: Direction::Upload,
-                channel: 0,
                 folder: String::new(),
                 name: image.id.clone(),
                 size: request.size,
@@ -671,7 +562,6 @@ impl ServerState {
                     offset: 0,
                     streaming: false,
                 },
-                channel: archive.channel,
                 folder: String::new(),
                 name: image_id.to_owned(),
                 size: image.size,
@@ -817,13 +707,8 @@ fn inside(folder: &str, record: &FileRecord) -> bool {
 
 /// Gibt es den Ort noch, und ist der Name noch frei? Unter der Sperre.
 fn fits(inner: &Inner, transfer: &PendingTransfer) -> bool {
-    inner.channels.exists(transfer.channel)
-        && inner
-            .files
-            .folder_exists(transfer.channel, &transfer.folder)
-        && !inner
-            .files
-            .exists(transfer.channel, &transfer.folder, &transfer.name)
+    inner.files.folder_exists(&transfer.folder)
+        && !inner.files.exists(&transfer.folder, &transfer.name)
 }
 
 pub(super) fn issue(
@@ -842,8 +727,8 @@ pub(super) fn ticket(transfer: &PendingTransfer) -> Message {
     }
 }
 
-fn notify_files_changed(inner: &Inner, channel: u64) {
-    broadcast(inner, &Message::FilesChanged { channel }, None);
+fn notify_files_changed(inner: &Inner) {
+    broadcast(inner, &Message::FilesChanged, None);
 }
 
 pub(super) fn sniff(path: &Path) -> Option<ImageFormat> {

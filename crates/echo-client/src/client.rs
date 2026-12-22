@@ -1115,7 +1115,7 @@ impl Client {
     fn content_changed(&mut self, event: EventKind) {
         match event {
             EventKind::Files(listing) => self.files.received(listing, Instant::now()),
-            EventKind::FilesChanged { channel } => self.files_changed(channel),
+            EventKind::FilesChanged => self.files_changed(),
             EventKind::Posts {
                 before,
                 posts,
@@ -1269,7 +1269,7 @@ impl Client {
             | EventKind::PostChanged(_)
             | EventKind::PostDeleted(_)
             | EventKind::Files(_)
-            | EventKind::FilesChanged { .. }
+            | EventKind::FilesChanged
             | EventKind::Approvals(_)
             | EventKind::ApprovalsChanged { .. }) => self.content_changed(later),
             profile @ (EventKind::Avatars(_)

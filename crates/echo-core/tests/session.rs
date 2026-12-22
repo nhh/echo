@@ -589,63 +589,39 @@ async fn newcomers_wait_for_approval_until_a_moderator_allows_them() {
 async fn the_file_area_lists_and_changes() {
     let server = TestServer::start(settings());
     let alice = TestClient::connect(&server, "Alice").await;
-    let channel = alice.session.snapshot().own_channel().unwrap().id;
 
-    alice
-        .session
-        .create_folder(channel, "", "Bilder")
-        .await
-        .unwrap();
+    alice.session.create_folder("", "Bilder").await.unwrap();
     event(&alice.session, |k| match k {
-        EventKind::FilesChanged { channel: c } if *c == channel => Some(()),
+        EventKind::FilesChanged => Some(()),
         _ => None,
     })
     .await;
-    let listing = alice.session.list_files(channel, "").await.unwrap();
+    let listing = alice.session.list_files("").await.unwrap();
     assert_eq!(listing.entries.len(), 1);
     let folder = listing.entries[0].id.clone();
     assert!(listing.entries[0].is_folder);
 
     alice.session.rename_file(&folder, "Fotos").await.unwrap();
-    alice
-        .session
-        .create_folder(channel, "", "Archiv")
-        .await
-        .unwrap();
-    alice
-        .session
-        .move_file(&folder, channel, "Archiv")
-        .await
-        .unwrap();
+    alice.session.create_folder("", "Archiv").await.unwrap();
+    alice.session.move_file(&folder, "Archiv").await.unwrap();
     assert_eq!(
-        alice
-            .session
-            .list_files(channel, "Archiv")
-            .await
-            .unwrap()
-            .entries[0]
-            .name,
+        alice.session.list_files("Archiv").await.unwrap().entries[0].name,
         "Fotos"
     );
     alice.session.delete_file(&folder).await.unwrap();
     assert_eq!(
-        alice
-            .session
-            .list_files(channel, "Archiv")
-            .await
-            .unwrap()
-            .entries,
+        alice.session.list_files("Archiv").await.unwrap().entries,
         [] as [echo_protocol::FileEntryDto; 0]
     );
-    assert!(alice.session.list_files(9999, "").await.is_err());
-    alice.session.load_files(channel, "Archiv").await.unwrap();
+    assert!(alice.session.list_files("Fehlt").await.is_err());
+    alice.session.load_files("Archiv").await.unwrap();
     let shown = event(&alice.session, |k| match k {
         EventKind::Files(listing) => Some(listing.folder.clone()),
         _ => None,
     })
     .await;
     assert_eq!(shown, "Archiv");
-    assert!(alice.session.load_files(9999, "").await.is_err());
+    assert!(alice.session.load_files("Fehlt").await.is_err());
     let error = event(&alice.session, |k| match k {
         EventKind::Error(text) => Some(text.clone()),
         _ => None,
@@ -752,7 +728,7 @@ async fn commands_without_a_connection_fail_quietly() {
         alice.session.join_channel(1, None).await.unwrap_err(),
         RequestError::NotConnected
     );
-    assert!(alice.session.list_files(1, "").await.is_err());
+    assert!(alice.session.list_files("").await.is_err());
     alice.session.board_pointer("b", 0.0, 0.0, false);
     alice.session.load_older(ChatArchive::channel(1), 10).await;
     assert_eq!(alice.session.history(), [] as [echo_core::ChatLine; 0]);

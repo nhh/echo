@@ -42,6 +42,13 @@ impl ServerPaths {
         self.archives().join(format!("server.{ARCHIVE_EXTENSION}"))
     }
 
+    /// Der Dateibereich des Servers (echo-384); ein eigenes Archiv, damit
+    /// grosse Inhalte nicht neben der Konfiguration liegen.
+    #[must_use]
+    pub fn files_archive(&self) -> PathBuf {
+        self.archives().join(format!("files.{ARCHIVE_EXTENSION}"))
+    }
+
     #[must_use]
     pub fn channel_archives(&self) -> PathBuf {
         self.archives().join("channels")
@@ -95,6 +102,7 @@ mod tests {
         let paths = ServerPaths::new(Some(dir.path().join("daten"))).unwrap();
         assert!(paths.root().is_dir());
         assert!(paths.server_archive().ends_with("archives/server.sqlar"));
+        assert!(paths.files_archive().ends_with("archives/files.sqlar"));
         assert!(paths.channel_archives().ends_with("archives/channels"));
         assert!(paths.dm_archives().ends_with("archives/dm"));
         assert!(paths.archive_trash().ends_with("archives/trash"));
