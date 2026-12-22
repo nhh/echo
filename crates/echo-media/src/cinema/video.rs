@@ -11,7 +11,7 @@ use rusty_h264::Decoder as H264Decoder;
 use rusty_h265::{Decoder as H265Decoder, Error as H265Error, Frame as H265Frame, Picture};
 
 use super::nal::{NalConfig, parse_avcc, parse_hvcc, split_nals, write_annex_b};
-use super::{CinemaError, ColorTransfer, VideoCodec, VideoTrackInfo};
+use super::{CinemaError, ColorTransfer, Rotation, VideoCodec, VideoTrackInfo};
 use crate::video::{EncodedPicture, I420, VideoEncoder, VideoQuality, VideoSize};
 
 /// Reorder-Tiefe fuer H.264-B-Frames im Streaming-Betrieb; typische Filme
@@ -33,7 +33,9 @@ pub struct DecodedVideoFrame {
 pub struct CinemaVideoDecoder {
     inner: DecoderKind,
     color: ColorTransfer,
+    /// Groesse vor der Drehung.
     target: VideoSize,
+    rotation: Rotation,
     hdr_lut: Option<Box<[u8; 1024]>>,
 }
 
@@ -107,14 +109,15 @@ impl CinemaVideoDecoder {
         Ok(Self {
             inner,
             color: track.color,
-            target,
+            target: turned(track.rotation, target),
+            rotation: track.rotation,
             hdr_lut,
         })
     }
 
     /// Aendert die Zielgroesse (z. B. Wechsel 720p <-> 1080p).
     pub fn set_target(&mut self, target: VideoSize) {
-        self.target = target;
+        self.target = turned(self.rotation, target);
     }
 
     /// Verwirft alle gepufferten Referenzbilder (nach Seek).
@@ -232,7 +235,16 @@ impl CinemaVideoDecoder {
         match &mut self.inner {
             DecoderKind::H264 { ready, .. } | DecoderKind::H265 { ready, .. } => ready.pop_front(),
         }
+        .map(|frame| DecodedVideoFrame {
+            pts_ms: frame.pts_ms,
+            picture: self.rotation.apply(frame.picture),
+        })
     }
+}
+
+fn turned(rotation: Rotation, size: VideoSize) -> VideoSize {
+    let (width, height) = rotation.turned((size.width, size.height));
+    VideoSize { width, height }
 }
 
 fn pull_h265_frames(
@@ -725,6 +737,7 @@ mod tests {
             codec: VideoCodec::H264,
             width: 64,
             height: 48,
+            rotation: Rotation::None,
             fps: 24,
             color: ColorTransfer::Sdr,
             extradata: Vec::new(),

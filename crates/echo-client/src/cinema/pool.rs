@@ -793,6 +793,7 @@ mod tests {
             codec: VideoCodec::H264,
             width: 64,
             height: 48,
+            rotation: echo_media::cinema::Rotation::None,
             fps: 24,
             color: ColorTransfer::Sdr,
             extradata: Vec::new(),

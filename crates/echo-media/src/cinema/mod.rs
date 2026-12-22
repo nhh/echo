@@ -4,16 +4,22 @@
 //! 48-kHz-Resampling, einheitliches H.264/Opus-Ausgabeformat und `FilmClock`.
 
 mod audio;
+mod block_reader;
 mod clock;
 mod container;
 mod mkv;
 mod nal;
+mod rotation;
+mod still;
 mod video;
 
 pub use audio::{CinemaAudioPipeline, EncodedAudioFrame, downmix_by_count, downmix_to_stereo};
+pub use block_reader::MediaSource;
 pub use clock::{FilmClock, stamp};
 pub use container::MediaFile;
 pub use nal::{NalConfig, parse_avcc, parse_hvcc, split_annex_b, split_nals, write_annex_b};
+pub use rotation::Rotation;
+pub use still::still;
 pub use video::{
     CinemaVideoDecoder, CinemaVideoTranscoder, DecodedVideoFrame, TranscodedVideoFrame,
     build_pq_sdr_lut, is_closed_idr_packet, nal_length_size, scale_i420_u8,
@@ -88,8 +94,10 @@ impl AudioCodec {
 pub struct VideoTrackInfo {
     pub track_id: u32,
     pub codec: VideoCodec,
+    /// So wie gezeigt, also nach der Drehung.
     pub width: u32,
     pub height: u32,
+    pub rotation: Rotation,
     pub fps: u32,
     pub color: ColorTransfer,
     pub extradata: Vec<u8>,

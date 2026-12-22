@@ -4,7 +4,7 @@
 
 use std::collections::HashMap;
 use std::fs::File;
-use std::io::{BufReader, Read, Seek, SeekFrom};
+use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
 use std::time::Duration;
 
@@ -13,19 +13,17 @@ use matroska_demuxer::{
 };
 use mp4::{Mp4Reader, TrackType as Mp4TrackType};
 
+use super::block_reader::{BlockReader, MediaSource};
 use super::mkv::MkvStream;
 use super::{
-    AudioCodec, AudioTrackInfo, CinemaError, ColorTransfer, MediaInfo, MediaPacket, VideoCodec,
-    VideoTrackInfo,
+    AudioCodec, AudioTrackInfo, CinemaError, ColorTransfer, MediaInfo, MediaPacket, Rotation,
+    VideoCodec, VideoTrackInfo,
 };
 
 /// EBML-Kopfkennung von Matroska/WebM.
 const EBML_MAGIC: [u8; 4] = [0x1a, 0x45, 0xdf, 0xa3];
 /// Standard-Bildrate, wenn ein Container keine Dauer je Frame angibt.
 const FALLBACK_FPS: u32 = 24;
-/// Grosser Lesepuffer (4 MiB) fuer fluessiges Streaming von NAS/SMB-Freigaben
-/// ohne staendige 8-KiB-Roundtrips.
-const FILE_READ_BUFFER: usize = 4 * 1024 * 1024;
 
 /// Geoeffnete Filmdatei (MKV oder MP4) mit einheitlicher Paket- und Seek-API.
 pub struct MediaFile {
@@ -36,13 +34,13 @@ pub struct MediaFile {
 
 enum Backend {
     Mkv {
-        stream: MkvStream<BufReader<File>>,
+        stream: MkvStream<BlockReader>,
         scale_ns: u64,
         video_track: u64,
         audio_tracks: HashMap<u64, u32>,
     },
     Mp4 {
-        reader: Box<Mp4Reader<BufReader<File>>>,
+        reader: Box<Mp4Reader<BlockReader>>,
         video_track: u32,
         video_sample: u32,
         video_count: u32,
@@ -63,7 +61,14 @@ impl std::fmt::Debug for MediaFile {
 impl MediaFile {
     /// Oeffnet eine lokale MKV- oder MP4-Datei und liest Spuren & Metadaten.
     pub fn open(path: &Path) -> Result<Self, CinemaError> {
-        let mut raw = File::open(path).map_err(|e| CinemaError::Io(e.to_string()))?;
+        let file = File::open(path).map_err(|e| CinemaError::Io(e.to_string()))?;
+        Self::read(Box::new(file))
+    }
+
+    /// Wie [`Self::open`], aus einer beliebigen Quelle, etwa einer Datei auf
+    /// dem Server (echo-386).
+    pub fn read(source: Box<dyn MediaSource>) -> Result<Self, CinemaError> {
+        let mut raw = BlockReader::new(source).map_err(|e| CinemaError::Io(e.to_string()))?;
         let mut head = [0u8; 12];
         let n = raw
             .read(&mut head)
@@ -246,8 +251,7 @@ impl MediaFile {
 
 // --- Matroska / WebM --------------------------------------------------------
 
-fn open_mkv(raw: File) -> Result<MediaFile, CinemaError> {
-    let mut reader = BufReader::with_capacity(FILE_READ_BUFFER, raw);
+fn open_mkv(mut reader: BlockReader) -> Result<MediaFile, CinemaError> {
     let (info, scale_ns, video_track_num, audio_map) = {
         let file = MatroskaFile::open(&mut reader)
             .map_err(|e| CinemaError::Container(format!("MKV: {e}")))?;
@@ -348,6 +352,7 @@ fn parse_mkv_video(track: &TrackEntry, track_id: u32) -> Option<VideoTrackInfo> 
         codec,
         width,
         height,
+        rotation: Rotation::None,
         fps,
         color,
         extradata: track.codec_private().unwrap_or(&[]).to_vec(),
@@ -417,18 +422,16 @@ struct RawMp4TrackMeta {
     sample_rate: u32,
     channels: u16,
     color: ColorTransfer,
+    rotation: Rotation,
 }
 
-fn open_mp4(mut raw: File) -> Result<MediaFile, CinemaError> {
-    let size = raw
-        .metadata()
-        .map_err(|e| CinemaError::Io(e.to_string()))?
-        .len();
+fn open_mp4(mut raw: BlockReader) -> Result<MediaFile, CinemaError> {
+    let size = raw.len();
     let extra = scan_mp4_stsd(&mut raw, size);
     raw.seek(SeekFrom::Start(0))
         .map_err(|e| CinemaError::Io(e.to_string()))?;
 
-    let reader = Mp4Reader::read_header(BufReader::with_capacity(FILE_READ_BUFFER, raw), size)
+    let reader = Mp4Reader::read_header(raw, size)
         .map_err(|e| CinemaError::Container(format!("MP4: {e}")))?;
     let duration_ms = u64::try_from(reader.duration().as_millis()).unwrap_or(u64::MAX);
 
@@ -508,11 +511,14 @@ fn parse_mp4_video(track: &mp4::Mp4Track, raw: Option<&RawMp4TrackMeta>) -> Opti
         .filter(|d| !d.is_empty())
         .unwrap_or_else(|| build_avcc_from_mp4_track(track));
     let color = raw.map_or(ColorTransfer::Sdr, |r| r.color);
+    let rotation = raw.map_or(Rotation::None, |r| r.rotation);
+    let (width, height) = rotation.turned((width, height));
     Some(VideoTrackInfo {
         track_id: track.track_id(),
         codec,
         width,
         height,
+        rotation,
         fps,
         color,
         extradata,
@@ -640,7 +646,7 @@ fn mp4_sample_pts_ms(start_time: u64, rendering_offset: i32, timescale: u32) -> 
 }
 
 fn next_mp4_pts(
-    reader: &Mp4Reader<BufReader<File>>,
+    reader: &Mp4Reader<BlockReader>,
     track_id: u32,
     sample_id: u32,
     count: u32,
@@ -669,7 +675,7 @@ fn sample_start_time(track: &mp4::Mp4Track, sample_id: u32) -> u64 {
 }
 
 fn find_mp4_sample_at(
-    reader: &Mp4Reader<BufReader<File>>,
+    reader: &Mp4Reader<BlockReader>,
     track_id: u32,
     count: u32,
     scale: u32,
@@ -695,7 +701,7 @@ fn find_mp4_sample_at(
 }
 
 fn find_mp4_keyframe(
-    reader: &Mp4Reader<BufReader<File>>,
+    reader: &Mp4Reader<BlockReader>,
     track_id: u32,
     count: u32,
     scale: u32,
@@ -719,7 +725,7 @@ fn find_mp4_keyframe(
 
 // --- Roher MP4-stsd-Scanner (fuer hvc1/hvcC, colr, ac-3, ec-3, Opus, fLaC) --
 
-fn scan_mp4_stsd(file: &mut File, file_size: u64) -> HashMap<u32, RawMp4TrackMeta> {
+fn scan_mp4_stsd<R: Read + Seek>(file: &mut R, file_size: u64) -> HashMap<u32, RawMp4TrackMeta> {
     let mut out = HashMap::new();
     let mut pos = 0u64;
     while pos + 8 <= file_size {
@@ -738,7 +744,12 @@ fn scan_mp4_stsd(file: &mut File, file_size: u64) -> HashMap<u32, RawMp4TrackMet
     out
 }
 
-fn scan_moov(file: &mut File, mut pos: u64, end: u64, out: &mut HashMap<u32, RawMp4TrackMeta>) {
+fn scan_moov<R: Read + Seek>(
+    file: &mut R,
+    mut pos: u64,
+    end: u64,
+    out: &mut HashMap<u32, RawMp4TrackMeta>,
+) {
     while pos + 8 <= end {
         let Ok((box_type, box_end, hdr)) = read_box_header(file, pos, end) else {
             break;
@@ -753,15 +764,20 @@ fn scan_moov(file: &mut File, mut pos: u64, end: u64, out: &mut HashMap<u32, Raw
     }
 }
 
-fn scan_trak(file: &mut File, mut pos: u64, end: u64, out: &mut HashMap<u32, RawMp4TrackMeta>) {
-    let mut track_id: Option<u32> = None;
+fn scan_trak<R: Read + Seek>(
+    file: &mut R,
+    mut pos: u64,
+    end: u64,
+    out: &mut HashMap<u32, RawMp4TrackMeta>,
+) {
+    let mut header: Option<(u32, Rotation)> = None;
     let mut meta: Option<RawMp4TrackMeta> = None;
     while pos + 8 <= end {
         let Ok((box_type, box_end, hdr)) = read_box_header(file, pos, end) else {
             break;
         };
         match &box_type {
-            b"tkhd" => track_id = read_tkhd_id(file, pos + hdr, box_end),
+            b"tkhd" => header = read_track_header(file, pos + hdr, box_end),
             b"mdia" => meta = find_stsd_in_container(file, pos + hdr, box_end),
             _ => {}
         }
@@ -770,12 +786,17 @@ fn scan_trak(file: &mut File, mut pos: u64, end: u64, out: &mut HashMap<u32, Raw
         }
         pos = box_end;
     }
-    if let (Some(id), Some(m)) = (track_id, meta) {
+    if let (Some((id, rotation)), Some(mut m)) = (header, meta) {
+        m.rotation = rotation;
         out.insert(id, m);
     }
 }
 
-fn find_stsd_in_container(file: &mut File, mut pos: u64, end: u64) -> Option<RawMp4TrackMeta> {
+fn find_stsd_in_container<R: Read + Seek>(
+    file: &mut R,
+    mut pos: u64,
+    end: u64,
+) -> Option<RawMp4TrackMeta> {
     while pos + 8 <= end {
         let (box_type, box_end, hdr) = read_box_header(file, pos, end).ok()?;
         match &box_type {
@@ -795,7 +816,7 @@ fn find_stsd_in_container(file: &mut File, mut pos: u64, end: u64) -> Option<Raw
     None
 }
 
-fn parse_raw_stsd(file: &mut File, start: u64, end: u64) -> Option<RawMp4TrackMeta> {
+fn parse_raw_stsd<R: Read + Seek>(file: &mut R, start: u64, end: u64) -> Option<RawMp4TrackMeta> {
     // FullBox: 4 Byte version/flags + 4 Byte entry_count.
     let entry_pos = start + 8;
     if entry_pos + 8 > end {
@@ -865,24 +886,46 @@ fn scan_audio_children(mut slice: &[u8], meta: &mut RawMp4TrackMeta) {
     }
 }
 
-fn read_tkhd_id(file: &mut File, start: u64, end: u64) -> Option<u32> {
-    let body = read_range(file, start, end.min(start + 32))?;
-    if body.is_empty() {
-        return None;
-    }
-    let off = if body[0] == 1 { 20 } else { 12 };
-    if body.len() < off + 4 {
-        return None;
-    }
-    Some(u32::from_be_bytes([
-        body[off],
-        body[off + 1],
-        body[off + 2],
-        body[off + 3],
-    ]))
+/// Laenge eines `tkhd` der Version 1 bis zum Ende der Matrix.
+const TRACK_HEADER_BYTES: u64 = 88;
+
+/// Kennung der Spur und wie sie gedreht gezeigt wird.
+fn read_track_header<R: Read + Seek>(
+    file: &mut R,
+    start: u64,
+    end: u64,
+) -> Option<(u32, Rotation)> {
+    let body = read_range(file, start, end.min(start + TRACK_HEADER_BYTES))?;
+    parse_track_header(&body)
 }
 
-fn read_box_header(file: &mut File, pos: u64, limit: u64) -> Result<([u8; 4], u64, u64), ()> {
+fn parse_track_header(body: &[u8]) -> Option<(u32, Rotation)> {
+    let (id_at, matrix_at) = if *body.first()? == 1 {
+        (20, 52)
+    } else {
+        (12, 40)
+    };
+    let word = |at: usize| {
+        body.get(at..at + 4)
+            .and_then(|b| b.try_into().ok())
+            .map(u32::from_be_bytes)
+    };
+    // Die Matrix beginnt mit a, b, u, c; Handys drehen damit Hochformat.
+    let sign = |at: usize| word(at).map_or(0, |w| w.cast_signed().signum());
+    let rotation = match (sign(matrix_at), sign(matrix_at + 4)) {
+        (0, 1) => Rotation::Quarter,
+        (-1, 0) => Rotation::Half,
+        (0, -1) => Rotation::ThreeQuarter,
+        _ => Rotation::None,
+    };
+    Some((word(id_at)?, rotation))
+}
+
+fn read_box_header<R: Read + Seek>(
+    file: &mut R,
+    pos: u64,
+    limit: u64,
+) -> Result<([u8; 4], u64, u64), ()> {
     file.seek(SeekFrom::Start(pos)).map_err(|_| ())?;
     let mut hdr = [0u8; 8];
     file.read_exact(&mut hdr).map_err(|_| ())?;
@@ -901,7 +944,7 @@ fn read_box_header(file: &mut File, pos: u64, limit: u64) -> Result<([u8; 4], u6
     Ok((box_type, end, hdr_len))
 }
 
-fn read_range(file: &mut File, start: u64, end: u64) -> Option<Vec<u8>> {
+fn read_range<R: Read + Seek>(file: &mut R, start: u64, end: u64) -> Option<Vec<u8>> {
     let len = usize::try_from(end.checked_sub(start)?).ok()?;
     if len > 1_048_576 {
         return None;
@@ -923,6 +966,24 @@ mod tests {
         let err = MediaFile::open(&path).unwrap_err();
         assert!(matches!(err, CinemaError::Unsupported(_)));
         let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn track_headers_tell_how_phones_were_held() {
+        let header = |a: i32, b: i32, c: i32, d: i32| {
+            let mut body = vec![0u8; 76];
+            body[15] = 7;
+            for (at, value) in [(40, a), (44, b), (52, c), (56, d)] {
+                body[at..at + 4].copy_from_slice(&(value << 16).to_be_bytes());
+            }
+            parse_track_header(&body)
+        };
+        assert_eq!(header(1, 0, 0, 1), Some((7, Rotation::None)));
+        assert_eq!(header(0, 1, -1, 0), Some((7, Rotation::Quarter)));
+        assert_eq!(header(-1, 0, 0, -1), Some((7, Rotation::Half)));
+        assert_eq!(header(0, -1, 1, 0), Some((7, Rotation::ThreeQuarter)));
+        assert_eq!(parse_track_header(&[]), None);
+        assert_eq!(parse_track_header(&[0; 8]), None);
     }
 
     #[test]
