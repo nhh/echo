@@ -117,6 +117,7 @@ impl ServerState {
             peer: String::new(),
             emoji: None,
             post: Some((post, comment)),
+            avatar: false,
         };
         let transfer = issue(
             &mut inner,

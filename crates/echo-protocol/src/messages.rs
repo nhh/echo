@@ -248,6 +248,49 @@ pub struct EmojiDto {
     pub image: ChatImageDto,
 }
 
+/// Wer welches Profilbild hat (echo-372). Das Bild liegt im Server-Archiv
+/// und wird wie ein eigenes Emoji geladen.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AvatarDto {
+    pub fingerprint: String,
+    pub image: ChatImageDto,
+}
+
+/// Das Profil eines Mitglieds auf diesem Server. Zeiten sind
+/// Unix-Millisekunden.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProfileDto {
+    pub fingerprint: String,
+    /// Der zuletzt benutzte Name.
+    pub name: String,
+    pub role: Role,
+    pub avatar: Option<ChatImageDto>,
+    pub color: Option<[u8; 3]>,
+    pub bio: String,
+    /// `None`, wenn der Server es nicht mehr weiss.
+    pub joined_at: Option<i64>,
+    pub last_seen: i64,
+    /// `None`, wenn gerade niemand mit diesem Schluessel verbunden ist.
+    pub online_since: Option<i64>,
+    /// Die letzten Posts der Timeline, neueste zuerst.
+    pub posts: Vec<ProfilePostDto>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProfilePostDto {
+    pub id: i64,
+    pub time: i64,
+    /// Leer bei einem Post nur aus Bildern.
+    pub text: String,
+}
+
+/// Was `RemoveProfilePart` entfernt.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ProfilePart {
+    Avatar,
+    Bio,
+}
+
 /// Wer reagiert hat: Fingerabdruck und Name zu der Zeit.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ReactorDto {
@@ -793,5 +836,39 @@ pub enum Message {
     /// Server -> Moderation: die Freigabeliste hat sich geaendert, `pending` warten noch.
     ApprovalsChanged {
         pending: u32,
+    },
+
+    // --- Profile (echo-372) -------------------------------------------------
+    /// Das eigene Profilbild hochladen; die Antwort ist ein `TransferTicket`.
+    RequestAvatarUpload {
+        size: u64,
+        width: u32,
+        height: u32,
+    },
+    /// Farbe und Text des eigenen Profils setzen.
+    SetProfile {
+        color: Option<[u8; 3]>,
+        bio: String,
+    },
+    /// Eigenes entfernt jeder, Fremdes die Moderation.
+    RemoveProfilePart {
+        fingerprint: String,
+        part: ProfilePart,
+    },
+    /// Die Antwort ist `Profile`, auch fuer jemanden, der offline ist.
+    LoadProfile {
+        fingerprint: String,
+    },
+    Profile {
+        profile: ProfileDto,
+    },
+    /// Nach dem `Welcome`: alle Profilbilder, bei vielen in Portionen.
+    Avatars {
+        avatars: Vec<AvatarDto>,
+    },
+    /// Ein Profil hat sich geaendert; an alle. `avatar` ist der neue Stand.
+    ProfileChanged {
+        fingerprint: String,
+        avatar: Option<ChatImageDto>,
     },
 }

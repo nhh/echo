@@ -9,6 +9,7 @@
 
 mod boards;
 mod files;
+mod profiles;
 mod streams;
 mod timeline;
 
@@ -17,6 +18,7 @@ pub(crate) use files::{EmojiRequest, ImageRequest, UploadRequest};
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Instant;
 
 use arc_swap::{ArcSwap, Guard};
 use echo_protocol::{
@@ -114,6 +116,8 @@ struct Inner {
     streams: StreamRegistry,
     /// Hochgeladene Chatbilder vor ihrer Nachricht (echo-345).
     held_images: HeldImages,
+    /// Wer zuletzt wann sein Profilbild gewechselt hat (echo-372).
+    avatar_changes: HashMap<String, Instant>,
 }
 
 pub(crate) struct ServerState {
@@ -131,7 +135,7 @@ impl std::fmt::Debug for ServerState {
 impl ServerState {
     pub(crate) fn new(
         settings: ServerSettings,
-        db: ServerDatabase,
+        mut db: ServerDatabase,
         archives: Arc<ArchiveSet>,
         incoming: PathBuf,
         log: Log,
@@ -151,6 +155,10 @@ impl ServerState {
             for board in archives.channel(channel.id)?.boards()? {
                 boards.add(&board.id, channel.id);
             }
+        }
+        if db.lacks_profiles() {
+            let first_seen = first_seen(&archives, channels.all().map(|c| c.id))?;
+            db.fill_profiles(&first_seen)?;
         }
         let files = FileStore::load(
             Arc::clone(&archives),
@@ -172,6 +180,7 @@ impl ServerState {
                 boards,
                 streams: StreamRegistry::default(),
                 held_images: HeldImages::default(),
+                avatar_changes: HashMap::new(),
             }),
             members,
             log,
@@ -260,6 +269,12 @@ impl ServerState {
         ));
         inner.clients.add(Arc::clone(&client));
         self.save_member(&mut inner, &client);
+        let joined = inner
+            .db
+            .note_joined(&admission.fingerprint, ticks::unix_millis_now());
+        if let Err(error) = joined {
+            self.log(&format!("Profil nicht gespeichert: {error}"));
+        }
 
         broadcast(
             &inner,
@@ -347,6 +362,7 @@ impl ServerState {
     pub(crate) fn greet(&self, client: &Client) {
         let inner = self.inner.lock();
         client.send(emojis_message(&inner));
+        profiles::send_avatars(&inner, client);
 
         let conversations = inner
             .archives
@@ -445,6 +461,8 @@ impl ServerState {
         if !inner.clients.remove(client.id()) {
             return;
         }
+        // "Zuletzt online" ist, wann jemand ging, nicht wann er kam.
+        self.save_member(&mut inner, client);
         // Erst die Streams des Gehenden, dann er selbst.
         streams::end_streams_of(&mut inner, client.id());
         streams::stop_watching(&inner, client.id());
@@ -980,6 +998,31 @@ impl ServerState {
 }
 
 // --- Hilfen unter der Sperre --------------------------------------------------
+
+/// Das aelteste Lebenszeichen je Schluessel in allen oeffentlichen Archiven;
+/// private Gespraeche bleiben aussen vor.
+fn first_seen(
+    archives: &ArchiveSet,
+    channels: impl Iterator<Item = u64>,
+) -> Result<HashMap<String, i64>, StorageError> {
+    let mut first = HashMap::new();
+    let mut note = |store: &ChannelArchive| -> Result<(), StorageError> {
+        for (author, time) in store.first_seen()? {
+            first
+                .entry(author)
+                .and_modify(|t: &mut i64| *t = time.min(*t))
+                .or_insert(time);
+        }
+        Ok(())
+    };
+    note(archives.server())?;
+    for channel in channels {
+        if let Some(store) = archives.existing_channel(channel)? {
+            note(&store)?;
+        }
+    }
+    Ok(first)
+}
 
 fn resolve_role(inner: &Inner, fingerprint: &str) -> Role {
     if let Some(member) = inner.db.member(fingerprint) {

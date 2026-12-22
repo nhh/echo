@@ -468,6 +468,10 @@ fn answer(state: &Arc<ServerState>, client: &Client, message: Message) -> Answer
         | Message::DeletePost { .. }
         | Message::DeleteComment { .. }
         | Message::ReactPost { .. }) => answer_timeline(state, client, timeline),
+        profile @ (Message::RequestAvatarUpload { .. }
+        | Message::SetProfile { .. }
+        | Message::RemoveProfilePart { .. }
+        | Message::LoadProfile { .. }) => profile_request(state, client, profile),
         Message::SetState {
             input_muted,
             output_muted,
@@ -775,6 +779,23 @@ fn answer_timeline(state: &ServerState, client: &Client, message: Message) -> An
             emoji,
             on,
         } => done(state.react_post(client, (post, comment), &emoji, on)),
+        _ => Err(UNKNOWN.into()),
+    }
+}
+
+/// Profile (echo-372).
+fn profile_request(state: &ServerState, client: &Client, message: Message) -> Answer {
+    match message {
+        Message::RequestAvatarUpload {
+            size,
+            width,
+            height,
+        } => state.begin_avatar(client, size, (width, height)).map(Some),
+        Message::SetProfile { color, bio } => done(state.set_profile(client, color, &bio)),
+        Message::RemoveProfilePart { fingerprint, part } => {
+            done(state.remove_profile_part(client, &fingerprint, part))
+        }
+        Message::LoadProfile { fingerprint } => state.load_profile(&fingerprint).map(Some),
         _ => Err(UNKNOWN.into()),
     }
 }

@@ -22,6 +22,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::rate_limit::PacketLimiter;
 use crate::streams::{Delivery, KeyframeSkip, SharedFrame};
+use crate::ticks;
 
 /// Haengt der Client, stapeln sich keine Frames: darueber wird verworfen.
 const MAX_VOICE_IN_FLIGHT: usize = 64;
@@ -67,6 +68,8 @@ pub(crate) struct Client {
     fingerprint: String,
     link: ClientLink,
     info: Mutex<Info>,
+    /// Unix-Millisekunden.
+    connected_at: i64,
     channel: AtomicU64,
     input_muted: AtomicBool,
     output_muted: AtomicBool,
@@ -100,6 +103,7 @@ impl Client {
                 role: new.role,
                 away_message: None,
             }),
+            connected_at: ticks::unix_millis_now(),
             channel: AtomicU64::new(new.channel),
             input_muted: AtomicBool::new(new.input_muted),
             output_muted: AtomicBool::new(new.output_muted),
@@ -118,6 +122,11 @@ impl Client {
     #[must_use]
     pub(crate) fn fingerprint(&self) -> &str {
         &self.fingerprint
+    }
+
+    #[must_use]
+    pub(crate) fn connected_at(&self) -> i64 {
+        self.connected_at
     }
 
     #[must_use]

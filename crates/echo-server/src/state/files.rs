@@ -333,6 +333,7 @@ impl ServerState {
     ) -> Result<(), Refusal> {
         if let Some(image) = &transfer.image {
             let result = match (&image.emoji, image.post) {
+                _ if image.avatar => self.complete_avatar(transfer, image, temp),
                 (Some(name), _) => self.complete_emoji(transfer, image, name, temp),
                 (None, Some(target)) => self.complete_post_image(transfer, image, target, temp),
                 (None, None) => self.complete_chat_image(transfer, image, temp),
@@ -545,6 +546,7 @@ impl ServerState {
             peer: String::new(),
             emoji: None,
             post: None,
+            avatar: false,
         };
         let transfer = issue(
             &mut inner,
@@ -600,6 +602,7 @@ impl ServerState {
             peer: String::new(),
             emoji: Some(request.name.clone()),
             post: None,
+            avatar: false,
         };
         let transfer = issue(
             &mut inner,
@@ -659,6 +662,7 @@ impl ServerState {
             peer: archive.peer.clone(),
             emoji: None,
             post: None,
+            avatar: false,
         };
         let transfer = issue(
             &mut inner,

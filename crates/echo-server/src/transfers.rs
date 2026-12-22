@@ -28,6 +28,8 @@ pub(crate) struct PendingImage {
     /// Ein Bild an diesen Post der Timeline (echo-285) und, wenn nicht 0,
     /// an diesen Kommentar darunter (echo-293).
     pub(crate) post: Option<(i64, i64)>,
+    /// Das Profilbild des Absenders (echo-372).
+    pub(crate) avatar: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

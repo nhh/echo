@@ -15,7 +15,7 @@ impl Wire {
     /// MemoryPack nicht versionstolerant ist. Server und Client werden
     /// zusammen ausgeliefert. Der Rust-Port setzt die Zaehlung des
     /// C#-Vorgaengers (21) fort, mit dem er nicht spricht.
-    pub const VERSION: u32 = 35;
+    pub const VERSION: u32 = 36;
 
     pub const DEFAULT_PORT: u16 = 9988;
 
@@ -44,6 +44,13 @@ impl Wire {
     /// slackmojis.com bleibt meist unter einem Megabyte.
     pub const MAX_EMOJI_BYTES: u64 = 2 * 1024 * 1024;
     pub const MAX_EMOJI_SIDE: u32 = 512;
+
+    /// Profilbilder (echo-372) verkleinert schon der Client; das hier haelt
+    /// nur Unfug fern.
+    pub const MAX_AVATAR_BYTES: u64 = 4 * 1024 * 1024;
+    pub const MAX_AVATAR_SIDE: u32 = 1024;
+    /// Zeichen in „Über mich“.
+    pub const MAX_BIO_CHARS: usize = 190;
 
     /// Ein Emoji-Name: 2 bis 32 Zeichen aus a-z, 0-9 und '_', wie in Slack.
     #[must_use]

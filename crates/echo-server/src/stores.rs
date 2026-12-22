@@ -2,6 +2,10 @@
 //! (`archives/server.sqlar`, echo-190), neben den Archivdaten. Tabellen,
 //! Spalten und Zeitformate sind die des C#-Vorgaengers.
 
+mod profiles;
+
+pub(crate) use profiles::Profile;
+
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -105,7 +109,8 @@ impl ApprovalEntry {
     }
 }
 
-const SCHEMA: [&str; 6] = [
+const SCHEMA: [&str; 7] = [
+    profiles::SCHEMA,
     "CREATE TABLE IF NOT EXISTS settings(id INTEGER PRIMARY KEY CHECK(id = 1), json TEXT NOT NULL)",
     "CREATE TABLE IF NOT EXISTS channels(
         id INTEGER PRIMARY KEY, parent INTEGER NOT NULL, ord INTEGER NOT NULL, name TEXT NOT NULL, topic TEXT,
@@ -127,6 +132,7 @@ pub(crate) struct ServerDatabase {
     members: HashMap<String, Member>,
     bans: HashMap<String, BanEntry>,
     approvals: HashMap<String, ApprovalEntry>,
+    profiles: HashMap<String, Profile>,
 }
 
 impl ServerDatabase {
@@ -143,6 +149,7 @@ impl ServerDatabase {
             members: HashMap::new(),
             bans: HashMap::new(),
             approvals: HashMap::new(),
+            profiles: HashMap::new(),
         };
         database.load()?;
         Ok(database)
@@ -200,7 +207,7 @@ impl ServerDatabase {
             };
             self.approvals.insert(entry.fingerprint.clone(), entry);
         }
-        Ok(())
+        self.load_profiles()
     }
 
     // --- Einstellungen --------------------------------------------------------

@@ -174,6 +174,18 @@ impl ChannelArchive {
         rows.iter().map(|row| self.with_images(row)).collect()
     }
 
+    /// Die letzten `limit` Posts eines Autors, neueste zuerst.
+    pub fn posts_by(&self, author: &str, limit: u32) -> Result<Vec<ArchivedPost>, StorageError> {
+        let rows = self.archive.read(|c| {
+            c.query(
+                "SELECT id, time, author, author_name, text, channel, channel_name FROM posts
+                 WHERE author = ?1 ORDER BY id DESC LIMIT ?2",
+                &[param::text(author), param::int(i64::from(limit))],
+            )
+        })?;
+        rows.iter().map(|row| self.with_images(row)).collect()
+    }
+
     fn with_images(&self, row: &Row) -> Result<ArchivedPost, StorageError> {
         let id = row.int(0)?;
         let images = self.archive.read(|c| {

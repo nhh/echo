@@ -105,6 +105,18 @@ impl Rights {
         Self::may_upload(role)
     }
 
+    /// Das eigene Profil mit Bild und Text (echo-372).
+    #[must_use]
+    pub fn may_edit_profile(role: Role) -> bool {
+        Self::may_upload(role)
+    }
+
+    /// Bild oder Text eines anderen entfernen.
+    #[must_use]
+    pub fn may_clear_profile(actor: Role, target: Role) -> bool {
+        Self::may_moderate(actor) && Self::outranks(actor, target)
+    }
+
     /// Musik, Film oder Bildschirm in den Kanal senden (echo-16, echo-18).
     #[must_use]
     pub fn may_stream(role: Role) -> bool {

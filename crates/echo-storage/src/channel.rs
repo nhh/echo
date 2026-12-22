@@ -344,6 +344,32 @@ impl ChannelArchive {
         self.archive.open_read(&format!("{IMAGE_PREFIX}{id}"))
     }
 
+    /// Entfernt ein Bild samt Inhalt; ein unbekanntes stoert nicht.
+    pub fn delete_image(&self, id: &str) -> Result<(), StorageError> {
+        check_id(id)?;
+        self.archive
+            .write(|c| c.execute("DELETE FROM images WHERE id = ?1", &[param::text(id)]))?;
+        self.archive.delete(&format!("{IMAGE_PREFIX}{id}"))?;
+        Ok(())
+    }
+
+    /// Das aelteste Lebenszeichen je Autor: Nachricht, Post oder Kommentar.
+    pub fn first_seen(&self) -> Result<Vec<(String, i64)>, StorageError> {
+        let rows = self.archive.read(|c| {
+            c.query(
+                "SELECT author, min(time) FROM (
+                     SELECT author, time FROM messages
+                     UNION ALL SELECT author, time FROM posts
+                     UNION ALL SELECT author, time FROM post_comments)
+                 GROUP BY author",
+                &[],
+            )
+        })?;
+        rows.iter()
+            .map(|row| Ok((row.text(0)?.to_owned(), row.int(1)?)))
+            .collect()
+    }
+
     // --- Dateibereich ---------------------------------------------------------
 
     /// Legt den Inhalt einer Datei ab, bevor ihr Eintrag gespeichert wird.
