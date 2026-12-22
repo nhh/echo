@@ -204,6 +204,7 @@ client:
   title_screen: Pantalla
   title_cinema: Cine
   title_radio: Audio del sistema
+  title_vpn: "Red privada"
   title_left: Desconectado
   title_connected: Conectado
   connected_to: Conectado a %{server}.
@@ -469,6 +470,7 @@ devices:
   program_ended: "El programa se ha cerrado."
   no_screen: "No hay pantalla ni ventana para capturar."
   timeout: "Windows no respondió a tiempo."
+  declined: "Sin tu permiso, echo no puede crear el adaptador de red."
   thread: "Hilo del dispositivo: %{detail}"
   os: "%{context}: %{detail}"
   ctx_devices: "Dispositivos"
@@ -480,6 +482,7 @@ devices:
   ctx_screen_capture: "Captura de pantalla"
   ctx_window: "Ventana"
   ctx_codec: "Códec de voz"
+  ctx_tunnel: "Adaptador de red"
 commands:
   join_channel: "Cambiar de canal"
   send_message: "Enviar mensaje"
@@ -741,3 +744,9 @@ ui_clip:
   unmute: "Activar sonido"
   large: "Ver en grande"
   small: "Reducir (Esc)"
+vpn:
+  helper_gone: "El proceso auxiliar de la red privada no responde."
+  conflict: "Tu equipo ya usa una red (%{own}) que se solapa con la red privada (%{private})."
+  replaced: "Has activado la red privada en otro equipo."
+  connection_failed: "Sin conexión con la red privada: %{detail}"
+  adapter_failed: "No se pudo usar el adaptador de red: %{detail}"

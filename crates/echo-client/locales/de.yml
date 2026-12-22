@@ -204,6 +204,7 @@ client:
   title_screen: Bildschirm
   title_cinema: Kino
   title_radio: Systemton
+  title_vpn: "Privates Netz"
   title_left: Getrennt
   title_connected: Verbunden
   connected_to: Verbunden mit %{server}.
@@ -469,6 +470,7 @@ devices:
   program_ended: "Das Programm wurde beendet."
   no_screen: "Kein Bildschirm oder Fenster zum Aufnehmen gefunden."
   timeout: "Windows hat nicht rechtzeitig geantwortet."
+  declined: "Ohne deine Zustimmung kann echo den Netzwerkadapter nicht anlegen."
   thread: "Gerätethread: %{detail}"
   os: "%{context}: %{detail}"
   ctx_devices: "Geräte"
@@ -480,6 +482,7 @@ devices:
   ctx_screen_capture: "Bildschirmaufnahme"
   ctx_window: "Fenster"
   ctx_codec: "Sprachcodec"
+  ctx_tunnel: "Netzwerkadapter"
 commands:
   join_channel: "Kanal wechseln"
   send_message: "Nachricht senden"
@@ -741,3 +744,9 @@ ui_clip:
   unmute: "Ton an"
   large: "Groß ansehen"
   small: "Verkleinern (Esc)"
+vpn:
+  helper_gone: "Der Hilfsprozess für das private Netz antwortet nicht."
+  conflict: "Dein Rechner nutzt mit %{own} schon ein Netz, das sich mit dem privaten Netz (%{private}) überschneidet."
+  replaced: "Du hast das private Netz auf einem anderen Rechner eingeschaltet."
+  connection_failed: "Keine Verbindung zum privaten Netz: %{detail}"
+  adapter_failed: "Der Netzwerkadapter ließ sich nicht nutzen: %{detail}"

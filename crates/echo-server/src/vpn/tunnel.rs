@@ -24,6 +24,9 @@ const LIFETIME: Duration = Duration::from_secs(60);
 const FLOOD_INTERVAL: Duration = Duration::from_millis(10);
 const FLOOD_BURST: u32 = 100;
 
+/// Der Client erfaehrt den Grund auf der Steuerverbindung.
+const NO_REASON: u32 = 0;
+
 /// Ein stehender Tunnel. Er gehoert einem Client und endet mit ihm.
 #[derive(Debug)]
 pub(crate) struct Tunnel {
@@ -31,7 +34,13 @@ pub(crate) struct Tunnel {
     address: Ipv4Addr,
     link: PacketLink,
     flood_limiter: PacketLimiter,
-    closing: CancellationToken,
+}
+
+impl Tunnel {
+    /// Legt auf; [`run`] endet dadurch.
+    fn hang_up(&self, code: u32) {
+        self.link.connection().close(code.into(), b"");
+    }
 }
 
 /// Wer unter welcher Adresse zu erreichen ist, ohne Sperre zu lesen.
@@ -76,7 +85,6 @@ impl VpnRoutes {
 pub(crate) async fn run(routes: &VpnRoutes, tunnel: &Tunnel, stopping: &CancellationToken) {
     tokio::select! {
         () = stopping.cancelled() => {}
-        () = tunnel.closing.cancelled() => {}
         _ = tunnel.link.receive(|packet| routes.forward(tunnel, &packet)) => {}
     }
 }
@@ -132,13 +140,12 @@ impl TunnelRegistry {
             address,
             link: PacketLink::new(connection),
             flood_limiter: PacketLimiter::new(FLOOD_INTERVAL, FLOOD_BURST),
-            closing: CancellationToken::new(),
         });
         let mut tunnels = self.tunnels();
         let replaced = tunnels.insert(address, Arc::clone(&tunnel));
         self.routes.tunnels.store(Arc::new(tunnels));
         if let Some(old) = &replaced {
-            old.closing.cancel();
+            old.hang_up(Wire::VPN_REPLACED);
         }
         (tunnel, replaced)
     }
@@ -165,7 +172,7 @@ impl TunnelRegistry {
         tunnels.retain(|_, tunnel| {
             let keep = tunnel.client != client;
             if !keep {
-                tunnel.closing.cancel();
+                tunnel.hang_up(NO_REASON);
             }
             keep
         });

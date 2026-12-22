@@ -204,6 +204,7 @@ client:
   title_screen: Schermo
   title_cinema: Cinema
   title_radio: Audio di sistema
+  title_vpn: "Rete privata"
   title_left: Disconnesso
   title_connected: Connesso
   connected_to: Connesso a %{server}.
@@ -469,6 +470,7 @@ devices:
   program_ended: "Il programma è stato chiuso."
   no_screen: "Nessuno schermo o finestra da catturare."
   timeout: "Windows non ha risposto in tempo."
+  declined: "Senza il tuo consenso echo non può creare la scheda di rete."
   thread: "Thread del dispositivo: %{detail}"
   os: "%{context}: %{detail}"
   ctx_devices: "Dispositivi"
@@ -480,6 +482,7 @@ devices:
   ctx_screen_capture: "Cattura schermo"
   ctx_window: "Finestra"
   ctx_codec: "Codec vocale"
+  ctx_tunnel: "Scheda di rete"
 commands:
   join_channel: "Cambia canale"
   send_message: "Invia messaggio"
@@ -741,3 +744,9 @@ ui_clip:
   unmute: "Attiva audio"
   large: "Ingrandisci"
   small: "Riduci (Esc)"
+vpn:
+  helper_gone: "Il processo ausiliario della rete privata non risponde."
+  conflict: "Il tuo computer usa già una rete (%{own}) che si sovrappone alla rete privata (%{private})."
+  replaced: "Hai attivato la rete privata su un altro computer."
+  connection_failed: "Nessuna connessione alla rete privata: %{detail}"
+  adapter_failed: "Impossibile usare la scheda di rete: %{detail}"

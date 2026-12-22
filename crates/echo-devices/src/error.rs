@@ -26,6 +26,10 @@ pub enum DeviceError {
     #[error("no screen or window to capture")]
     NoScreen,
 
+    /// Die Frage von Windows nach Administratorrechten wurde abgelehnt.
+    #[error("administrator rights were declined")]
+    Declined,
+
     #[error("Windows did not answer in time")]
     Timeout,
 
@@ -54,6 +58,8 @@ pub enum OsContext {
     Window,
     /// Der Sprachcodec im Aufnahmepfad.
     Codec,
+    /// Der Adapter des privaten Netzes.
+    Tunnel,
 }
 
 impl fmt::Display for OsContext {
@@ -68,6 +74,7 @@ impl fmt::Display for OsContext {
             Self::ScreenCapture => "screen capture",
             Self::Window => "window",
             Self::Codec => "codec",
+            Self::Tunnel => "network adapter",
         })
     }
 }
@@ -103,6 +110,7 @@ mod tests {
             DeviceError::ProgramEnded,
             DeviceError::NoScreen,
             DeviceError::Timeout,
+            DeviceError::Declined,
             DeviceError::Thread("x".into()),
         ] {
             assert_ne!(error.to_string(), "");
@@ -116,6 +124,7 @@ mod tests {
             OsContext::ScreenCapture,
             OsContext::Window,
             OsContext::Codec,
+            OsContext::Tunnel,
         ] {
             assert_ne!(context.to_string(), "");
         }

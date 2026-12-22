@@ -47,6 +47,7 @@ pub mod ui;
 pub mod update;
 pub mod upload_batch;
 pub mod voice;
+pub mod vpn;
 
 #[cfg(test)]
 mod locale_tests {

@@ -204,6 +204,7 @@ client:
   title_screen: Scherm
   title_cinema: Bioscoop
   title_radio: Systeemgeluid
+  title_vpn: "Privénetwerk"
   title_left: Verbinding verbroken
   title_connected: Verbonden
   connected_to: Verbonden met %{server}.
@@ -469,6 +470,7 @@ devices:
   program_ended: "Het programma is afgesloten."
   no_screen: "Geen scherm of venster om op te nemen."
   timeout: "Windows reageerde niet op tijd."
+  declined: "Zonder je toestemming kan echo de netwerkadapter niet aanmaken."
   thread: "Apparaatthread: %{detail}"
   os: "%{context}: %{detail}"
   ctx_devices: "Apparaten"
@@ -480,6 +482,7 @@ devices:
   ctx_screen_capture: "Schermopname"
   ctx_window: "Venster"
   ctx_codec: "Spraakcodec"
+  ctx_tunnel: "Netwerkadapter"
 commands:
   join_channel: "Van kanaal wisselen"
   send_message: "Bericht versturen"
@@ -741,3 +744,9 @@ ui_clip:
   unmute: "Geluid aan"
   large: "Groot bekijken"
   small: "Verkleinen (Esc)"
+vpn:
+  helper_gone: "Het hulpproces voor het privénetwerk reageert niet."
+  conflict: "Je computer gebruikt al een netwerk (%{own}) dat overlapt met het privénetwerk (%{private})."
+  replaced: "Je hebt het privénetwerk op een andere computer ingeschakeld."
+  connection_failed: "Geen verbinding met het privénetwerk: %{detail}"
+  adapter_failed: "De netwerkadapter kon niet worden gebruikt: %{detail}"

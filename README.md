@@ -86,6 +86,12 @@ stay right below the server header.
 - **Sign in without a password:** like SSH, every user has their own key
   (ECDSA), and its fingerprint is the user ID. echo remembers the server on
   the first connection and checks it every time after that.
+- **A private network on top:** members can switch on a VPN between each
+  other over the same port and reach one another at fixed addresses, for LAN
+  games or their own services. Traffic is encrypted to the server, which
+  forwards it; the rest of your internet traffic stays out of it. Windows
+  only for now, and it asks for admin rights. It uses
+  [Wintun](https://www.wintun.net/) by WireGuard LLC, embedded unmodified.
 - **Your data in open formats:** every channel is an SQLite file in the
   standard [sqlar](https://sqlite.org/sqlar.html) format with chat and
   images, and so is the shared file storage. A backup means copying a file, and `sqlite3 -A` reads it.
@@ -159,9 +165,9 @@ translates. `--lang` forces a language, for example for `--shot`.
 | `echo-protocol` | Messages, framing, voice and stream-audio datagrams, Deep Channel metadata, identity, permissions. No IO | done |
 | `echo-core` | Session to the server, server tree snapshot (including Deep Channels), chat with mirror and history, timeline, files and chat images over the data connection, announcing and watching streams and cinema, media connection for images, whiteboard (document, geometry, undo); errors, notices and times as values, not text | done |
 | `echo-media` | Sound and picture without a device: Opus, jitter buffer, mixer for voice, music and companion stream audio, voice activation, RNNoise, capture and playback pipelines, pure-Rust H.264 encode/decode (`rusty_h264`) and H.265 decode (`rusty_h265`), AC-3/E-AC-3/DTS/AAC/FLAC/Vorbis/MP3 decoding, MKV/MP4 demuxing, and parallel BGRA↔I420 conversion | done |
-| `echo-devices` | Devices, the only crate with `unsafe`: microphone and speakers via cpal on all platforms, device choice and switching; on Windows WASAPI process loopback for one program or system sound without echo, push-to-talk, screen and windows via Windows Graphics Capture as BGRA, window styles and tray for docking, device test for `--selftest`. Loopback, push-to-talk and screen are `Unsupported` elsewhere | done |
+| `echo-devices` | Devices, the only crate with `unsafe`: microphone and speakers via cpal on all platforms, device choice and switching; on Windows WASAPI process loopback for one program or system sound without echo, push-to-talk, screen and windows via Windows Graphics Capture as BGRA, window styles and tray for docking, device test for `--selftest`, the network adapter of the private network. Loopback, push-to-talk, screen and the adapter are `Unsupported` elsewhere | done |
 | `echo-client` | The client on GPUI and gpui-kit: core without UI (`client`), views in `ui`, welcome screen with favorites, connecting, server key, far-left desktop app rail, server tree with Deep Channels, multiline chat with channel/private messages, videos played in place and unified reactions/emoji picker, timeline with threads, own bar, voice through microphone and speakers with speaking indicator, push-to-talk and sounds, settings with live voice activation meter, noise suppression, appearance and close-to-tray, unified Cinema & Streams view (WatchTogether movies and 15/30/60 fps screen/game sharing with loopback audio, per-viewer volume and pop-out window), edge-docked bar and narrow mobile view, file storage, seven languages following the system language; `--shot` with a made-up server, `--lang`, `--selftest` | done |
-| `echo-server` | QUIC (BBR + 4 MB UDP buffers), server state, Deep Channels, chat with images and videos, timeline, file area, whiteboards, moderation, voice and stream-audio forwarding as datagrams (SFU), streams for radio, WatchTogether cinema and 60 fps screen/game sharing, self-migrating sqlar archives | done |
+| `echo-server` | QUIC (BBR + 4 MB UDP buffers), server state, Deep Channels, chat with images and videos, timeline, file area, whiteboards, moderation, voice and stream-audio forwarding as datagrams (SFU), streams for radio, WatchTogether cinema and 60 fps screen/game sharing, the switch of the private network, self-migrating sqlar archives | done |
 
 More:
 

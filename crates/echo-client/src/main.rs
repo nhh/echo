@@ -24,6 +24,7 @@ use echo_client::shot::{self, Shot, View};
 use echo_client::ui::ClientView;
 use echo_client::update::LiveUpdater;
 use echo_client::voice::{LiveVoice, WakeCell};
+use echo_client::vpn::{LiveVpn, helper};
 use echo_client::{locale, selftest, start};
 use echo_core::{ChatImageCache, ChatImageLoader};
 use gpui_kit::component::TitleBar;
@@ -75,6 +76,10 @@ struct Args {
     /// Nach dem Start mit der letzten Adresse verbinden; so startet ein Update neu.
     #[arg(long)]
     reconnect: bool,
+
+    /// Als Prozess mit dem Netzwerkadapter laufen; so startet echo sich selbst (echo-392).
+    #[arg(long, hide = true)]
+    vpn_helper: Option<String>,
 }
 
 fn main() -> ExitCode {
@@ -94,15 +99,20 @@ fn main() -> ExitCode {
     }
 }
 
-fn run(args: &Args) -> anyhow::Result<ExitCode> {
+/// Alles, was ohne das Hauptfenster auskommt; `None`, wenn es gebraucht wird.
+fn run_without_window(args: &Args) -> anyhow::Result<Option<ExitCode>> {
+    if let Some(pipe) = &args.vpn_helper {
+        helper::run(pipe)?;
+        return Ok(Some(ExitCode::SUCCESS));
+    }
     if args.selftest {
         let report = echo_devices::selftest::selftest();
         println!("{}", selftest::describe(&report));
-        return Ok(if report.ok() {
+        return Ok(Some(if report.ok() {
             ExitCode::SUCCESS
         } else {
             ExitCode::FAILURE
-        });
+        }));
     }
     if let Some(path) = &args.shot {
         shot::run(Shot {
@@ -113,7 +123,14 @@ fn run(args: &Args) -> anyhow::Result<ExitCode> {
             size: args.size,
         })
         .with_context(|| cli::not_writable(path))?;
-        return Ok(ExitCode::SUCCESS);
+        return Ok(Some(ExitCode::SUCCESS));
+    }
+    Ok(None)
+}
+
+fn run(args: &Args) -> anyhow::Result<ExitCode> {
+    if let Some(code) = run_without_window(args)? {
+        return Ok(code);
     }
     let paths = match &args.data {
         Some(root) => ClientPaths::in_folder(root),
@@ -170,6 +187,11 @@ fn run(args: &Args) -> anyhow::Result<ExitCode> {
         runtime.handle().clone(),
         Arc::clone(&wake),
     );
+    let vpn = LiveVpn::new(
+        started.session.clone(),
+        runtime.handle().clone(),
+        Arc::clone(&wake),
+    );
     let images = ChatImageLoader::for_session(
         &started.session,
         ChatImageCache::new(paths.images()),
@@ -184,6 +206,7 @@ fn run(args: &Args) -> anyhow::Result<ExitCode> {
         .with_cinema(Box::new(cinema))
         .with_clips(Box::new(clips))
         .with_radio(Box::new(radio))
+        .with_vpn(Box::new(vpn))
         .with_images(images);
     if args.reconnect {
         client.reconnect_last();

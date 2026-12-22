@@ -15,6 +15,7 @@ mod error;
 pub mod audio;
 pub mod hotkey;
 pub mod selftest;
+pub mod tunnel;
 pub mod video;
 pub mod window;
 

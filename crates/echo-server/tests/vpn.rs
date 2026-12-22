@@ -244,7 +244,12 @@ async fn a_second_tunnel_of_the_same_key_replaces_the_first() {
     let mut bob = connect(&server, Login::named("Bob")).await.unwrap();
     let old = Tunnel::open(&server, &mut alice).await.unwrap();
     let mut new = Tunnel::open(&server, &mut alice).await.unwrap();
-    old.closed().await;
+    let reason = tokio::time::timeout(TIMEOUT, old.link.connection().closed());
+    assert!(matches!(
+        reason.await.unwrap(),
+        quinn::ConnectionError::ApplicationClosed(close)
+            if close.error_code == Wire::VPN_REPLACED.into()
+    ));
     let b = Tunnel::open(&server, &mut bob).await.unwrap();
     let hello = packet(host(2), host(1), 60);
     b.link.send(hello.clone());

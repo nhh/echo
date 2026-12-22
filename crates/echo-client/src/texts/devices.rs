@@ -41,6 +41,7 @@ pub fn device_error(error: &DeviceError) -> String {
         DeviceError::ProgramEnded => t!("devices.program_ended"),
         DeviceError::NoScreen => t!("devices.no_screen"),
         DeviceError::Timeout => t!("devices.timeout"),
+        DeviceError::Declined => t!("devices.declined"),
         DeviceError::Thread(detail) => t!("devices.thread", detail = detail),
         DeviceError::Os { context, message } => {
             t!(
@@ -64,6 +65,7 @@ fn os_context(context: OsContext) -> String {
         OsContext::ScreenCapture => t!("devices.ctx_screen_capture"),
         OsContext::Window => t!("devices.ctx_window"),
         OsContext::Codec => t!("devices.ctx_codec"),
+        OsContext::Tunnel => t!("devices.ctx_tunnel"),
     }
     .into_owned()
 }
@@ -152,6 +154,7 @@ mod tests {
             DeviceError::ProgramEnded,
             DeviceError::NoScreen,
             DeviceError::Timeout,
+            DeviceError::Declined,
             DeviceError::Thread("x".into()),
         ] {
             assert!(!device_error(&error).starts_with("devices."), "{error:?}");
@@ -165,6 +168,7 @@ mod tests {
             OsContext::ScreenCapture,
             OsContext::Window,
             OsContext::Codec,
+            OsContext::Tunnel,
         ] {
             assert!(!device_error(&DeviceError::os(context, "x")).starts_with("devices."));
         }

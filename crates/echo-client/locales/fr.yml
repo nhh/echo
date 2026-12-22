@@ -204,6 +204,7 @@ client:
   title_screen: Écran
   title_cinema: Cinéma
   title_radio: Son système
+  title_vpn: "Réseau privé"
   title_left: Déconnecté
   title_connected: Connecté
   connected_to: Connecté à %{server}.
@@ -469,6 +470,7 @@ devices:
   program_ended: "Le programme s’est fermé."
   no_screen: "Aucun écran ni fenêtre à capturer."
   timeout: "Windows n’a pas répondu à temps."
+  declined: "Sans ton accord, echo ne peut pas créer la carte réseau."
   thread: "Thread du périphérique : %{detail}"
   os: "%{context} : %{detail}"
   ctx_devices: "Périphériques"
@@ -480,6 +482,7 @@ devices:
   ctx_screen_capture: "Capture d’écran"
   ctx_window: "Fenêtre"
   ctx_codec: "Codec vocal"
+  ctx_tunnel: "Carte réseau"
 commands:
   join_channel: "Changer de canal"
   send_message: "Envoyer le message"
@@ -741,3 +744,9 @@ ui_clip:
   unmute: "Activer le son"
   large: "Agrandir"
   small: "Réduire (Échap)"
+vpn:
+  helper_gone: "Le processus auxiliaire du réseau privé ne répond pas."
+  conflict: "Ton ordinateur utilise déjà un réseau (%{own}) qui chevauche le réseau privé (%{private})."
+  replaced: "Tu as activé le réseau privé sur un autre ordinateur."
+  connection_failed: "Pas de connexion au réseau privé : %{detail}"
+  adapter_failed: "Impossible d’utiliser la carte réseau : %{detail}"

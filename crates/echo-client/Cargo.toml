@@ -36,7 +36,8 @@ self-replace.workspace = true
 sha2.workspace = true
 thiserror.workspace = true
 time = { workspace = true, features = ["local-offset"] }
-tokio = { workspace = true, features = ["rt-multi-thread", "time", "sync"] }
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "time", "sync", "net", "io-util"] }
+tokio-util.workspace = true
 
 [dev-dependencies]
 echo-server.workspace = true

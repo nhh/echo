@@ -19,6 +19,8 @@ cpal.workspace = true
 gpu-video.workspace = true
 
 [target.'cfg(windows)'.dependencies]
+getifaddrs.workspace = true
+tun-rs.workspace = true
 wasapi.workspace = true
 windows.workspace = true
 windows-capture.workspace = true

@@ -102,7 +102,9 @@ idiomatischem Rust neu gebaut.
   `ring`, kein `aws-lc-rs`, kein libsqlite3. `cargo deny check` (`[bans]` in
   `deny.toml`) haelt die Liste. Audio-Ein- und -Ausgabe laeuft auf allen
   Plattformen ueber `cpal`. Keine DLL wird mitgeliefert oder nachgeladen:
-  der Client bleibt eine Datei.
+  der Client bleibt eine Datei. Einzige Ausnahme ist Wintun fuer das private
+  Netz (echo-392): in die Exe eingebettet, aus dem Speicher geladen, nur im
+  Prozess mit Administratorrechten.
 - Code und Bezeichner Englisch, Kommentare und UI-Texte Deutsch
   (ae/oe/ue/ss in Kommentaren, echte Umlaute in UI-Texten).
 

@@ -42,9 +42,9 @@ pub use link_history::{LINK_SAMPLE_INTERVAL, LINK_SAMPLES, LinkSample};
 pub use profile::{AvatarChange, Profile, ProfilePost};
 pub use round_trip::{RoundTripMeter, SMOOTHING};
 pub use session::{
-    ChannelDraft, ChannelUpdate, ConnectOptions, FileListing, Queued, ReceivedVideo, ReceivedVoice,
-    RemoteFile, RemoteRead, Session, SessionConfig, StreamTicket, TransferError, TransferProgress,
-    VideoUplink, VoiceSender,
+    ChannelDraft, ChannelUpdate, ConnectOptions, FileListing, PacketDevice, Queued, ReceivedVideo,
+    ReceivedVoice, RemoteFile, RemoteRead, Session, SessionConfig, StreamTicket, TransferError,
+    TransferProgress, TunnelEnd, VideoUplink, VoiceSender, VpnTicket, VpnTunnel,
 };
 pub use snapshot::{ChannelInfo, ClientInfo, ServerSnapshot, StreamInfo, VpnMember};
 pub use transfer_rate::{RATE_WINDOW, TransferRate};

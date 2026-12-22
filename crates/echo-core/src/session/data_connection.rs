@@ -28,6 +28,13 @@ const IDLE_TIMEOUT: Duration = Duration::from_secs(45);
 /// des Timeouts, damit auch ein verlorenes Ping nicht reicht (echo-169).
 const KEEP_ALIVE: Duration = Duration::from_secs(10);
 
+/// Im Tunnel haelt das Ping auch die Freigabe im Router offen, damit andere
+/// einen jederzeit erreichen.
+const TUNNEL_KEEP_ALIVE: Duration = Duration::from_secs(5);
+
+/// Pakete, die in kein Datagramm passen, kommen je auf einem Stream.
+const TUNNEL_STREAMS: u32 = 1024;
+
 /// So lange wird nach dem Auflegen gewartet, bis der Server alles gelesen
 /// hat; sein Verbindungsabbau verwuerfe sonst die letzte Nachricht (echo-41).
 const CLOSE_GRACE: Duration = Duration::from_secs(5);
@@ -81,7 +88,11 @@ pub(super) fn bind_udp_socket(target: SocketAddr) -> std::io::Result<std::net::U
 #[derive(Debug, Clone, Copy)]
 pub(super) enum DataProfile {
     Bulk,
-    LiveMedia { send_window: u64 },
+    LiveMedia {
+        send_window: u64,
+    },
+    /// Pakete des privaten Netzes: klein, eilig und in beide Richtungen.
+    Tunnel,
 }
 
 /// Was bei einer Uebertragung schiefgehen kann. Der Text ist Englisch und
@@ -297,17 +308,31 @@ fn data_endpoint(
         .receive_window(CONNECTION_WINDOW_BYTES.into())
         .max_concurrent_bidi_streams(0u32.into())
         .max_concurrent_uni_streams(0u32.into());
-    if let DataProfile::LiveMedia { send_window } = profile {
-        transport
-            .send_window(send_window)
-            .initial_rtt(INITIAL_RTT)
-            .datagram_receive_buffer_size(Some(DATAGRAM_BUFFER_BYTES))
-            .datagram_send_buffer_size(DATAGRAM_BUFFER_BYTES)
-            .congestion_controller_factory(bbr_config());
+    match profile {
+        DataProfile::Bulk => {}
+        DataProfile::LiveMedia { send_window } => {
+            live_transport(&mut transport).send_window(send_window);
+        }
+        DataProfile::Tunnel => {
+            live_transport(&mut transport)
+                .max_concurrent_uni_streams(TUNNEL_STREAMS.into())
+                // Sonst kappt die Gegenseite einen Tunnel, in dem gerade
+                // niemand spielt.
+                .keep_alive_interval(Some(TUNNEL_KEEP_ALIVE));
+        }
     }
     config.transport_config(Arc::new(transport));
     endpoint.set_default_client_config(config);
     Ok(endpoint)
+}
+
+/// Kleine Puffer, zuegiger Start und BBR fuer alles, was sofort ankommen soll.
+fn live_transport(transport: &mut quinn::TransportConfig) -> &mut quinn::TransportConfig {
+    transport
+        .initial_rtt(INITIAL_RTT)
+        .datagram_receive_buffer_size(Some(DATAGRAM_BUFFER_BYTES))
+        .datagram_send_buffer_size(DATAGRAM_BUFFER_BYTES)
+        .congestion_controller_factory(bbr_config())
 }
 
 /// Laedt `path` hoch. `bytes_per_second` begrenzt die Geschwindigkeit

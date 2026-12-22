@@ -15,6 +15,7 @@ mod remote_file;
 mod streams;
 mod transfers;
 mod voice_out;
+mod vpn;
 
 pub use commands::{ChannelDraft, ChannelUpdate, FileListing};
 pub use data_connection::{RemoteRead, TransferError, TransferProgress};
@@ -22,6 +23,7 @@ pub use media::{Queued, ReceivedVideo, VideoUplink};
 pub use remote_file::RemoteFile;
 pub use streams::StreamTicket;
 pub use voice_out::VoiceSender;
+pub use vpn::{PacketDevice, TunnelEnd, VpnTicket, VpnTunnel};
 
 use std::collections::{HashMap, VecDeque};
 use std::net::SocketAddr;

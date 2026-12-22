@@ -147,12 +147,22 @@ windows = { version = "0.101", features = [
   "Win32_Storage_FileSystem",
   "Win32_System_Com",
   "Win32_System_LibraryLoader",
+  "Win32_System_Pipes",
+  "Win32_System_Registry",
   "Win32_System_Threading",
   "Win32_UI_HiDpi",
   "Win32_UI_Input_KeyboardAndMouse",
   "Win32_UI_Shell",
   "Win32_UI_WindowsAndMessaging",
 ] }
+
+# Der Netzwerkadapter des privaten Netzes (echo-392), nur Windows. Bettet den
+# signierten Treiber Wintun ein und laedt ihn aus dem Speicher; das ist die
+# eine Ausnahme von "keine DLL" (CLAUDE.md 5).
+tun-rs = { version = "2.8.21", default-features = false, features = ["async_tokio", "wintun-embed"] }
+# Die eigenen Netze, um eine Kollision mit dem privaten vorher zu melden;
+# bringt tun-rs ohnehin mit.
+getifaddrs = "0.6"
 
 [workspace.lints.rust]
 # Ausnahmen nur in Plattform-Crates (WASAPI, DXGI, Fenster); die setzen

@@ -26,6 +26,7 @@ Was der Rust-Port von echo benutzt und warum (echo-224).
   aws-lc-rs, kein libsqlite3, kein libopus, kein ffmpeg.
 - **Audio ueber cpal** auf allen Plattformen (WASAPI, CoreAudio, ALSA).
 - **Eine Datei:** nichts wird zur Laufzeit ausgepackt oder nachgeladen.
+  Einzige Ausnahme ist Wintun (echo-392), siehe Privates Netz.
 - **Video kodiert und dekodiert echo selbst** und zeichnet es ueber GPUI:
   der Empfaenger braucht keinen Codec vom System. Der Bildschirm geht als
   H.264 mit rusty_h264 (echo-264, Messung echo-234); AV1 in reinem Rust
@@ -58,8 +59,39 @@ Was der Rust-Port von echo benutzt und warum (echo-224).
 | Bilder | `image` | PNG, JPEG, GIF/WebP animiert, BMP |
 | Tray, Dialog, Zwischenablage | `tray-icon`, `rfd`, `arboard` (ohne Default-Features, nur Text) | Push-to-Talk ueber `GetAsyncKeyState` in `echo-devices` |
 | Serverzustand | `parking_lot`, `arc-swap` | |
+| Privates Netz | `tun-rs` mit eingebettetem Wintun, `getifaddrs` | nur Windows, siehe unten (echo-388) |
 | CLI, Logs, Fehler | `clap`, `tracing`, `thiserror`, `anyhow` | |
 | Tests | `cargo-llvm-cov`, `proptest`, `insta`, `tempfile`, `assert_no_alloc` | Zeilenabdeckung mindestens 60 % |
+
+## Privates Netz (echo-388)
+
+Mitglieder eines Servers erreichen sich unter festen Adressen, als haengen
+sie am selben Switch: fuer Spiele mit LAN-Modus, Freigaben, eigene Dienste.
+
+- **Der Server ist nur der Verteiler.** Er reicht IPv4-Pakete nach
+  Zieladresse weiter und hat selbst weder Adapter noch Adresse, braucht also
+  kein root. Er verwirft Pakete mit fremdem Absender und begrenzt Rundrufe.
+  Verschluesselt ist je Strecke (QUIC), nicht von Ende zu Ende.
+- **Eigene Verbindung je Tunnel** ueber denselben Port, angemeldet mit einer
+  einmaligen Eintrittskarte wie Medien; so bremst das Netz die Sprache nicht.
+  Ein Paket je Datagramm, MTU 1280; was am Anfang nicht hineinpasst, geht
+  ueber einen eigenen Stream. Keine Standardroute, kein DNS.
+- **Feste Adressen:** gespeichert ist die Hostnummer je Schluessel, das Netz
+  (`10.x.0.0/16`, je Server ausgelost) steht in den Einstellungen.
+- **Adapter ueber `tun-rs` und Wintun**, nur Windows (Linux und macOS:
+  echo-394). Wintun ist ein signierter Treiber von WireGuard LLC und nicht
+  quelloffen; seine Lizenz erlaubt die unveraenderte Weitergabe mit Software,
+  die nur seine Schnittstelle nutzt. Er steckt in der Exe und wird aus dem
+  Speicher geladen. Schicht 3 statt eines TAP-Adapters: kein eigener Treiber
+  zu installieren, und Rundrufe reicht der Server weiter.
+- **Zweiter Prozess mit Administratorrechten.** echo startet sich dafuer
+  selbst, Windows fragt einmal je Sitzung. Der Prozess bekommt ueber eine
+  Pipe nur Eintrittskarten, nie den Schluessel, und endet mit echo; der
+  Adapter verschwindet mit ihm, auch nach einem Absturz.
+- **Metrik 1**, damit die Suche der Spiele per Rundruf ins private Netz
+  geht. Rundrufe anderer Programme gehen dann auch dorthin.
+- Gemessen auf einem Rechner (echo-389): Umlauf im Median 88 µs, 500 Mbit/s
+  ohne Verlust.
 
 ## Video-Codec: Messung und Entscheidung (echo-227)
 

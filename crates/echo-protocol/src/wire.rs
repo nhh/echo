@@ -65,6 +65,11 @@ impl Wire {
     /// erwarten, und klein genug fuer ein Datagramm auf ueblichen Leitungen.
     pub const VPN_MTU: u16 = 1280;
 
+    /// Damit schliesst der Server einen Tunnel, den derselbe Schluessel an
+    /// einem anderen Rechner abgeloest hat. Der alte darf sich nicht von
+    /// selbst neu verbinden, sonst loesen sich beide endlos ab.
+    pub const VPN_REPLACED: u32 = 1;
+
     /// Ein Emoji-Name: 2 bis 32 Zeichen aus a-z, 0-9 und '_', wie in Slack.
     #[must_use]
     pub fn is_emoji_name(name: &str) -> bool {

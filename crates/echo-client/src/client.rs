@@ -39,6 +39,7 @@ use crate::tree::{avatar_key, occupancy};
 use crate::update::{Offer, UpdateModel, UpdateState, Updater, Version};
 use crate::upload_batch::{BatchProgress, UploadBatch, UploadTarget};
 use crate::voice::{AudioDevice, ChannelCues, Cue, Direction, Voice};
+use crate::vpn::{NoVpn, Vpn};
 
 /// Wie lange Meldungen stehen (wie im C#-Client).
 const ERROR_NOTICE: Duration = Duration::from_secs(6);
@@ -255,6 +256,7 @@ pub struct Client {
     /// Spielt Videos aus Chat und Timeline (echo-386).
     clips: Box<dyn ClipPlayer>,
     radio: Box<dyn Radio>,
+    vpn: Box<dyn Vpn>,
     /// Fremde Radio-Streams, bei denen man gerade reinhoert (echo-133).
     listening_radios: BTreeSet<u16>,
     /// Welcher Radio-Stream aktuell in der Kino-Buehne geoeffnet ist.
@@ -318,6 +320,7 @@ impl Client {
             cinema: Box::new(NoCinema::default()),
             clips: Box::new(NoClips::default()),
             radio: Box::new(NoRadio),
+            vpn: Box::new(NoVpn::default()),
             listening_radios: BTreeSet::new(),
             active_radio: None,
             channel_cues: ChannelCues::default(),
@@ -370,6 +373,13 @@ impl Client {
     #[must_use]
     pub fn with_clips(mut self, clips: Box<dyn ClipPlayer>) -> Self {
         self.clips = clips;
+        self
+    }
+
+    /// Mit dem privaten Netz (echo-392).
+    #[must_use]
+    pub fn with_vpn(mut self, vpn: Box<dyn Vpn>) -> Self {
+        self.vpn = vpn;
         self
     }
 
@@ -1088,6 +1098,9 @@ impl Client {
         while let Some(error) = self.radio.poll() {
             self.error(&t!("client.title_radio"), &error);
         }
+        while let Some(error) = self.vpn.poll() {
+            self.error(&t!("client.title_vpn"), &error);
+        }
         while let Some(event) = self.link.next_event() {
             self.handle(event);
         }
@@ -1178,6 +1191,7 @@ impl Client {
         self.cinema.clear_remote();
         self.clips.stop();
         self.radio.stop();
+        self.vpn.stop();
         self.listening_radios.clear();
         self.active_radio = None;
         self.approvals.clear();
@@ -1210,6 +1224,7 @@ impl Client {
         self.cinema.clear_remote();
         self.clips.stop();
         self.radio.stop();
+        self.vpn.stop();
         self.listening_radios.clear();
         self.active_radio = None;
         self.approvals.clear();

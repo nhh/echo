@@ -204,6 +204,7 @@ client:
   title_screen: Screen
   title_cinema: Cinema
   title_radio: System audio
+  title_vpn: "Private network"
   title_left: Disconnected
   title_connected: Connected
   connected_to: Connected to %{server}.
@@ -469,6 +470,7 @@ devices:
   program_ended: "The program has ended."
   no_screen: "No screen or window to capture."
   timeout: "Windows did not respond in time."
+  declined: "echo cannot create the network adapter without your permission."
   thread: "Device thread: %{detail}"
   os: "%{context}: %{detail}"
   ctx_devices: "Devices"
@@ -480,6 +482,7 @@ devices:
   ctx_screen_capture: "Screen capture"
   ctx_window: "Window"
   ctx_codec: "Voice codec"
+  ctx_tunnel: "Network adapter"
 commands:
   join_channel: "Switch channel"
   send_message: "Send message"
@@ -741,3 +744,9 @@ ui_clip:
   unmute: "Unmute"
   large: "View large"
   small: "Shrink (Esc)"
+vpn:
+  helper_gone: "The helper process for the private network is not responding."
+  conflict: "Your computer already uses a network (%{own}) that overlaps with the private network (%{private})."
+  replaced: "You turned on the private network on another computer."
+  connection_failed: "No connection to the private network: %{detail}"
+  adapter_failed: "The network adapter could not be used: %{detail}"
