@@ -11,8 +11,10 @@ use gpui_kit::component::{ActiveTheme as _, Icon, StyledExt as _, h_flex, v_flex
 use gpui_kit::{
     AnyElement, App, ElementId, InteractiveElement as _, IntoElement, ObjectFit,
     ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
-    StyledImage as _, Window, div, img, prelude::FluentBuilder as _, px,
+    StyledImage as _, Window, div, prelude::FluentBuilder as _, px,
 };
+
+use super::image_cache;
 
 /// Hoechstens so viele Kacheln zeigt ein Raster; der Rest steht als `+N` auf
 /// der letzten Kachel.
@@ -108,8 +110,7 @@ fn tile(
             box_.cursor_pointer()
                 .on_click(move |_, window, cx| open(all.clone(), at, window, cx))
                 .child(
-                    img(path.clone())
-                        // Mit Id spielt GPUI ein GIF ab, ohne nur das erste Bild.
+                    image_cache::picture(path.clone(), cx)
                         .id(ElementId::Name(SharedString::from(format!(
                             "{key}-img-{i}"
                         ))))

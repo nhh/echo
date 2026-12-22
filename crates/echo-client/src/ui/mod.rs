@@ -4,6 +4,7 @@
 //! [`Client`]; was der Client meldet, zeigt sie, was der Nutzer tut, ruft
 //! sie dort auf. Gezeichnet wird nur, wenn die Session oder der Ton weckt.
 
+mod animation;
 mod approvals_dialog;
 mod backdrop;
 mod channel_dialog;

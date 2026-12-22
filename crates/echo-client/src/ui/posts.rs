@@ -15,12 +15,13 @@ use gpui_kit::component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::{
     AnyElement, App, ElementId, Entity, InteractiveElement as _, IntoElement, ObjectFit,
     ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
-    StyledImage as _, Window, div, img, prelude::FluentBuilder as _, px,
+    StyledImage as _, Window, div, prelude::FluentBuilder as _, px,
 };
 use time::{OffsetDateTime, UtcOffset};
 
 use super::chat::linked_text;
 use super::emoji_picker::EmojiPicker;
+use super::image_cache;
 use super::image_grid;
 use super::layout;
 use super::palette;
@@ -378,7 +379,7 @@ fn single_image(
     if let ChatImageState::Ready(path) = state
         && is_gif(path)
     {
-        return native_gif(key, fitted, path, ready, bounds, actions);
+        return native_gif(key, fitted, path, ready, bounds, actions, cx);
     }
     let frame = div()
         .id(ElementId::Name(SharedString::from(format!("{key}-tile-0"))))
@@ -401,8 +402,7 @@ fn single_image(
                 .cursor_pointer()
                 .on_click(move |_, window, cx| view(all.clone(), at, window, cx))
                 .child(
-                    img(path.clone())
-                        // Mit Id spielt GPUI ein GIF ab, ohne nur das erste Bild.
+                    image_cache::picture(path.clone(), cx)
                         .id(ElementId::Name(SharedString::from(format!("{key}-img-0"))))
                         .absolute()
                         .inset_0()
@@ -417,8 +417,7 @@ fn single_image(
 }
 
 /// Ein GIF laeuft in seiner echten Groesse (echo-292), hoechstens auf die
-/// Kartenbreite und Maximalhoehe verkleinert, nie vergroessert. Ohne Element-Id
-/// spielt GPUI nur das erste Bild ab.
+/// Kartenbreite und Maximalhoehe verkleinert, nie vergroessert.
 fn native_gif(
     key: &str,
     fitted: Option<(f32, f32)>,
@@ -426,6 +425,7 @@ fn native_gif(
     ready: &[PathBuf],
     bounds: ImageBounds,
     actions: &PostActions,
+    cx: &App,
 ) -> AnyElement {
     let at = ready.iter().position(|p| p == path).unwrap_or(0);
     let (all, view) = (ready.to_vec(), Rc::clone(&actions.view));
@@ -444,7 +444,7 @@ fn native_gif(
             .max_w_full()
             .aspect_ratio(w / h)
             .child(
-                img(path.clone())
+                image_cache::picture(path.clone(), cx)
                     .id(ElementId::Name(SharedString::from(format!("{key}-gif-0"))))
                     .absolute()
                     .inset_0()
@@ -456,7 +456,7 @@ fn native_gif(
             .max_w_full()
             .max_h(px(bounds.max_h))
             .child(
-                img(path.clone())
+                image_cache::picture(path.clone(), cx)
                     .id(ElementId::Name(SharedString::from(format!("{key}-gif-0"))))
                     .max_w_full()
                     .max_h(px(bounds.max_h))

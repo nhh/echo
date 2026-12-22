@@ -17,6 +17,7 @@ use gpui_kit::{
 };
 
 use super::chat::open_picture;
+use super::image_cache;
 use crate::chat_images::backdrop;
 
 const BAR_H: f32 = 56.0;
@@ -299,8 +300,7 @@ impl Render for ImageViewer {
                                 // Klicks aufs Bild schliessen nicht.
                                 .on_click(|_, _, cx| cx.stop_propagation())
                                 .child(
-                                    img(path)
-                                        // Mit Id spielt GPUI ein GIF ab, ohne nur das erste Bild.
+                                    image_cache::picture(path, cx)
                                         .id(("viewer-img", self.index))
                                         .absolute()
                                         .inset_0()

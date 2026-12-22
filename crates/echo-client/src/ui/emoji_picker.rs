@@ -7,12 +7,13 @@ use gpui_kit::component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::{
     AppContext as _, Context, Div, Entity, EventEmitter, InteractiveElement as _, IntoElement,
     ObjectFit, ParentElement as _, Render, Stateful, StatefulInteractiveElement as _, Styled as _,
-    StyledImage as _, Subscription, Window, div, img, prelude::FluentBuilder as _, px,
+    StyledImage as _, Subscription, Window, div, prelude::FluentBuilder as _, px,
 };
 use rust_i18n::t;
 
 use std::path::PathBuf;
 
+use super::image_cache;
 use super::layout;
 use super::typography::Typography as _;
 use crate::emoji::{QUICK, search};
@@ -108,8 +109,7 @@ impl Render for EmojiPicker {
         for (i, (code, path)) in custom.iter().enumerate() {
             let pick = code.clone();
             let face = match path {
-                Some(path) => img(path.clone())
-                    // Mit Id spielt GPUI animierte GIF-Emojis ab.
+                Some(path) => image_cache::picture(path.clone(), cx)
                     .id(("picker-custom-img", i))
                     .size(px(CUSTOM_IMAGE))
                     .object_fit(ObjectFit::Contain)

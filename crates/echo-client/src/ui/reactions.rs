@@ -14,10 +14,11 @@ use gpui_kit::component::{ActiveTheme as _, Sizable as _, h_flex};
 use gpui_kit::{
     AnyElement, App, ElementId, Entity, InteractiveElement as _, IntoElement, ObjectFit,
     ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
-    StyledImage as _, Window, div, img, px,
+    StyledImage as _, Window, div, px,
 };
 
 use super::emoji_picker::EmojiPicker;
+use super::image_cache;
 use super::layout;
 use super::palette;
 use crate::client::Client;
@@ -158,8 +159,7 @@ pub(super) fn bar(
         let (emoji, mine) = (reaction.emoji.clone(), reaction.mine);
         let names = reaction.by.join(", ");
         let face = match custom_image(&reaction.emoji) {
-            Some(path) => img(path)
-                // Mit Id spielt GPUI animierte GIF-Emojis ab.
+            Some(path) => image_cache::picture(path, cx)
                 .id(ElementId::Name(SharedString::from(format!(
                     "{img_prefix}-{i}"
                 ))))

@@ -10,12 +10,13 @@ use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, WindowExt as _, 
 use gpui_kit::{
     App, AppContext as _, Context, ElementId, Entity, ExternalPaths, InteractiveElement as _,
     IntoElement, ObjectFit, ParentElement as _, PathPromptOptions, Render, SharedString,
-    StatefulInteractiveElement as _, Styled as _, StyledImage as _, Subscription, Window, div, img,
+    StatefulInteractiveElement as _, Styled as _, StyledImage as _, Subscription, Window, div,
     prelude::FluentBuilder as _, px,
 };
 use rust_i18n::t;
 
 use super::ClientView;
+use super::image_cache;
 use super::layout;
 use super::typography::Typography as _;
 
@@ -131,8 +132,7 @@ fn emoji_row(
         .justify_center();
     let preview = match state {
         Some(ChatImageState::Ready(path)) => preview.child(
-            img(path)
-                // Mit Id spielt GPUI animierte GIF-Emojis ab.
+            image_cache::picture(path, cx)
                 .id(ElementId::Name(SharedString::from(format!(
                     "emoji-preview-{name}"
                 ))))

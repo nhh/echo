@@ -13,6 +13,7 @@ use std::rc::Rc;
 use echo_core::text::{day_label, find_links};
 use echo_core::{ChatArchive, ChatImageState, ChatLine, ChatScope, SystemKind, starts_group};
 
+use super::image_cache;
 use super::upload_progress;
 use crate::upload_batch::{BatchProgress, UploadTarget};
 use gpui_kit::assets::IconName;
@@ -31,7 +32,7 @@ use gpui_kit::{
     ExternalPaths, HighlightStyle, Hsla, ImageFormat, InteractiveElement as _, InteractiveText,
     IntoElement, ObjectFit, ParentElement as _, PathPromptOptions, Pixels, Render, ScrollHandle,
     StatefulInteractiveElement as _, Styled as _, StyledImage as _, StyledText, Subscription,
-    UnderlineStyle, Window, div, img, point, prelude::FluentBuilder as _, px,
+    UnderlineStyle, Window, div, point, prelude::FluentBuilder as _, px,
 };
 use time::{Date, OffsetDateTime, UtcOffset};
 
@@ -1014,8 +1015,7 @@ fn picture(line: &ChatLine, state: &ChatImageState, cx: &Context<ChatPane>) -> A
                     });
                 }))
                 .child(
-                    img(path.clone())
-                        // Mit Id spielt GPUI ein GIF ab, ohne nur das erste Bild.
+                    image_cache::picture(path.clone(), cx)
                         .id(("chat-img", line.seq.unsigned_abs()))
                         .absolute()
                         .inset_0()
