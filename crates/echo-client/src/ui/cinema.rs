@@ -519,7 +519,10 @@ pub(super) fn header_button(
     cx: &mut Context<ClientView>,
 ) -> Option<AnyElement> {
     let remote: Vec<&VideoStream> = streams.iter().filter(|s| !s.own).collect();
-    let button = Button::new("header-streams").when(narrow, Sizable::small);
+    let button = Button::new("header-streams")
+        .when(narrow, Sizable::small)
+        // Im Dunkeln eine eigene Flaeche statt eines Rahmens (echo-365).
+        .when(cx.theme().is_dark(), ButtonVariants::secondary);
     let button = match remote[..] {
         [] => return None,
         [stream] => {
@@ -722,7 +725,7 @@ fn radio_stage_header(
         .gap_2()
         .items_center()
         .border_b_1()
-        .border_color(cx.theme().border)
+        .border_color(cx.theme().sidebar_border)
         .bg(cx.theme().background)
         .child(
             div()
@@ -1298,7 +1301,7 @@ fn stage_bar_content(input: &StageBarInput<'_>, cx: &mut Context<ClientView>) ->
         .px(super::app_inset(narrow))
         .gap_2()
         .border_b_1()
-        .border_color(cx.theme().border)
+        .border_color(cx.theme().sidebar_border)
         .bg(bar_bg)
         .child(
             div()
@@ -1798,7 +1801,7 @@ fn screen_audio_bar(props: &StageProps<'_>, cx: &mut Context<ClientView>) -> Any
         .justify_end()
         .items_center()
         .border_t_1()
-        .border_color(cx.theme().border)
+        .border_color(cx.theme().sidebar_border)
         .bg(cx.theme().background)
         .child(volume_controls(
             props.volume,

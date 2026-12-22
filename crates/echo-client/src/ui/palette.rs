@@ -5,12 +5,20 @@
 //! Flaechen des eingebauten dunklen Themes durch abgestufte Grautoene
 //! ersetzt: Fenster < Seitenleiste < Inhalt < Popover < Hover < Auswahl.
 //! Das helle Design bleibt unveraendert.
+//!
+//! Im Dunkeln trennen Flaechen statt Linien (echo-365): die Strukturlinien
+//! (`sidebar.border`, `title_bar.border`) sind durchsichtig, und Nachrichten,
+//! Karten und Eingabe liegen durchscheinend auf dem Hintergrund des Inhalts.
+//! Die Ansichten fragen hier nach der Rolle ihrer Flaeche, nicht nach dem
+//! Modus.
 
 use std::rc::Rc;
 
-use gpui_kit::App;
-use gpui_kit::component::{Theme, ThemeConfig, ThemeConfigColors, ThemeRegistry};
+use gpui_kit::component::{ActiveTheme as _, Theme, ThemeConfig, ThemeConfigColors, ThemeRegistry};
+use gpui_kit::{App, Hsla, rgb, transparent_black, white};
 use serde_json::{Map, Value};
+
+use super::layout::{OWN_BORDER_TINT, OWN_TINT};
 
 /// Schrift auf allen Flaechen.
 const TEXT: &str = "#f2f3f5";
@@ -18,9 +26,9 @@ const TEXT: &str = "#f2f3f5";
 const TEXT_MUTED: &str = "#b5b8bf";
 /// Titelleiste und Reiterleiste, die dunkelste Flaeche.
 const SURFACE_LOW: &str = "#17181b";
-/// Seitenleiste.
-const SURFACE_SIDE: &str = "#202125";
-/// Inhalt der Apps.
+/// Seitenleiste und Kanalkopf.
+const SURFACE_SIDE: &str = "#1b1c1f";
+/// Dialoge, Listen, Reiter und Kino.
 const SURFACE: &str = "#2b2d31";
 /// Popover, Menues, Karten.
 const SURFACE_RAISED: &str = "#34363c";
@@ -30,6 +38,8 @@ const SURFACE_HOVER: &str = "#3e4147";
 const SURFACE_ACTIVE: &str = "#4a4d55";
 /// Gedaempfte Flaechen (Platzhalter, Chips).
 const SURFACE_MUTED: &str = "#383a40";
+/// Linien zwischen den grossen Flaechen: keine.
+const STRUCTURE_LINE: &str = "#00000000";
 /// Raender.
 const BORDER: &str = "#3f4147";
 /// Rand der Eingabefelder, etwas kraeftiger als `BORDER`.
@@ -61,7 +71,7 @@ const DARK_GRAY: &[(&str, &str)] = &[
     ("list.active.background", SELECTION),
     ("sidebar.background", SURFACE_SIDE),
     ("sidebar.foreground", TEXT),
-    ("sidebar.border", BORDER),
+    ("sidebar.border", STRUCTURE_LINE),
     ("sidebar.accent.background", SURFACE_HOVER),
     ("sidebar.accent.foreground", TEXT),
     ("tab_bar.background", SURFACE_LOW),
@@ -69,8 +79,69 @@ const DARK_GRAY: &[(&str, &str)] = &[
     ("tab.active.background", SURFACE),
     ("tab.active.foreground", TEXT),
     ("title_bar.background", SURFACE_LOW),
-    ("title_bar.border", BORDER),
+    ("title_bar.border", STRUCTURE_LINE),
 ];
+
+/// Hintergrund des Inhalts (Chat, Timeline, Dateien) im Dunkeln: dunkler als
+/// `SURFACE`, damit sich Nachrichten und Eingabe absetzen.
+const CONTENT: u32 = 0x0021_2328;
+/// Eigene Reaktion im Dunkeln: heller gefuellt statt umrandet.
+const OWN_REACTION: u32 = 0x005a_5d66;
+/// Deckkraft des Weiss, mit dem Flaechen auf dem Inhalt liegen.
+const VEIL_OTHER: f32 = 0.07;
+const VEIL_OWN: f32 = 0.125;
+const VEIL_INPUT: f32 = 0.08;
+
+/// Hintergrund des Inhalts der Apps; das Kino legt seinen eigenen darueber.
+/// Hell scheint wie bisher die Flaeche des Fensters durch.
+pub(super) fn content(cx: &App) -> Hsla {
+    if cx.theme().is_dark() {
+        rgb(CONTENT).into()
+    } else {
+        transparent_black()
+    }
+}
+
+/// Flaeche einer Nachricht; eigene sind staerker abgesetzt.
+pub(super) fn bubble(own: bool, cx: &App) -> Hsla {
+    match (cx.theme().is_dark(), own) {
+        (true, true) => white().opacity(VEIL_OWN),
+        (true, false) => white().opacity(VEIL_OTHER),
+        (false, true) => cx.theme().primary.opacity(OWN_TINT),
+        (false, false) => cx.theme().muted,
+    }
+}
+
+/// Flaeche der Chat-Eingabe.
+pub(super) fn input_bar(cx: &App) -> Hsla {
+    if cx.theme().is_dark() {
+        white().opacity(VEIL_INPUT)
+    } else {
+        cx.theme().background
+    }
+}
+
+/// Rand und Flaeche einer Karte auf dem Inhalt (Posts und ihr Composer).
+pub(super) fn card(cx: &App) -> (Hsla, Hsla) {
+    if cx.theme().is_dark() {
+        (transparent_black(), white().opacity(VEIL_OTHER))
+    } else {
+        (cx.theme().border, cx.theme().background)
+    }
+}
+
+/// Rand und Flaeche einer Reaktion.
+pub(super) fn reaction(mine: bool, cx: &App) -> (Hsla, Hsla) {
+    match (cx.theme().is_dark(), mine) {
+        (true, true) => (transparent_black(), rgb(OWN_REACTION).into()),
+        (true, false) => (transparent_black(), white().opacity(VEIL_OTHER)),
+        (false, true) => (
+            cx.theme().primary.opacity(OWN_BORDER_TINT),
+            cx.theme().primary.opacity(OWN_TINT),
+        ),
+        (false, false) => (transparent_black(), cx.theme().muted),
+    }
+}
 
 /// Ersetzt das dunkle Theme durch das dunkelgraue. Danach laedt
 /// `Theme::change(ThemeMode::Dark, …)` es; das helle bleibt, wie es ist.
@@ -120,8 +191,19 @@ mod tests {
     /// Hover und Auswahl sichtbar sind.
     const STEP: f32 = 1.10;
 
+    /// `white` mit `veil` Deckkraft auf `surface`, als Helligkeit.
+    fn veiled(surface: u32, veil: f32) -> f32 {
+        let rgb = rgb(surface);
+        let mix = |c: f32| c + (1.0 - c) * veil;
+        relative_luminance(mix(rgb.r), mix(rgb.g), mix(rgb.b))
+    }
+
     fn luminance(color: &str) -> f32 {
         let rgb = try_parse_color(color).expect("Farbe im Test").to_rgb();
+        relative_luminance(rgb.r, rgb.g, rgb.b)
+    }
+
+    fn relative_luminance(r: f32, g: f32, b: f32) -> f32 {
         let channel = |c: f32| {
             if c <= 0.039_28 {
                 c / 12.92
@@ -129,12 +211,30 @@ mod tests {
                 ((c + 0.055) / 1.055).powf(2.4)
             }
         };
-        0.2126 * channel(rgb.r) + 0.7152 * channel(rgb.g) + 0.0722 * channel(rgb.b)
+        0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b)
     }
 
     fn contrast(a: &str, b: &str) -> f32 {
-        let (la, lb) = (luminance(a), luminance(b));
-        (la.max(lb) + 0.05) / (la.min(lb) + 0.05)
+        ratio(luminance(a), luminance(b))
+    }
+
+    fn ratio(a: f32, b: f32) -> f32 {
+        (a.max(b) + 0.05) / (a.min(b) + 0.05)
+    }
+
+    #[test]
+    fn messages_are_readable_and_stand_out_from_the_content() {
+        let content = veiled(CONTENT, 0.0);
+        for veil in [VEIL_OTHER, VEIL_INPUT, VEIL_OWN] {
+            let surface = veiled(CONTENT, veil);
+            assert!(ratio(luminance(TEXT), surface) >= AA, "Text bei {veil}");
+            assert!(
+                ratio(luminance(TEXT_MUTED), surface) >= AA,
+                "Hinweis bei {veil}"
+            );
+            assert!(ratio(surface, content) >= STEP, "Abstand bei {veil}");
+        }
+        assert!(ratio(luminance(TEXT), veiled(OWN_REACTION, 0.0)) >= AA);
     }
 
     #[test]
@@ -157,8 +257,9 @@ mod tests {
 
     #[test]
     fn surfaces_step_up_visibly() {
+        // Titelleiste und Seitenleiste duerfen fast eins sein: dort trennt
+        // nichts, worauf man zeigt.
         let steps = [
-            SURFACE_LOW,
             SURFACE_SIDE,
             SURFACE,
             SURFACE_RAISED,

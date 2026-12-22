@@ -725,16 +725,18 @@ impl ClientView {
         }
         let actions =
             (self.feature == Feature::Files).then(|| files::header_actions(self, narrow, cx));
-        let header = welcome::channel_header(snapshot, buttons, actions, narrow, cx);
+        let header =
+            welcome::channel_header(snapshot, buttons, actions, narrow, cx).into_any_element();
         // Die Apps fuellen ihren Platz mit `flex_1`; das greift nur in einer
         // Flex-Spalte.
         let body = v_flex()
             .size_full()
             .min_h_0()
             .min_w_0()
+            .bg(palette::content(cx))
             .child(body)
             .into_any_element();
-        (header.into_any_element(), body)
+        (header, body)
     }
 
     /// Der Inhalt mit dem Kanalkopf darueber, breit die rechte Haelfte der
@@ -750,7 +752,7 @@ impl ClientView {
             .children(header.map(|header| {
                 div()
                     .border_b_1()
-                    .border_color(cx.theme().border)
+                    .border_color(cx.theme().sidebar_border)
                     .bg(cx.theme().sidebar)
                     .child(header)
             }))
@@ -834,7 +836,7 @@ impl ClientView {
                 .children(channel_header.map(|header| {
                     div()
                         .border_b_1()
-                        .border_color(cx.theme().border)
+                        .border_color(cx.theme().sidebar_border)
                         .child(header)
                 }))
                 .child(div().flex_1().min_h_0().child(main))
@@ -876,6 +878,7 @@ impl ClientView {
                     .child(
                         div().flex_1().min_h_0().w_full().child(
                             h_resizable("split")
+                                .with_handle_appearance(layout::split_handle())
                                 .on_resize(move |state, window, cx| {
                                     let total = f32::from(window.viewport_size().width);
                                     let Some(first) = state.read(cx).sizes().first().copied()

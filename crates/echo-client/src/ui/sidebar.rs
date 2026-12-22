@@ -63,7 +63,7 @@ pub(super) fn render(
     };
     let server = div()
         .when(!is_narrow, |d| {
-            d.border_b_1().border_color(cx.theme().border)
+            d.border_b_1().border_color(cx.theme().sidebar_border)
         })
         .child(server_block(view, snapshot, is_narrow, cx));
     v_flex()
@@ -383,7 +383,7 @@ fn voice_buttons(me: &Me, cx: &mut Context<ClientView>) -> impl IntoElement {
 /// Kanaelen, damit sie vom Baum abgesetzt ist, ohne eine Linie zu ziehen.
 fn command_bar(me: &Me, cx: &mut Context<ClientView>) -> impl IntoElement {
     layout::floating_bar_slot().child(
-        layout::floating_bar(cx)
+        layout::floating_bar(cx.theme().background, cx)
             .items_center()
             .child(user_avatar(&me.name, user_avatar::SMALL, cx))
             .child(identity(me, cx))

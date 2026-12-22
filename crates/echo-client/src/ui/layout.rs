@@ -3,15 +3,20 @@
 //! Seitenleiste und Inhalt in einer Flucht liegen; Karten, Blasen und
 //! Dialog-Fusszeilen folgen demselben Raster.
 
+use std::rc::Rc;
+
 use gpui_kit::assets::IconName;
+use gpui_kit::base::{ResizeHandleRenderer, ResizeHandleState};
+use gpui_kit::component::resizable::resize_handle_appearance;
 use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::{ActiveTheme as _, Icon, h_flex, v_flex};
 use gpui_kit::{
     AnyElement, App, Div, ElementId, Hsla, InteractiveElement as _, IntoElement,
     ParentElement as _, Pixels, SharedString, Stateful, StatefulInteractiveElement as _,
-    Styled as _, Window, div, px,
+    Styled as _, Window, div, prelude::FluentBuilder as _, px,
 };
 
+use super::palette;
 use super::typography::Typography as _;
 
 /// Hoehe der oberen Leisten (Serverkopf und Kanalkopf), damit ihre
@@ -162,7 +167,7 @@ pub(super) fn floating_bar_slot() -> Div {
 }
 
 /// Die Karte selbst, siehe [`floating_bar_slot`].
-pub(super) fn floating_bar(cx: &App) -> Div {
+pub(super) fn floating_bar(fill: Hsla, cx: &App) -> Div {
     h_flex()
         .min_h(px(COMMAND_BAR_H))
         .px_2()
@@ -170,20 +175,36 @@ pub(super) fn floating_bar(cx: &App) -> Div {
         .rounded_lg()
         .border_1()
         .border_color(cx.theme().sidebar_border)
-        .bg(cx.theme().background)
-        .shadow_md()
+        .bg(fill)
+        // Unter einer durchscheinenden Flaeche saehe man den Schatten.
+        .when(!cx.theme().is_dark(), gpui_kit::Styled::shadow_md)
+}
+
+/// Der Ziehgriff zwischen Baum und Inhalt. Im Dunkeln trennen dort nur die
+/// Flaechen (echo-365): in Ruhe hat er die Farbe der Seitenleiste, unter dem
+/// Zeiger zeichnet ihn gpui-kit wie ueberall.
+pub(super) fn split_handle() -> ResizeHandleRenderer {
+    let kit = resize_handle_appearance();
+    Rc::new(move |handle, window, cx| {
+        if cx.theme().is_dark() && handle.state() == ResizeHandleState::Idle {
+            let line = div().w(px(1.)).h_full().bg(cx.theme().sidebar);
+            return Some(line.into_any_element());
+        }
+        kit(handle, window, cx)
+    })
 }
 
 /// Einheitliche Karte mit Rahmen, Rundung, Hintergrund und Innenabstand
 /// (Timeline-Composer, Post-Karten).
 pub(super) fn card(cx: &App) -> Div {
+    let (border, fill) = palette::card(cx);
     v_flex()
         .px(px(CARD_PAD_X))
         .py(px(CARD_PAD_Y))
         .rounded_lg()
         .border_1()
-        .border_color(cx.theme().border)
-        .bg(cx.theme().background)
+        .border_color(border)
+        .bg(fill)
 }
 
 /// Leise Abschnitts-Ueberschrift mit feiner unterer Trennlinie

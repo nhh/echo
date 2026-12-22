@@ -19,6 +19,7 @@ use gpui_kit::{
 
 use super::emoji_picker::EmojiPicker;
 use super::layout;
+use super::palette;
 use crate::client::Client;
 
 pub(super) type ToggleFn = dyn Fn(String, bool, &mut Window, &mut App);
@@ -167,14 +168,7 @@ pub(super) fn bar(
                 .into_any_element(),
             None => div().child(reaction.emoji.clone()).into_any_element(),
         };
-        let (border, fill) = if mine {
-            (
-                cx.theme().primary.opacity(layout::OWN_BORDER_TINT),
-                cx.theme().primary.opacity(layout::OWN_TINT),
-            )
-        } else {
-            (gpui_kit::transparent_black(), cx.theme().muted)
-        };
+        let (border, fill) = palette::reaction(mine, cx);
         let toggle = Rc::clone(on_toggle);
         let pill = h_flex()
             .id(("reaction", i))

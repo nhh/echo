@@ -37,6 +37,7 @@ use time::{Date, OffsetDateTime, UtcOffset};
 use super::emoji_picker::{EmojiPicker, Picked};
 use super::image_grid;
 use super::layout;
+use super::palette;
 use super::reactions::{self, CustomEmojis, PickerTrigger};
 use super::typography::Typography as _;
 use super::user_avatar::{self, user_avatar};
@@ -838,15 +839,9 @@ fn message_key(entry: &Entry) -> Option<(std::time::SystemTime, i64)> {
     }
 }
 
-/// Die Sprechblase um eine Textnachricht; eigene Nachrichten sind in
-/// der Primaerfarbe getoent, fremde liegen auf der gedaempften Flaeche.
+/// Die Sprechblase um eine Textnachricht; eigene Nachrichten sind staerker
+/// abgesetzt als fremde.
 fn bubble(own: bool, body: AnyElement, cx: &Context<ChatPane>) -> AnyElement {
-    let theme = cx.theme();
-    let fill = if own {
-        theme.primary.opacity(layout::OWN_TINT)
-    } else {
-        theme.muted
-    };
     h_flex()
         .min_w_0()
         .child(
@@ -857,7 +852,7 @@ fn bubble(own: bool, body: AnyElement, cx: &Context<ChatPane>) -> AnyElement {
                 .px(px(layout::BUBBLE_PAD_X))
                 .py(px(layout::BUBBLE_PAD_Y))
                 .rounded_lg()
-                .bg(fill)
+                .bg(palette::bubble(own, cx))
                 .child(body),
         )
         .into_any_element()
@@ -1098,7 +1093,7 @@ impl Render for ChatPane {
             // auf einer Linie (echo-348).
             .child(
                 layout::floating_bar_slot().child(
-                    layout::floating_bar(cx)
+                    layout::floating_bar(palette::input_bar(cx), cx)
                         .items_end()
                         .py_1p5()
                         .child(

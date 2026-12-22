@@ -333,7 +333,7 @@ fn filter_row(view: &ClientView, cx: &mut Context<ClientView>) -> AnyElement {
         .items_center()
         .gap_3()
         .child(menu)
-        .child(div().flex_1().h(px(1.)).bg(cx.theme().border))
+        .child(div().flex_1().h(px(1.)).bg(cx.theme().sidebar_border))
         .into_any_element()
 }
 

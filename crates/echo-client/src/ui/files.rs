@@ -201,7 +201,7 @@ fn breadcrumb(view: &ClientView, narrow: bool, cx: &mut Context<ClientView>) -> 
         .px(super::app_inset(narrow))
         .py_2()
         .border_b_1()
-        .border_color(cx.theme().border)
+        .border_color(cx.theme().sidebar_border)
         .text_sm()
         .child(path)
         .into_any_element()
@@ -287,7 +287,7 @@ fn table(view: &ClientView, narrow: bool, cx: &mut Context<ClientView>) -> AnyEl
         .px(px(ROW_PAD))
         .gap_4()
         .border_b_1()
-        .border_color(cx.theme().border)
+        .border_color(cx.theme().sidebar_border)
         .section(cx)
         .child(div().w(px(TILE)))
         .child(div().flex_1().child(t!("ui_files.col_name")))
@@ -706,7 +706,7 @@ fn transfer_bar(
 ) -> Option<AnyElement> {
     let transfers = view.client.transfers();
     let t = transfers.shown()?;
-    let mut bar = layout::footer_bar(cx.theme().border)
+    let mut bar = layout::footer_bar(cx.theme().sidebar_border)
         .px(super::app_inset(narrow))
         .gap_4()
         .text_xs()
