@@ -2,6 +2,48 @@
 
 All notable changes to **echo** are documented in this file.
 
+## v0.9.0 — 2026-12-22
+
+Gives the dark theme a calmer look without lines, lets you tint the background with a color of your own, and replaces the footer with a ping dot that opens a connection dialog. **Wire version stays `35`.** Only the client changes; the server can stay on v0.8.2. Install it by hand: the update dialog only appears when the wire version differs.
+
+### TL;DR
+
+- **Dark without lines:** surfaces are told apart by brightness instead of borders.
+- **Your accent color:** pick a color in the settings; it gently tints the background of chat, timeline and files.
+- **Ping dot instead of the footer:** green, yellow or red at the bottom of the app bar. Hover shows the ping, a click opens graphs of the last 60 seconds.
+
+### Summary of Changes
+
+- **Dark Theme (`ui`)**
+  - The main window has no borders and separator lines any more. The channel header is as dark as the channel tree, and messages and the chat input are translucent. The line between channel groups, the green speaking ring and the borders in dialogs stay. The light theme keeps its colors and lines (echo-365).
+- **Accent Color (`ui`, `client`)**
+  - Settings › General has a color picker with eleven quick colors, the palette and a hex field. Only the hue is taken from your choice: the background is equally dark for every color, so text stays readable. Without a choice it is a neutral grey. Dark theme only; the cinema stays neutral (echo-366, echo-370).
+- **Connection (`session`, `client`, `ui`)**
+  - The client now measures the ping every second instead of every ten and keeps the last minute (echo-367).
+  - The dot turns yellow from 80 ms and red from 200 ms. In the narrow window it sits at the right end of the tabs.
+  - The dialog shows ping, jitter, loss, time connected and data rate, with graphs that name the value under the mouse, and copies everything as text. Loss covers sent packets only.
+  - The footer is gone in both themes. Running transfers show as a ring on the files icon, the used storage is in the files view, and the version is in the dialog and on the welcome page (echo-368).
+
+### Before / After Detail Comparisons
+
+#### Desktop and Narrow Window: Dark Theme
+No lines, no footer, and the ping dot at the bottom left.
+
+| Before | After |
+| :---: | :---: |
+| ![Dark desktop chat with lines and footer](docs/changelog/v0.9.0/chat-desktop-before.png) | ![Dark desktop chat without lines and footer](docs/changelog/v0.9.0/chat-desktop-after.png) |
+| ![Dark narrow chat with lines and footer](docs/changelog/v0.9.0/chat-mobile-before.png) | ![Dark narrow chat without lines and footer](docs/changelog/v0.9.0/chat-mobile-after.png) |
+
+#### Accent Color
+| Cherry | Blue |
+| :---: | :---: |
+| ![Chat with a cherry background](docs/changelog/v0.9.0/accent-cherry.png) | ![Timeline with a blue background](docs/changelog/v0.9.0/accent-blue.png) |
+
+#### Connection Dialog
+| Desktop | Narrow |
+| :---: | :---: |
+| ![Connection dialog with graphs](docs/changelog/v0.9.0/connection-desktop.png) | ![Connection dialog in the narrow window](docs/changelog/v0.9.0/connection-mobile.png) |
+
 ## v0.8.2 — 2026-12-21
 
 Makes the server lighter: chat history loads faster and shared screens need less memory per viewer. **Wire version stays `35`.** Only the server changes; clients from v0.8.1 can stay.
