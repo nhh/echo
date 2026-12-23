@@ -2,6 +2,45 @@
 
 All notable changes to **echo** are documented in this file.
 
+## v0.14.0 — 2026-12-23
+
+A private network between the members of a server, for LAN games and your own services. **Wire version is now `41`.** Server and clients have to be updated together; clients from v0.13.x cannot connect to a v0.14.0 server and the other way round.
+
+### TL;DR
+
+- **Private network:** switch it on and reach other members at fixed addresses, as if you were on the same home network. Windows only for now.
+- **Profiles:** the card shows the address of everyone online, ready to copy.
+
+### Summary of Changes
+
+- **Private network (`client`, `server`, `ui`)**
+  - Every member gets a fixed address on the first join and keeps it. It is off until you turn it on; the button is next to the connection dot (echo-390, echo-393).
+  - It runs over the same port as everything else. Only traffic to other members goes through it; the rest of your internet traffic does not (echo-391).
+  - LAN search of games works, because broadcasts reach everyone on the network (echo-391).
+  - Windows asks for administrator rights once per session. The network adapter disappears with echo, even after a crash (echo-392).
+  - Guests cannot use it. Two computers with the same key take turns: the newest one wins (echo-391, echo-392).
+  - The tree marks everyone who can be reached right now, and the profile card shows their address (echo-393).
+- **Server (`server`)**
+  - `--vpn false` turns the private network off, `--vpn-subnet 10.77.0.0/16` picks its addresses. Otherwise the server draws a network once. It needs no extra rights (echo-390).
+
+**Good to know:** members on the network can reach services and shares on your computer. Traffic is encrypted to the server, not end to end; whoever runs the server could read unencrypted content. If a game finds nobody, allow it in the Windows firewall for public networks too.
+
+**New in this version and little tested so far:** the network was measured on one computer, not yet across different home networks. Please report what does not work.
+
+**Upgrading a server:** make a backup first.
+
+The Windows client embeds [Wintun](https://www.wintun.net/) by WireGuard LLC, unmodified and under its own license.
+
+### Screenshots
+
+| Private network | Address on the profile |
+| :---: | :---: |
+| ![Dialog with the switch, the own address and the others on the network](docs/changelog/v0.14.0/private-network.png) | ![Profile card with the address to copy](docs/changelog/v0.14.0/profile-address.png) |
+
+| Narrow |
+| :---: |
+| ![The same dialog in the narrow window](docs/changelog/v0.14.0/private-network-mobile.png) |
+
 ## v0.13.0 — 2026-12-23
 
 Videos in chat and timeline, played right where they were posted. **Wire version is now `40`.** Server and clients have to be updated together; clients from v0.12.x cannot connect to a v0.13.0 server and the other way round.
