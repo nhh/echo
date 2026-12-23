@@ -1,7 +1,8 @@
 //! Der Prozess mit dem Adapter (echo-392): dieselbe Exe, mit
 //! Administratorrechten gestartet. Er bekommt Eintrittskarten ueber eine
 //! Pipe, haelt je eine Verbindung und einen Adapter und endet, sobald echo
-//! die Pipe schliesst, auch durch einen Absturz.
+//! die Pipe schliesst, auch durch einen Absturz. Der Adapter bleibt bis
+//! dahin derselbe und ist ohne Tunnel nur abgezogen (echo-397).
 //!
 //! Den eigenen Schluessel, Einstellungen und Chats fasst er nie an.
 
@@ -14,7 +15,14 @@ use tokio::io::{AsyncRead, AsyncWrite};
 
 use super::wire::{Command, Down, News, Reader, Report, write};
 
-/// Der echte Adapter als [`PacketDevice`].
+/// Ein Adapter, der einen Tunnel nach dem anderen traegt.
+pub(super) trait Pluggable: PacketDevice {
+    /// Schliesst ihn nach [`Self::unplug`] fuer einen neuen Tunnel an.
+    fn plug_in(&self, ticket: &VpnTicket) -> Result<(), DeviceError>;
+    fn unplug(&self) -> Result<(), DeviceError>;
+}
+
+/// Der echte Adapter.
 struct Adapter(TunnelDevice);
 
 impl PacketDevice for Adapter {
@@ -27,13 +35,26 @@ impl PacketDevice for Adapter {
     }
 }
 
-fn open_adapter(ticket: &VpnTicket) -> Result<Adapter, DeviceError> {
-    TunnelDevice::open(TunnelSettings {
+impl Pluggable for Adapter {
+    fn plug_in(&self, ticket: &VpnTicket) -> Result<(), DeviceError> {
+        self.0.plug_in(settings(ticket))
+    }
+
+    fn unplug(&self) -> Result<(), DeviceError> {
+        self.0.unplug()
+    }
+}
+
+fn settings(ticket: &VpnTicket) -> TunnelSettings {
+    TunnelSettings {
         address: ticket.address,
         prefix: ticket.prefix,
         mtu: ticket.mtu,
-    })
-    .map(Adapter)
+    }
+}
+
+fn open_adapter(ticket: &VpnTicket) -> Result<Adapter, DeviceError> {
+    TunnelDevice::open(settings(ticket)).map(Adapter)
 }
 
 /// Laeuft als Prozess mit dem Adapter, bis echo die Pipe `name` schliesst.
@@ -65,10 +86,11 @@ pub(super) async fn serve<S, D>(
 ) -> io::Result<()>
 where
     S: AsyncRead + AsyncWrite,
-    D: PacketDevice,
+    D: Pluggable,
 {
     let (read, mut reports) = tokio::io::split(stream);
     let mut commands = Reader::new(read);
+    let mut unplugged = None;
     let mut next = commands.next().await;
     while let Some(command) = next {
         let Command::Open { run, ticket } = command else {
@@ -76,7 +98,7 @@ where
             continue;
         };
         let opened = tokio::select! {
-            opened = open(&ticket, &open_device) => opened,
+            opened = open(&ticket, &mut unplugged, &open_device) => opened,
             newer = commands.next() => {
                 next = newer;
                 continue;
@@ -87,9 +109,17 @@ where
             Ok((tunnel, device)) => {
                 let news = News::Up;
                 write(&mut reports, &Report { run, news }).await?;
-                tokio::select! {
-                    end = tunnel.run(&device) => reason(end),
-                    newer = commands.next() => {
+                let ended = tokio::select! {
+                    end = tunnel.run(&device) => Ok(reason(end)),
+                    newer = commands.next() => Err(newer),
+                };
+                // Einen kaputten Adapter ersetzt der naechste Auftrag.
+                if !matches!(ended, Ok(Down::Adapter(_))) && device.unplug().is_ok() {
+                    unplugged = Some(device);
+                }
+                match ended {
+                    Ok(down) => down,
+                    Err(newer) => {
                         next = newer;
                         continue;
                     }
@@ -104,15 +134,22 @@ where
 }
 
 /// Erst die Verbindung, dann der Adapter: lehnt der Server ab, bleibt das
-/// Netz des Rechners unberuehrt.
-async fn open<D>(
+/// Netz des Rechners unberuehrt. Ein abgezogener Adapter wird wieder
+/// angeschlossen; misslingt das, ist er weg und der naechste Auftrag legt
+/// einen neuen an.
+async fn open<D: Pluggable>(
     ticket: &VpnTicket,
+    unplugged: &mut Option<D>,
     open_device: impl Fn(&VpnTicket) -> Result<D, DeviceError>,
 ) -> Result<(VpnTunnel, D), Down> {
     let tunnel = VpnTunnel::open(ticket)
         .await
         .map_err(|e| Down::Connection(e.to_string()))?;
-    let device = open_device(ticket).map_err(|e| Down::Adapter(e.to_string()))?;
+    let device = match unplugged.take() {
+        Some(device) => device.plug_in(ticket).map(|()| device),
+        None => open_device(ticket),
+    };
+    let device = device.map_err(|e| Down::Adapter(e.to_string()))?;
     Ok((tunnel, device))
 }
 

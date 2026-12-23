@@ -14,6 +14,14 @@ impl TunnelDevice {
         Err(DeviceError::Unsupported)
     }
 
+    pub fn plug_in(&self, _settings: TunnelSettings) -> Result<(), DeviceError> {
+        Err(DeviceError::Unsupported)
+    }
+
+    pub fn unplug(&self) -> Result<(), DeviceError> {
+        Err(DeviceError::Unsupported)
+    }
+
     pub fn receive(&self, _buffer: &mut [u8]) -> impl Future<Output = io::Result<usize>> {
         std::future::ready(Err(io::ErrorKind::Unsupported.into()))
     }

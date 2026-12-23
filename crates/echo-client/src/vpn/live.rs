@@ -348,8 +348,23 @@ mod tests {
     const PIPE: usize = 4096;
     const SOON: Duration = Duration::from_millis(10);
 
+    /// Was mit dem Adapter geschah, der Reihe nach.
+    type Handling = Arc<Mutex<Vec<&'static str>>>;
+
     /// Ein Adapter, an dem nichts passiert.
-    struct IdleDevice;
+    struct IdleDevice(Handling);
+
+    impl helper::Pluggable for IdleDevice {
+        fn plug_in(&self, _ticket: &VpnTicket) -> Result<(), DeviceError> {
+            self.0.lock().push("plug in");
+            Ok(())
+        }
+
+        fn unplug(&self) -> Result<(), DeviceError> {
+            self.0.lock().push("unplug");
+            Ok(())
+        }
+    }
 
     impl PacketDevice for IdleDevice {
         async fn receive(&self, _buffer: &mut [u8]) -> io::Result<usize> {
@@ -413,11 +428,20 @@ mod tests {
 
     /// Startet den Hilfsprozess als Task und zaehlt die Starts.
     fn in_process(starts: &Arc<AtomicUsize>) -> Box<Launch> {
+        in_process_with(starts, &Handling::default())
+    }
+
+    fn in_process_with(starts: &Arc<AtomicUsize>, handling: &Handling) -> Box<Launch> {
         let starts = Arc::clone(starts);
+        let handling = Arc::clone(handling);
         Box::new(move || {
             starts.fetch_add(1, Ordering::Relaxed);
             let (ours, theirs) = tokio::io::duplex(PIPE);
-            tokio::spawn(helper::serve(theirs, |_| Ok(IdleDevice)));
+            let handling = Arc::clone(&handling);
+            tokio::spawn(helper::serve(theirs, move |_| {
+                handling.lock().push("create");
+                Ok(IdleDevice(Arc::clone(&handling)))
+            }));
             Box::pin(async { Ok(Box::new(ours) as Box<dyn Stream>) })
         })
     }
@@ -463,6 +487,29 @@ mod tests {
             online(&session, false).await;
         }
         assert_eq!(starts.load(Ordering::Relaxed), 1);
+        assert_eq!(vpn.poll(), None);
+    }
+
+    #[tokio::test]
+    async fn connecting_to_the_server_again_keeps_the_adapter() {
+        let fixture = Fixture::new();
+        let session = fixture.session("Alice").await;
+        let handling = Handling::default();
+        let mut vpn = vpn(&session, in_process_with(&Arc::default(), &handling));
+        vpn.start(Duration::ZERO);
+        reaches(&vpn, VpnState::On).await;
+
+        vpn.stop();
+        session.disconnect().await;
+        let address = fixture.server.local_addr().unwrap().to_string();
+        session
+            .connect(ConnectOptions::new(&address, "Alice"))
+            .await
+            .unwrap();
+        vpn.start(Duration::ZERO);
+        reaches(&vpn, VpnState::On).await;
+        online(&session, true).await;
+        assert_eq!(*handling.lock(), ["create", "unplug", "plug in"]);
         assert_eq!(vpn.poll(), None);
     }
 

@@ -57,6 +57,22 @@ impl TunnelDevice {
             .map_err(os)
     }
 
+    /// Schliesst einen abgezogenen Adapter wieder an, auch mit einer anderen
+    /// Adresse. Ihn stattdessen neu anzulegen scheitert: Windows startet den
+    /// Treiber kurz nach dem Entfernen nicht noch einmal (echo-397).
+    pub fn plug_in(&self, settings: TunnelSettings) -> Result<(), DeviceError> {
+        self.0.set_mtu(settings.mtu).map_err(os)?;
+        self.0
+            .set_network_address(settings.address, settings.prefix, None)
+            .map_err(os)?;
+        self.0.enabled(true).map_err(os)
+    }
+
+    /// Zieht das Kabel: der Adapter bleibt, traegt aber nichts mehr.
+    pub fn unplug(&self) -> Result<(), DeviceError> {
+        self.0.enabled(false).map_err(os)
+    }
+
     pub async fn receive(&self, buffer: &mut [u8]) -> io::Result<usize> {
         self.0.recv(buffer).await
     }
