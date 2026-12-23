@@ -2,6 +2,15 @@
 
 All notable changes to **echo** are documented in this file.
 
+## v0.14.1 — 2026-12-23
+
+A fix for the private network. The wire version stays `41`: clients and servers of v0.14.0 and v0.14.1 work together, only the client needs the update.
+
+### Summary of Changes
+
+- **Private network (`client`)**
+  - Leaving a server and connecting again no longer leaves the private network stuck on yellow for over a minute. echo now keeps its network adapter until you close it and only disconnects it in between (echo-397).
+
 ## v0.14.0 — 2026-12-23
 
 A private network between the members of a server, for LAN games and your own services. **Wire version is now `41`.** Server and clients have to be updated together; clients from v0.13.x cannot connect to a v0.14.0 server and the other way round.
