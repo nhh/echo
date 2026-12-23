@@ -14,14 +14,12 @@ impl TunnelDevice {
         Err(DeviceError::Unsupported)
     }
 
-    #[allow(clippy::unused_async)] // Dieselbe Signatur wie unter Windows.
-    pub async fn receive(&self, _buffer: &mut [u8]) -> io::Result<usize> {
-        Err(io::ErrorKind::Unsupported.into())
+    pub fn receive(&self, _buffer: &mut [u8]) -> impl Future<Output = io::Result<usize>> {
+        std::future::ready(Err(io::ErrorKind::Unsupported.into()))
     }
 
-    #[allow(clippy::unused_async)] // Dieselbe Signatur wie unter Windows.
-    pub async fn send(&self, _packet: &[u8]) -> io::Result<()> {
-        Err(io::ErrorKind::Unsupported.into())
+    pub fn send(&self, _packet: &[u8]) -> impl Future<Output = io::Result<()>> {
+        std::future::ready(Err(io::ErrorKind::Unsupported.into()))
     }
 }
 
